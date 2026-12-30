@@ -117,7 +117,7 @@ async def boot(req):
     a = req.app
     m = a["mgr"]
     return json_out({"settings": a["db"].settings(), "sessions": m.views(), "themes": themes(),
-                     "catalog": m.catalog, "terms": a["terms"].view(),
+                     "projects": await off(projects.listing), "catalog": m.catalog, "terms": a["terms"].view(),
                      "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES})
 
 
@@ -294,6 +294,8 @@ async def edit_session(req):
     s = m.get(sid)
     if "title" in b:
         m.db.update(sid, title=b["title"].strip()[:120] or "Untitled")
+    if "pinned" in b:
+        m.db.update(sid, pinned=int(bool(b["pinned"])))
     if "archived" in b:
         m.db.update(sid, archived=int(bool(b["archived"])))
         await s.stop()
@@ -439,10 +441,13 @@ async def get_projects(req):
 @routes.post("/api/projects")
 async def project_act(req):
     b = await req.json()
-    if b["op"] == "create":
-        return json_out(await off(projects.create, b["name"]))
-    if b["op"] == "update":
-        return json_out(await off(projects.update, b["path"], b))
+    if b["op"] in ("create", "update"):
+        v = await off(projects.create, b["name"]) if b["op"] == "create" else await off(projects.update, b["path"], b)
+        if b["op"] == "create" and b.get("folders"):
+            v = await off(projects.update, v["path"], {"folders": b["folders"]})
+        if "name" in b:
+            req.app["hub"].send(ch="projects", projects=await off(projects.listing))
+        return json_out(v)
     if b["op"] == "add":
         await off(projects.add_file, b["path"], b["name"], b["data"])
         return json_out(await off(projects.view, b["path"]))

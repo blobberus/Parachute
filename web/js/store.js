@@ -1,7 +1,7 @@
 // App state and the live connection. Modules subscribe with on(channel, fn).
 import { api, toast } from './util.js';
 
-export const S = { settings: {}, sessions: new Map(), themes: [], catalog: { models: [], commands: [] }, limits: {}, today: null, terms: [], home: '', online: false };
+export const S = { settings: {}, sessions: new Map(), themes: [], projects: [], catalog: { models: [], commands: [] }, limits: {}, today: null, terms: [], home: '', online: false };
 const subs = {};
 export const on = (ch, fn) => { (subs[ch] ||= new Set()).add(fn); return () => subs[ch].delete(fn); };
 export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
@@ -33,6 +33,7 @@ export function connect() {
     else if (m.ch === 'status') { const s = S.sessions.get(m.sid); if (s) { s.status = m.status; s.live = m.output; } }
     else if (m.ch === 'context') { const s = S.sessions.get(m.sid); if (s) s.context = m.context; }
     else if (m.ch === 'settings') S.settings = m.settings;
+    else if (m.ch === 'projects') S.projects = m.projects;
     else if (m.ch === 'themes') S.themes = m.themes;
     else if (m.ch === 'catalog') S.catalog = m.catalog;
     else if (m.ch === 'terms') S.terms = m.terms;
