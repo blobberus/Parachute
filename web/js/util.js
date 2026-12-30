@@ -61,7 +61,7 @@ export const samePath = (a, b) => a.replace(/\//g, '\\').toLowerCase() === b.rep
 // ---- icons (one outline set, 16px) ----------------------------------------
 const P = {
   plus: 'M8 3v10M3 8h10', x: 'M4 4l8 8M12 4l-8 8', file: 'M4 2h5l3 3v9H4zM9 2v3h3', folder: 'M2 4h4l1.5 2H14v7H2z',
-  term: 'M3 4l4 4-4 4M8 12h5', git: 'M5 5v6M5 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM5 14a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11 7a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11 7c0 3-6 1.5-6 4',
+  agents: 'M2 6h4v4H2zM10 2h4v4h-4zM10 10h4v4h-4zM6 8h2M8 4v8M8 4h2M8 12h2', term: 'M3 4l4 4-4 4M8 12h5', git: 'M5 5v6M5 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM5 14a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11 7a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11 7c0 3-6 1.5-6 4',
   usage: 'M3 13V8M8 13V3M13 13V6', skill: 'M8 2l1.8 4.2L14 8l-4.2 1.8L8 14l-1.8-4.2L2 8l4.2-1.8z',
   gear: 'M8 10.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4',
   phone: 'M5 1.5h6v13H5zM7 12.5h2', splitr: 'M2 3h12v10H2zM8 3v10', splitd: 'M2 3h12v10H2zM2 8h12', chat: 'M2 3h12v8H7l-3 3v-3H2z',
