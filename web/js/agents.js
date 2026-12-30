@@ -75,7 +75,7 @@ L.register('agents', { icon: 'agents', open(tab, el) {
       h('p.muted', [a.type, a.model, STATE[a.status] || a.status, a.background && 'in the background'].filter(Boolean).join(', ')),
       h('h3', 'What it was asked'), h('p.brief', a.prompt), ...msgs.flatMap(m => [h('h3', 'Follow-up'), h('p.brief', m.text)]),
       h('h3', `Steps ${a.steps.length || ''}`), a.steps.length ? h('div.steps', a.steps.slice(-60).map(s => h('div', h('span.st', { class: s.ok === false ? 'bad' : s.ok ? 'ok' : '' }, s.ok === false ? '✗' : s.ok ? '✓' : '·'), h('b', s.name), h('span.arg', s.arg)))) : h('p.muted', 'None yet.'),
-      a.report && h('h3', a.status === 'failed' ? 'What went wrong' : 'What it reported'), a.report && md(h('div.md', { data: { ask: 'the report from ' + a.name, sid } }), a.report)); side.scrollTop = y;
+      a.report && h('h3', a.status === 'failed' ? 'What went wrong' : 'What it reported'), a.report && md(h('div.md', { data: { ask: 'the report from ' + a.name, sid } }), a.report, { paths: true })); side.scrollTop = y;
   }
 
   // ---- sending

@@ -49,7 +49,7 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
   function node(ev) {
     const cwd = row().cwd || '';
     if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = `/api/image/${sid}/${n}`; return h('button', { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null), replyB(ev.text, 'my message'));
-    if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text); linkPaths(m, cwd); m.append(replyB(ev.text, 'Claude’s message')); return m; }
+    if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: true }); m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
     if (ev.t === 'tool') {
       const d = h('details.msg.tool', { class: ev.parent ? 'sub' : '' }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
@@ -85,13 +85,9 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
   function stream(m) {
     if (m.start) { dropLive(); live = { kind: m.start, text: '', el: m.start === 'text' ? h('article.msg.md.live') : h('div.msg.livebar', h('span.spin'), m.start === 'thinking' ? 'thinking' : 'preparing ' + (m.name || 'a tool')) }; list.append(live.el); bottom(); return; }
     if (!live) return; live.text += m.d;
-    if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; md(live.el, live.text, { live: true }); bottom(); }, 60);
+    if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; md(live.el, live.text, { live: true, cwd: row().cwd, paths: true }); bottom(); }, 60);
   }
 
-  function linkPaths(m, cwd) {
-    for (const a of m.querySelectorAll('a[href]')) { const u = a.getAttribute('href'); if (!/^[a-z][\w+.-]+:/i.test(u) && !u.startsWith('#')) a.onclick = e => { e.preventDefault(); const [, p, l] = decodeURI(u).match(/^(.*?)(?::|#L)?(\d+)?$/); openFile(abs(cwd, p), { line: +l || 0 }); }; }
-    for (const c of m.querySelectorAll(':not(pre) > code')) { const x = c.textContent.match(/^([\w./\\: -]+\.[a-z]\w{0,7})(?::(\d+))?$/i); if (x && /[\\/]|\.\w+$/.test(x[1]) && !/\s/.test(x[1])) { c.classList.add('path'); c.title = 'Open file'; c.onclick = () => openFile(abs(cwd, x[1]), { line: +x[2] || 0 }); } }
-  }
 
   // ---- pictures and references
   const addText = t => { input.value = (input.value ? input.value.trimEnd() + ' ' : '') + t; grow(); draw(); };
@@ -119,7 +115,7 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
       c = h('div.perm', h('strong', 'Claude has a question'), form, h('div.row.end', h('button', { onclick: () => ans(false, { message: 'The user skipped the question. Use your judgment.' }) }, 'Skip'),
         h('button.primary', { onclick: () => (p.input.questions || []).every(x => answers[x.question]) ? ans(true, { updated: { ...p.input, answers } }) : toast('Answer each question, or skip.') }, 'Answer')));
     } else if (p.tool === 'ExitPlanMode') {
-      const m = h('div.md.plan', { data: { ask: 'the plan', sid } }); md(m, p.input.plan || 'The plan is ready.');
+      const m = h('div.md.plan', { data: { ask: 'the plan', sid } }); md(m, p.input.plan || 'The plan is ready.', { cwd: row().cwd, paths: true });
       c = h('div.perm', h('strong', 'Start building this plan?'), m, h('div.row.end', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Keep planning', fields: [{ name: 'why', label: 'What should change?', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why || 'Keep planning.' }); }) }, 'Keep planning'), h('button.primary', { onclick: () => ans(true) }, 'Start')));
     } else {
       const always = p.suggestions.length && p.suggestions.map(s => s.type === 'setMode' ? 'accept all edits this session' : s.rules ? 'always allow ' + s.rules.map(r => r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName).join(', ') : s.type === 'addDirectories' ? 'allow this folder' : 'always allow this').join('; ');

@@ -83,6 +83,32 @@ export const ib = (name, label, onclick, cls = '') => h('button.ib', { title: la
 
 // ---- markdown ----------------------------------------------------------------
 marked.use({ gfm: true, breaks: false });
+// Links to files. "C:\notes.md" and "app.py:42" look like unknown web schemes, so the sanitizer would drop them,
+// and Markdown ends a link at a space. They travel as "#file:..." and links.js opens them.
+const FILE = /^(file:|[a-z]:[\\/]|[^\s:/\\]+\.\w+:\d)/i, asFile = p => '#file:' + encodeURIComponent(p);
+marked.use({
+  walkTokens(t) { if (t.type !== 'link') return; if (/^(localhost|127\.0\.0\.1):\d/i.test(t.href)) t.href = 'http://' + t.href; else if (FILE.test(t.href)) t.href = asFile(t.href); },
+  extensions: [{ name: 'filelink', level: 'inline', start: s => { const i = s.indexOf('['); return i < 0 ? undefined : i; }, tokenizer(s) {
+    const m = s.match(/^\[((?:\\.|`[^`\n]*`|[^[\]\\`\n])+)\]\((?:<([^<>\n]+)>|((?:[^()\n<>"]|\([^()\n]*\))+))\)/); if (!m) return;
+    const p = (m[2] || m[3]).trim(); if (/^[a-z][\w+.-]+:\/\/(?!\/)|^(mailto|tel|#)/i.test(p) || !/[\s\\]/.test(p)) return;
+    return { type: 'link', raw: m[0], href: asFile(p), title: null, text: m[1], tokens: this.lexer.inlineTokens(m[1]) };
+  } }],
+});
+// Code that reads as a path: with a folder in it, or a bare file name.
+const PATHLIKE = /^(?:[a-z]:[\\/]|~[\\/]|%\w+%[\\/]|[^\s\\/:]*[\\/])?[^:*?"<>|\n]*\.[a-z]\w{0,9}(?::\d+(?:[:-]\d+)*|#L\d+(?:-L?\d+)?)?$/i, BARE = /^[\w.-]+\.[a-z]\w{0,7}(?::\d+(?:[:-]\d+)*)?$/i;
+/** Marks what links.js should open. Web links leave the app, `cwd` is what relative paths start from. */
+export function fileLinks(el, { cwd, paths } = {}) {
+  if (cwd) el.dataset.cwd = cwd;
+  for (const a of el.querySelectorAll('a[href]')) {
+    const u = a.getAttribute('href');
+    if (u.startsWith('#file:')) a.dataset.file = decodeURIComponent(u.slice(6)); else if (!/^([a-z][\w+.-]*:|#|\/\/)/i.test(u)) a.dataset.file = u;
+    if (a.dataset.file) { a.title = a.dataset.file; a.href = '#'; } else if (!u.startsWith('#')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  }
+  if (paths) for (const c of el.querySelectorAll(':not(pre) > code')) {
+    const t = c.textContent; if (c.closest('a') || t.length > 260 || !(/[\\/]/.test(t) ? PATHLIKE : BARE).test(t)) continue;
+    c.classList.add('path'); c.dataset.file = t; c.title = 'Open file'; c.tabIndex = 0; c.setAttribute('role', 'link');
+  }
+}
 export function highlight(code, lang) {
   try {
     return lang && hljs.getLanguage(lang) ? hljs.highlight(code, { language: lang, ignoreIllegals: true }).value
@@ -90,9 +116,9 @@ export function highlight(code, lang) {
   } catch { return null; }
 }
 /** Renders Markdown into `el`. All HTML passes through DOMPurify. `fix` maps relative image links. */
-export function md(el, text, { fix, live } = {}) {
+export function md(el, text, { fix, live, cwd, paths } = {}) {
   el.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['style', 'form', 'iframe'], FORBID_ATTR: ['style'] });
-  for (const a of el.querySelectorAll('a[href]')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  fileLinks(el, { cwd, paths });
   if (fix) for (const i of el.querySelectorAll('img')) i.src = fix(i.getAttribute('src') || '');
   for (const t of el.querySelectorAll('table')) { const w = h('div.tablewrap'); t.replaceWith(w); w.append(t); }
   if (!live) for (const c of el.querySelectorAll('pre > code')) {

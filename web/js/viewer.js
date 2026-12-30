@@ -1,11 +1,12 @@
 // Opens any file in the form that suits it, beside whatever else is open.
-import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put } from './util.js';
+import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put, fileLinks } from './util.js';
 import { S, on, emit } from './store.js';
 import * as L from './layout.js';
 import { offer, dismiss } from './ask.js';
 import { codeView, monacoReady } from './editor.js';
 import { slidesView } from './slides.js';
 
+const up = p => p.replace(/[^\\/]+$/, '');
 const RENDERED = { markdown: 1, html: 1, table: 1, notebook: 1 };
 export async function openExternal(path, how, line) { await api('open', { path, how, line }); }
 
@@ -40,18 +41,17 @@ L.register('file', { icon: 'file', open(tab, el) {
       ed.onChange(() => setDirty(true));
       if (!touch.matches) { const m = await monacoReady(); ed.key(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, save); }
       ed.onSelect(s => { if (!s) return dismiss(); offer({ ...s, source: f.name, path: f.path, sticky: true, context: () => s.context, edit: async t => { ed.replace(s.sel, t, s.text); setTimeout(() => ed?.focus()); } }); });
-    } else if (f.kind === 'markdown') { const dir = f.raw.slice(0, f.raw.lastIndexOf('/') + 1); body.append(doc(md(h('article.md.doc'), f.text, { fix: s => /^([a-z]+:|\/|#)/i.test(s) ? s : dir + s }))); links(body); }
+    } else if (f.kind === 'markdown') { const dir = f.raw.slice(0, f.raw.lastIndexOf('/') + 1); body.append(doc(md(h('article.md.doc'), f.text, { fix: s => /^([a-z]+:|\/|#)/i.test(s) ? s : dir + s, cwd: up(f.path) }))); }
     else if (f.kind === 'html' || f.kind === 'pdf') body.append(frame(f.raw));
     else if (f.kind === 'image') { const i = h('img', { src: f.raw, alt: f.name, onclick: () => body.classList.toggle('full') }); i.onload = () => bar.querySelector('.path').append(`  ${i.naturalWidth}×${i.naturalHeight}`); body.append(i); }
     else if (f.kind === 'video' || f.kind === 'audio') body.append(h(f.kind, { src: f.raw, controls: true }));
     else if (f.kind === 'slides') sub = await slidesView(body, f, tab);
-    else if (f.kind === 'doc') { const d = await api('office?' + q({ path: f.path })); const a = h('article.md.doc'); a.innerHTML = DOMPurify.sanitize(d.html); body.append(doc(a)); }
+    else if (f.kind === 'doc') { const d = await api('office?' + q({ path: f.path })); const a = h('article.md.doc'); a.innerHTML = DOMPurify.sanitize(d.html); fileLinks(a, { cwd: up(f.path) }); body.append(doc(a)); }
     else if (f.kind === 'sheet') { const d = await api('office?' + q({ path: f.path })); sheets(doc(body), d.sheets); }
     else if (f.kind === 'table') sheets(doc(body), [{ name: f.name, rows: csv(f.text, f.name.endsWith('.tsv') ? '\t' : ',') }]);
-    else if (f.kind === 'notebook') doc(notebook(body, f.text));
+    else if (f.kind === 'notebook') { doc(notebook(body, f.text)); body.dataset.cwd = up(f.path); }
     else body.append(h('div.none', h('p', f.kind === 'large' ? `${size(f.size)} is too large to edit here.` : `Parachute has no viewer for this file (${size(f.size)}).`), S.vscode && h('button', { onclick: guard(() => openExternal(f.path, 'vscode')) }, 'Open in VS Code')));
   }
-  function links(b) { for (const a of b.querySelectorAll('a[href]')) { const u = a.getAttribute('href'); if (!/^([a-z][\w+.-]+:|#)/i.test(u)) a.onclick = e => { e.preventDefault(); const p = tab.path.replace(/[^\\/]+$/, '') + decodeURI(u.split('#')[0]).replace(/\//g, '\\'); L.open({ kind: 'file', key: p, path: p, title: base(p) }); }; } }
   el.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.defaultPrevented) { e.preventDefault(); save(); } });
   const save = guard(async () => {
     if (!ed || saving) return; saving = true;

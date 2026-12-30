@@ -50,6 +50,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Slides, Word, Excel | `server/slides.py`, `server/office.py`, `web/js/slides.js` |
 | Git and GitHub | `server/gitops.py`, `web/js/git.js` |
 | Terminals | `server/terminal.py`, `web/js/term.js` |
+| File links in chats and documents | `fileLinks` and the marked setup in `util.js`, `web/js/links.js`, `locate` in `server/files.py` |
 | Web pages in a tab, link menu | `webpane.py` (desktop window), `web/js/web.js` |
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
@@ -121,6 +122,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
 - iPhone Safari allows the microphone button only over HTTPS, which needs Tailscale certificates.
+- The sanitizer drops links it takes for unknown schemes, such as `C:\notes.md` and `app.py:42`. `util.js` turns them into `#file:` first.
 - Slide pictures come from PowerPoint in a separate process. Without it the outline is shown.
 
 ## Status

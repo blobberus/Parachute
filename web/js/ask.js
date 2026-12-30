@@ -65,7 +65,7 @@ export function openCard(ctx, first, kind = 'explain') {
     try {
       const body = { kind, text: ctx.text, question, source: ctx.source, sid: ctx.sid, account: S.sessions.get(ctx.sid)?.account, history: kind === 'edit' ? [] : history };
       if (kind === 'edit' || !useChat) body.context = ctx.context?.(); if (useChat) body.side = ctx.sid;
-      const { text, cost } = await stream(body, t => { kind === 'edit' ? out.textContent = t : md(out, t, { live: true }); log.scrollTop = 1e9; });
+      const { text, cost } = await stream(body, t => { kind === 'edit' ? out.textContent = t : md(out, t, { live: true, paths: true }); log.scrollTop = 1e9; });
       if (!el.isConnected) return;
       out.classList.remove('live');
       if (cost) foot.textContent = `${num(cost.output)} tokens out, ${usd(cost.cost)}`;
@@ -74,7 +74,7 @@ export function openCard(ctx, first, kind = 'explain') {
         const next = text.replace(/^```[\w-]*\n([\s\S]*?)\n?```\s*$/, '$1');
         out.replaceWith(h('div', diffView(change(ctx.text, next)), h('div.row.end', h('button', { onclick: () => input.focus() }, 'Try again'),
           h('button.primary', { onclick: guard(async () => { await ctx.edit(next); shut(); toast('Applied. Save to keep it.'); }) }, 'Apply'))));
-      } else { history.push({ q: question, a: text }); md(out, text); out.append(h('div.row', h('button.link', { onclick: () => copy(text) }, 'Copy'), h('button.link', { onclick: () => { shut(); emit('quote', { ref: { label: 'a quick ask', text: `About "${ctx.text.slice(0, 200)}":\n${text}` } }); } }, 'Send answer to chat'))); }
+      } else { history.push({ q: question, a: text }); md(out, text, { paths: true }); out.append(h('div.row', h('button.link', { onclick: () => copy(text) }, 'Copy'), h('button.link', { onclick: () => { shut(); emit('quote', { ref: { label: 'a quick ask', text: `About "${ctx.text.slice(0, 200)}":\n${text}` } }); } }, 'Send answer to chat'))); }
       log.scrollTop = 1e9;
     } catch (e) { out.textContent = e.message; out.classList.add('err'); } finally { busy = false; }
   });
