@@ -33,6 +33,7 @@ export function connect() {
     else if (m.ch === 'status') { const s = S.sessions.get(m.sid); if (s) { s.status = m.status; s.live = m.output; } }
     else if (m.ch === 'context') { const s = S.sessions.get(m.sid); if (s) s.context = m.context; }
     else if (m.ch === 'settings') S.settings = m.settings;
+    else if (m.ch === 'account') { for (const r of m.rows) S.sessions.set(r.id, r); emit('rows'); }
     else if (m.ch === 'projects') S.projects = m.projects;
     else if (m.ch === 'themes') S.themes = m.themes;
     else if (m.ch === 'catalog') S.catalog = m.catalog;

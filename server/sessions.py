@@ -56,6 +56,8 @@ class Session:
     def __init__(self, mgr, row):
         self.m, self.id = mgr, row["id"]
         self.proc = None
+        self.ran_as = ""                # the account that process is signed in with
+        self.reader = None
         self.status = "idle"            # idle | starting | working | waiting
         self.perms = {}                 # request id -> request shown to the user
         self.agents = {}                # task id -> running subagent
@@ -124,9 +126,13 @@ class Session:
 
     async def start(self):
         async with self.lock:
-            if self.proc and self.proc.returncode is None:
-                return
             row = self.row
+            if self.proc and self.proc.returncode is None:
+                # After a switch of account the running process keeps the old one until its work is done.
+                if self.ran_as == row["account"] or self.status != "idle" or self.agents:
+                    return
+                await self.stop()
+                await self.reader               # its last words must not land on the new process
             if not Path(row["cwd"]).is_dir():
                 raise ValueError(f"Folder not found: {row['cwd']}")
             self.set_status("starting")
@@ -135,7 +141,8 @@ class Session:
                 *self.argv(row), cwd=row["cwd"], env=child_env(self.m.account_dir(row["account"])),
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024, creationflags=NO_WINDOW)
-            asyncio.ensure_future(self.read(self.proc))
+            self.ran_as = row["account"]
+            self.reader = asyncio.ensure_future(self.read(self.proc))
             asyncio.ensure_future(self.read_err(self.proc))
             try:
                 hooks = {"hooks": {"PreToolUse": [{"matcher": projects.LIMITED, "hookCallbackIds": ["folders"]}]}} \
@@ -296,7 +303,7 @@ class Session:
         if usage is None:
             usage = m.get("modelUsage", {})
         row = self.row
-        self.m.db.add_turn(self.id, row["account"], "chat", usage)
+        self.m.db.add_turn(self.id, self.ran_as or row["account"], "chat", usage)
         win = max([u.get("contextWindow") or 0 for u in usage.values()] or [0])
         self.m.db.update(self.id, updated=time.time(), **({"window": win} if win else {}))
         self.live, self.out_live, self.opened = {}, 0, 0
@@ -315,7 +322,7 @@ class Session:
     def folders(self, hook):
         """Folder access of a project. A failed check blocks the call rather than letting it through."""
         try:
-            home = self.m.config_dir(self.row["account"])
+            home = self.m.config_dir(self.ran_as or self.row["account"])
             no = projects.limit(self.row["cwd"], hook, (SKILL_PLUGIN, home / "skills", home / "plugins"))
         except Exception as e:
             no = "deny", f"Parachute could not check folder access: {e}"
@@ -417,8 +424,8 @@ class Session:
         self.m.db.update(self.id, **f)
         if not (self.proc and self.proc.returncode is None):
             return
-        if "account" in f or "lean" in f:
-            await self.stop()                      # these are launch flags: next message resumes
+        if "lean" in f:
+            await self.stop()                      # a launch flag: next message resumes. So is account, see start()
             return
         if "model" in f:
             await self.control("set_model", model=f["model"])
@@ -447,14 +454,26 @@ class Manager:
                 return a["dir"]
         raise ValueError(f"Unknown account: {aid}")
 
+    @property
+    def account(self):
+        """The account in use: new chats start on it, and chats without one of their own follow it."""
+        aid = self.db.get("account")
+        return aid if any(a["id"] == aid for a in self.db.get("accounts")) else "main"
+
+    def use(self, aid):
+        """Switches every chat at once. Nothing is stopped or sent: each chat moves when it is next written in."""
+        self.account_dir(aid)
+        self.db.set("account", aid)
+        self.db.run("update sessions set account=? where own=0", aid)
+        self.hub.send(ch="settings", settings=self.db.settings())
+        self.hub.send(ch="account", rows=self.views())
+
     def config_dir(self, aid):
         return Path(self.account_dir(aid) or Path.home() / ".claude")
 
     def transcript(self, row):
         """Where the CLI saved this conversation, whichever account wrote it."""
-        if row["resume_path"] and Path(row["resume_path"]).exists():
-            return Path(row["resume_path"])
-        hits = []
+        hits = [Path(row["resume_path"])] if row["resume_path"] and Path(row["resume_path"]).exists() else []
         for a in self.db.get("accounts"):
             hits += (self.config_dir(a["id"]) / "projects").glob(f"*/{row['id']}.jsonl")
         return max(hits, key=lambda p: p.stat().st_mtime, default=None)
@@ -477,15 +496,16 @@ class Manager:
             self.open[sid] = Session(self, row)
         return self.open[sid]
 
-    def create(self, cwd, account="main", title="New session", sid=None, started=0, **o):
+    def create(self, cwd, account="", title="New session", sid=None, started=0, **o):
+        account = account or self.account
         self.account_dir(account)
         sid = sid or str(uuid.uuid4())
         now = time.time()
         g = self.db.get
-        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,created,updated,started) "
-                    "values(?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
+        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,created,updated,started,own) "
+                    "values(?,?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
                     o.get("model") or g("model"), o.get("effort") or g("effort"), o.get("mode") or g("mode"),
-                    int(o.get("lean", g("lean"))), now, now, started)
+                    int(o.get("lean", g("lean"))), now, now, started, int(account != self.account))
         self.push_session(sid)
         return self.view(sid)
 
@@ -495,7 +515,7 @@ class Manager:
         `sid` "new" is a highlight made with no chat open: it gets the default settings in `cwd`."""
         if sid == "new":
             g, keep = self.db.get, False
-            src = {"title": source or "a file", "cwd": cwd, "account": "main", **{k: g(k) for k in ("model", "effort", "mode", "lean")}}
+            src = {"title": source or "a file", "cwd": cwd, "account": self.account, **{k: g(k) for k in ("model", "effort", "mode", "lean")}}
         else:
             src = self.db.one("select * from sessions where id=?", sid)
         if not src:

@@ -124,7 +124,7 @@ async def boot(req):
 @routes.patch("/api/settings")
 async def set_settings(req):
     b = await req.json()
-    editable = set(DEFAULTS) - {"accounts", "allowed_hosts"}
+    editable = set(DEFAULTS) - {"account", "accounts", "allowed_hosts"}
     if bad := set(b) - editable:
         raise ValueError(f"Not a setting: {', '.join(bad)}")
     for k, v in b.items():
@@ -209,6 +209,18 @@ async def edit_account(req):
     return json_out({})
 
 
+@routes.post("/api/accounts/{id}/use")
+async def use_account(req):
+    m, aid = req.app["mgr"], req.match_info["id"]
+    a = next((a for a in m.db.get("accounts") if a["id"] == aid), None)
+    if not a:
+        raise ValueError("That account is no longer here.")
+    if not (await auth_status(m, a))["signed_in"]:       # every chat would fail on it
+        return json_out({"signed_in": False})
+    m.use(aid)
+    return json_out({"signed_in": True})
+
+
 @routes.delete("/api/accounts/{id}")
 async def drop_account(req):
     """Forgets the account here. Its folder goes to the Recycle Bin, so its history can be recovered."""
@@ -217,10 +229,11 @@ async def drop_account(req):
         raise ValueError("The main account uses your normal Claude Code sign-in and stays.")
     d = Path(req.app["mgr"].account_dir(aid))
     for s in req.app["mgr"].open.values():
-        if s.row["account"] == aid:
+        if aid in (s.row["account"], s.ran_as):
             await s.stop()
-    db.run("update sessions set account='main' where account=?", aid)
     db.set("accounts", [a for a in db.get("accounts") if a["id"] != aid])
+    db.run("update sessions set own=0 where account=?", aid)
+    req.app["mgr"].use(req.app["mgr"].account)             # its chats follow the account in use
     if d.exists() and d.parent == ACCOUNTS:
         from send2trash import send2trash
         await off(send2trash, str(d))
@@ -242,7 +255,7 @@ async def new_session(req):
         raise ValueError(f"Folder not found: {cwd}")
     remember_folder(m.db, str(cwd))
     opts = {k: b[k] for k in ("model", "effort", "mode", "lean") if k in b}
-    return json_out(m.create(cwd, b.get("account") or "main", **opts))
+    return json_out(m.create(cwd, b.get("account") or "", **opts))
 
 
 @routes.post("/api/sessions/{id}/parallel")
@@ -273,7 +286,7 @@ async def adopt(req):
         raise ValueError("Not a Claude conversation.")
     sid = str(uuid.UUID(path.stem))
     evs = await off(history.events, path)
-    row = m.create(b["cwd"], b["account"], b["title"][:80], sid=sid, started=1)
+    row = m.create(b["cwd"], "", b["title"][:80], sid=sid, started=1)
     m.db.update(sid, resume_path=str(path))
     for e in evs:
         m.db.add_event(sid, e)
@@ -306,6 +319,8 @@ async def edit_session(req):
         m.account_dir(live["account"])
         if s.status != "idle":
             raise ValueError("Wait for this reply to finish, then switch accounts.")
+    if "account" in live:
+        live["own"] = int(live["account"] != m.account)
     if live:
         await s.configure(**live)
     m.push_session(sid)
@@ -376,7 +391,7 @@ async def quick(req):
             q = f"About this passage:\n\n{b['text'][:20000]}\n\n{b['question']}" if b.get("text") else b["question"]
             await out(d=await s.side(q))
         else:
-            account = b.get("account") or "main"
+            account = b.get("account") or m.account
             body = {k: b[k] for k in ("text", "question", "context", "source", "history") if b.get(k)}
             body.setdefault("text", "")
             async for x in ask.ask(m.claude, m.db.get("ask_model"), m.account_dir(account), kind, body):
@@ -405,7 +420,7 @@ async def dictate(req):
         words = [e["name"] for e in (await off(files.tree, req.query["cwd"]))["entries"] if not e["dim"]][:40]
     text = await off(voice.transcribe, audio, words)
     if len(text.split()) > 3 and m.db.get("voice_clean"):
-        account, out = req.query.get("account") or "main", ""
+        account, out = req.query.get("account") or m.account, ""
         try:
             async for x in ask.ask(m.claude, m.db.get("ask_model"), m.account_dir(account), "clean",
                                    {"text": text, "question": ""}):
@@ -705,7 +720,7 @@ async def new_term(req):
     b, a = await req.json(), req.app
     resume = str(uuid.UUID(b["resume"])) if b.get("resume") else ""
     t = a["terms"].open("claude" if b.get("kind") == "claude" else "shell", str(files.norm(b["cwd"])),
-                        a["mgr"].account_dir(b.get("account") or "main"), resume)
+                        a["mgr"].account_dir(b.get("account") or a["mgr"].account), resume)
     return json_out({"id": t.id, "title": t.title})
 
 

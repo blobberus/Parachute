@@ -30,7 +30,7 @@ export async function start(box, { cwd, account } = {}) {
     const say = pill.querySelector('.say'); say.textContent = 'Writing it down'; pill.querySelectorAll('button').forEach(b => b.remove());
     try {
       const { ready } = await (await fetch('/api/voice')).json(); if (!ready) say.textContent = 'Downloading the speech model (480 MB, once)';
-      const r = await fetch('/api/voice?' + new URLSearchParams({ cwd: cwd || '', account: account || 'main' }), { method: 'POST', body: new Blob(parts, { type }) }), d = await r.json();
+      const r = await fetch('/api/voice?' + new URLSearchParams({ cwd: cwd || '', account: account || '' }), { method: 'POST', body: new Blob(parts, { type }) }), d = await r.json();
       if (!r.ok) throw new Error(d.error); if (d.text) insert(box, d.text); else toast('No speech heard.');
     } catch (e) { toast('Dictation failed: ' + e.message, true); } finally { pill.remove(); }
   };

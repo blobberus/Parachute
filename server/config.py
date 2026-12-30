@@ -35,6 +35,7 @@ DEFAULTS = {
     "allowed_hosts": [],
     "recent_folders": [],
     "pinned_projects": [],
+    "account": "main",
     "accounts": [{"id": "main", "name": "Main", "dir": ""}],
 }
 
