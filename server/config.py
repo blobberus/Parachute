@@ -34,6 +34,7 @@ DEFAULTS = {
     "font_size": 13,
     "allowed_hosts": [],
     "recent_folders": [],
+    "pinned_projects": [],
     "accounts": [{"id": "main", "name": "Main", "dir": ""}],
 }
 

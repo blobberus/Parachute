@@ -34,6 +34,8 @@ class Store:
         for col in ("fork_from", "seed"):
             if col not in have:
                 self.run(f"alter table sessions add column {col} text default ''")
+        if "pinned" not in have:
+            self.run("alter table sessions add column pinned integer default 0")
         if self.get("effects").get("weave") is False and not self.one("select 1 x from kv where k='pattern'"):
             self.set("pattern", {**DEFAULTS["pattern"], "kind": "none"})       # it used to be an on-off effect
 
