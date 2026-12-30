@@ -42,6 +42,10 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Slides, Word, Excel | `server/slides.py`, `server/office.py`, `web/js/slides.js` |
 | Git and GitHub | `server/gitops.py`, `web/js/git.js` |
 | Terminals | `server/terminal.py`, `web/js/term.js` |
+| Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
+| `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
+| Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` in `panels.js` |
+| App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py` |
 | Projects | `server/projects.py`, `web/js/projects.js` |
 | Importing earlier conversations | `server/history.py` |
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
@@ -62,7 +66,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **A setting:** add it to `DEFAULTS`, then a control in `panels.js`. The API accepts only known keys of the right type.
 - **A theme:** drop a kitty `.conf` in `themes/` with `## name:` and `## blurb:` lines.
 - **An effect:** a line in `FX` in `theme.js` and a `.fx-name` rule in `app.css`.
-- **A leader key:** the list in `palette.js`.
+- **A leader key:** the list in `palette.js`. It then works as Space then key, Alt with key, and alone on the start screen.
+- **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once. Names here hide the CLI's own.
 - **A skill in the picked list:** `catalog.json`. `starter: true` puts it in the one-click set.
 - **A quick ask:** a prompt in `SYSTEM` in `ask.py`.
 
@@ -73,6 +78,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Accounts are separate `CLAUDE_CONFIG_DIR` folders. Changing a chat's account resumes the same transcript with `--allow-account-switch`.
 - Skills live in one private plugin folder passed with `--plugin-dir`, so every account has them.
 - Every request needs a device cookie from a single-use code, a known Host, and a matching Origin. Previews run in a sandbox with an opaque origin.
+- Plan limits come from the `get_usage` control request on a short-lived `claude` process. No message is sent, so it costs no tokens.
+- Subagents: `task_started`, `task_progress` and `task_notification` give state and tokens; `parent_tool_use_id` gives the edges. Stopping uses `stop_task`. Sending goes through the chat as an ordinary message, because the CLI has no direct request for it.
+- New chats use Opus 5.5 at medium effort, chosen by the owner. Change it in Settings, Chats.
 - There is deliberately no way to skip permissions, and deleting goes to the Recycle Bin.
 
 ## Measured, CLI 2.1.358 (one run each)
@@ -86,6 +94,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 - Claude Code does not load CLAUDE.md in folders under the system temp folder. Test instructions elsewhere.
 - pywebview: reading `win.width` in the closing event deadlocks. `text_select=True` is needed for highlighting.
+- The window and the shortcut must share `APP_ID`, or a pinned button shows Python's icon. Rename the `.ico` if Windows keeps an old one cached.
+- A background agent's tool call returns at once. Only `task_notification` means it finished.
 - Never find our window by title alone. A File Explorer tab on this folder has the same title.
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
@@ -94,13 +104,14 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone layout at 390 px, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, agents sent, watched and stopped, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone layout at 390 px, window start, single instance and close.
 
 Not yet tried for real:
 
 - [ ] Adding a second account and moving a chat to it
 - [ ] Pairing an actual iPhone over Tailscale
 - [ ] Camera and screen capture on real devices
+- [ ] Agents that send their own agents (covered by a unit test only)
 - [ ] Creating a pull request or posting a comment from the app
 
 Ideas, not started: tests for the interface, searching across all chats, a macOS build.
