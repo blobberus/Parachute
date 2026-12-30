@@ -97,9 +97,15 @@ function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() =
       return h('section', h('button.dir', { title: cwd, onclick: () => p ? openProject(p) : setFolder(cwd), oncontextmenu: e => { e.preventDefault(); menu(e, p ? projectMenu(p) : [{ label: 'New chat here', run: () => newChat({ cwd }) }, { label: 'Make a project with this folder', run: () => createProject([cwd]) }]); } }, p?.name || base(cwd)), list.slice(0, 12).map(row)); }) : [h('p.muted', 'No chats yet.')]));
 }); }
 
+// Folding the files away leaves the sidebar to the chats. Remembered on each device; a phone shows the two in turn anyway.
+const filesOpen = () => !document.body.classList.contains('files-off');
+document.body.classList.toggle('files-off', localStorage.getItem('files-off') === '1');
+export function toggleFiles(on = !filesOpen()) { document.body.classList.toggle('files-off', !on); localStorage.setItem('files-off', on ? '' : '1'); drawTree(); }
+mobile.addEventListener('change', () => drawTree());
 async function drawTree() {
   if (!folder) { put(fhead, h('button.dir', { onclick: guard(async () => setFolder(await chooseFolder())) }, 'Open a folder')); put(tree, ); return; }
-  put(fhead, h('button.dir', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, on: samePath(f, folder), run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)), h('span.grow'), ib('plus', 'New file or folder', e => create(e.currentTarget, folder)), ib('reload', 'Refresh', drawTree));
+  put(fhead, h('button.fold', { 'aria-expanded': String(filesOpen()), 'aria-label': 'Show or hide the files', title: 'Show or hide the files (Space E)', onclick: () => toggleFiles() }, filesOpen() ? '▾' : '▸'), h('button.dir', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, on: samePath(f, folder), run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)), h('span.grow'), ib('plus', 'New file or folder', e => create(e.currentTarget, folder)), ib('reload', 'Refresh', drawTree));
+  if (!filesOpen() && !mobile.matches) return;
   const y = tree.scrollTop, kids = await branch(folder, 0).catch(e => [h('p.muted', e.message)]); put(tree, ...kids); tree.scrollTop = y;
 }
 async function branch(dir, depth) {
