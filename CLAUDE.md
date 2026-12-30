@@ -52,6 +52,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Terminals | `server/terminal.py`, `web/js/term.js` |
 | File links in chats and documents | `fileLinks` and the marked setup in `util.js`, `web/js/links.js`, `locate` in `server/files.py` |
 | Web pages in a tab, link menu | `webpane.py` (desktop window), `web/js/web.js` |
+| Requests for permission, the notice when a chat is hidden | `request`, `settle`, `clear_perms` in `sessions.py`, `permCard` in `chat.js`, `web/js/asks.js` |
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
 | Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` in `panels.js` |
@@ -117,6 +118,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - pywebview: reading `win.width` in the closing event deadlocks. `text_select=True` is needed for highlighting.
 - The window and the shortcut must share `APP_ID`, or a pinned button shows Python's icon. Rename the `.ico` if Windows keeps an old one cached.
 - A background agent's tool call returns at once. Only `task_notification` means it finished.
+- A `result` ends the chat's turn, not its background agents. Their requests (`agent_id`) stay open until answered: the CLI waits for ever and never asks again.
 - The layout is not saved until `restore()` has run: the resize observer redraws an empty window first.
 - Never find our window by title alone. A File Explorer tab on this folder has the same title.
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.

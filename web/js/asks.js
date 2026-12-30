@@ -1,0 +1,16 @@
+// A chat that needs an answer while it is out of sight: a notice that stays until it is dealt with.
+import { $, h, icon } from './util.js';
+import { S, on } from './store.js';
+import * as L from './layout.js';
+
+const shown = new Map(), from = new Map();            // chat id -> its notice, and the agent that asked
+const inSight = sid => { const t = L.allTabs().find(t => t.kind === 'chat' && t.key === sid); return !!t && !!document.querySelector(`.view[data-tab="${t.id}"]:not([hidden])`); };
+function draw() {
+  for (const [sid, el] of shown) if (S.sessions.get(sid)?.status !== 'waiting' || inSight(sid)) { el.remove(); shown.delete(sid); }
+  for (const s of S.sessions.values()) if (s.status === 'waiting' && !shown.has(s.id) && !inSight(s.id)) {
+    const el = h('button.toast.ask', { onclick: () => L.open({ kind: 'chat', key: s.id, title: s.title }) }, icon('chat'), h('span', `${from.get(s.id) ? 'An agent in ' : ''}“${s.title.length > 44 ? s.title.slice(0, 42).trim() + '…' : s.title}” needs your answer`), h('b', 'Show'));
+    shown.set(s.id, el); $('#toasts').append(el);
+  }
+}
+on('perm', m => { from.set(m.sid, !!m.perm.agent); window.pywebview?.api?.attention?.(); draw(); });
+for (const c of ['rows', 'status', 'active']) on(c, draw);

@@ -29,8 +29,8 @@ document.addEventListener('contextmenu', e => {
 const live = new Map();                              // tab id -> {sync, on}
 addEventListener('webpane', e => live.get(e.detail.id)?.on(e.detail));
 let q = 0; const syncAll = () => { q ||= requestAnimationFrame(() => { q = 0; live.forEach(v => v.sync()); }); };
-const OVER = '.menu, dialog[open], .zone, .which, .askbar, .askcard, .rec, .side-open #side';
-if (window.MutationObserver) { const m = new MutationObserver(syncAll); m.observe(document.body, { childList: true, attributes: true, attributeFilter: ['class'] }); m.observe(document.getElementById('panes'), { childList: true }); }
+const OVER = '.menu, dialog[open], .zone, .which, .askbar, .askcard, .rec, .toast.ask, .side-open #side';
+if (window.MutationObserver) { const m = new MutationObserver(syncAll); m.observe(document.body, { childList: true, attributes: true, attributeFilter: ['class'] }); m.observe(document.getElementById('panes'), { childList: true }); m.observe(document.getElementById('toasts'), { childList: true }); }
 addEventListener('resize', syncAll);
 
 L.register('web', { icon: 'globe', menu: t => [{ label: 'Open in your browser', run: () => browse(t.path) }, { label: 'Copy the address', run: () => copy(t.path) }], open(tab, el) {

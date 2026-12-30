@@ -123,6 +123,12 @@ class Bridge:
     def dirty(self, n):
         self._dirty = int(n)
 
+    def attention(self):
+        """Claude needs an answer: flash the taskbar button until the window is looked at."""
+        hwnd = self._bar.hwnd
+        if hwnd and win32gui.GetForegroundWindow() != hwnd:
+            win32gui.FlashWindowEx(hwnd, win32con.FLASHW_TRAY | win32con.FLASHW_TIMERNOFG, 0, 0)
+
     # Web pages in a tab: see webpane.py. Names with an underscore stay out of the page's reach.
     def web_open(self, pid, url):
         self._panes.open(pid, url)
