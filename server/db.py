@@ -41,10 +41,15 @@ class Store:
                 self.run(f"alter table sessions add column {col} text default ''")
         if "pinned" not in have:
             self.run("alter table sessions add column pinned integer default 0")
+        if "autocontinue" not in have:
+            self.run("alter table sessions add column autocontinue integer default 0")
+            self.run("alter table sessions add column limit_until real default 0")     # when the plan limit that stopped it ends
         if "role" not in {r["name"] for r in self.all("pragma table_info(devices)")}:
             self.run("alter table devices add column role text default 'full'")       # full, or view: only looks at chats
             self.run("alter table devices add column account text default ''")        # the one it belongs to, '' for this computer
             self.run("update devices set account='main' where name='Phone'")
+        if "push" not in {r["name"] for r in self.all("pragma table_info(devices)")}:
+            self.run("alter table devices add column push text default ''")           # where its notifications go
         if self.get("effects").get("weave") is False and not self.one("select 1 x from kv where k='pattern'"):
             self.set("pattern", {**DEFAULTS["pattern"], "kind": "none"})       # it used to be an on-off effect
 

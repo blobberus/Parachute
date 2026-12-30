@@ -10,6 +10,7 @@ class Client:
     def __init__(self, account="", device=""):
         self.q = asyncio.Queue(maxsize=2000)
         self.account, self.device = account, device        # account: the only one it sees, "" for all
+        self.focus = False                                  # the user is looking at this window
         self.watch = set()                                  # chats on its screen: only these stream word by word
 
 

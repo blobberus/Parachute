@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import images as pictures
 from . import projects, window
+from .notify import Notifier, asking, flat
 from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
 
 MAX_RESULT = 20_000          # characters of a tool result worth recording
@@ -39,6 +40,13 @@ def snapshot(path, new):
     data = Path(path).read_bytes()
     dst.write_bytes(data[:data.rfind(b"\n") + 1])                 # drop a line still being written
     return str(dst)
+
+
+RECHECK = 900                    # seconds until another try when no reset time is known
+
+
+def clock(t):
+    return time.strftime("%H:%M" if t - time.time() < 72000 else "%a %H:%M", time.localtime(t))
 
 
 def seed(passage, source, thread):
@@ -69,6 +77,10 @@ class Session:
         self.lock = asyncio.Lock()
         self.errors = []
         self.stopping = False
+        self.halted = False             # the user stopped this turn, so its end is no news
+        self.notes = 0                  # notifications Claude sent in this turn
+        self.said = ""                  # its last words, for the notification that it is done
+        self.limit = None               # when a plan limit that refuses requests ends, as the CLI last reported
         self.opened = 0                 # chats Claude opened in this turn
         self.auto = False               # its newest prompt was sent by Claude from another chat
 
@@ -214,6 +226,9 @@ class Session:
             self.tool_results(m, parent)
         elif t == "result":
             self.result(m)
+        elif t == "rate_limit_event":
+            i = m.get("rate_limit_info") or {}
+            self.limit = (i.get("resetsAt") or 0) if i.get("status") == "rejected" and not i.get("isUsingOverage") else None
         elif t == "control_request":
             self.request(m)
         elif t == "control_cancel_request":
@@ -293,6 +308,7 @@ class Session:
     def assistant(self, m, parent):
         for b in m["message"]["content"]:
             if b["type"] == "text" and not parent:
+                self.said = b["text"]
                 self.record(t="text", text=b["text"])
             elif b["type"] == "thinking" and b.get("thinking") and not parent:
                 self.record(t="think", text=b["thinking"])
@@ -317,7 +333,7 @@ class Session:
         self.m.db.add_turn(self.id, self.ran_as or row["account"], "chat", usage)
         win = max([u.get("contextWindow") or 0 for u in usage.values()] or [0])
         self.m.db.update(self.id, updated=time.time(), **({"window": win} if win else {}))
-        self.live, self.out_live, self.opened = {}, 0, 0
+        self.live, self.out_live, self.opened, self.notes = {}, 0, 0, 0
         # A background agent's request outlives the turn. Dropping it would leave that agent waiting for ever.
         self.clear_perms(lambda p: not p["agent"])
         self.record(t="result", ms=m.get("duration_ms"), error=bool(m.get("is_error")),
@@ -326,7 +342,21 @@ class Session:
                     cost=sum(u.get("costUSD", 0) for u in usage.values()))
         self.turn = bool(m.get("queued_turn_count"))
         self.settle()
+        if m.get("is_error") and self.limited(m):
+            self.m.db.update(self.id, limit_until=self.limit or time.time() + RECHECK)
+            row = self.row
+            self.m.tell(self.id, "done", f"Reached a usage limit. Continues by itself at {clock(row['limit_until'])}." if row["autocontinue"]
+                        else "Stopped: a usage limit was reached.")
+        elif not self.turn and not self.halted:
+            self.m.tell(self.id, "done", flat(m.get("result") if m.get("is_error") else self.said) or "Done.")
+        self.halted = False
         self.m.push_session(self.id)
+
+    def limited(self, m):
+        """Whether a plan limit ended this turn. Spending caps do not lift by waiting, so they are left out."""
+        s = str(m.get("result") or "")
+        return "spend limit" not in s and "credits" not in s.lower() and (
+            self.limit is not None or bool(re.search(r"hit your [\w -]*limit|usage limit reached", s, re.I)))
 
     def respond(self, rid, body):
         self.write({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": body}})
@@ -364,6 +394,7 @@ class Session:
                            "suggestions": r.get("permission_suggestions") or []}
         self.m.hub.send(ch="perm", sid=self.id, perm=self.perms[rid])       # first, so the notice knows who asks
         self.set_status("waiting")
+        self.m.tell(self.id, "ask", asking(self.perms[rid]))
 
     def clear_perms(self, which=lambda p: True):
         for rid in [k for k, p in self.perms.items() if which(p)]:
@@ -371,7 +402,7 @@ class Session:
             self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
 
     # ---- user actions ---------------------------------------------------
-    async def send(self, text, images=(), refs=(), auto=False):
+    async def send(self, text, images=(), refs=(), auto=False, by=""):
         """Send a prompt. While Claude works this joins the turn, as typing ahead does in the CLI."""
         text = text.strip()
         if not text and not images and not refs:
@@ -386,8 +417,9 @@ class Session:
         if row["title"] == "New session" and text:
             title = re.sub(r"\s+", " ", re.sub(r"```.*?```", "", text, flags=re.S)).strip()[:60]
             self.m.db.update(self.id, title=title or "New session")
-        self.m.db.update(self.id, updated=time.time())
-        self.record(t="user", text=text, images=names, ahead=self.status in ("working", "waiting"),
+        self.m.db.update(self.id, updated=time.time(), limit_until=0)
+        self.limit = None
+        self.record(t="user", **({"by": by} if by else {}), text=text, images=names, ahead=self.status in ("working", "waiting"),
                     refs=[{"label": str(r.get("label", ""))[:80], "text": str(r.get("text", ""))[:300]} for r in refs])
         full = "\n\n".join([*(f"<reference from=\"{str(r.get('label', ''))[:80]}\">\n{str(r.get('text', ''))[:40000]}\n</reference>"
                               for r in refs), text or "See the image."])
@@ -428,6 +460,7 @@ class Session:
 
     async def interrupt(self):
         if self.proc and self.proc.returncode is None and self.status != "idle":
+            self.halted = True
             asking = {p["agent"] for p in self.perms.values() if p["agent"]}
             self.clear_perms(lambda p: not p["agent"])
             try:
@@ -472,6 +505,8 @@ class Manager:
         self.open, self.owners = {}, {}
         hub.owner = self.owner
         self.catalog = {"models": [], "commands": [], "agents": []}
+        self.notifier = Notifier(db, hub)
+        self.limits = None                       # set by the app, for autocontinue
 
     def account_dir(self, aid):
         for a in self.db.get("accounts"):
@@ -650,10 +685,31 @@ class Manager:
     def push_session(self, sid):
         self.hub.send(ch="row", row=self.view(sid))
 
+    def tell(self, sid, kind, text):
+        self.notifier.tell(sid, kind, text)
+
+    async def carry_on(self):
+        """Autocontinue: chats that a plan limit stopped go on once it has lifted. Survives a restart, as the time is stored."""
+        now = time.time()
+        for row in self.db.all("select id, account from sessions where autocontinue=1 and archived=0 and limit_until>0 and limit_until<?", now - 30):
+            s = self.get(row["id"])
+            if s.status != "idle" or s.agents:
+                continue
+            full = [x for x in ((await self.limits.get(True)).get(row["account"]) or {}).get("limits", []) if x["used"] >= 100] if self.limits else []
+            if full:                                                 # another limit holds, such as the weekly one
+                self.db.update(row["id"], limit_until=max((x["resets"] or 0 for x in full), default=0) or now + RECHECK)
+                self.push_session(row["id"])
+                continue
+            await s.send("Continue from where you left off.", by="autocontinue")
+
     async def reap(self):
         """Close processes idle past the limit; the next message resumes them."""
         while True:
             await asyncio.sleep(60)
+            try:
+                await self.carry_on()
+            except Exception as e:                                   # tried again in a minute
+                print(f"autocontinue: {e!r}", flush=True)
             limit = 60 * (self.db.get("idle_minutes") or 20)
             for s in list(self.open.values()):
                 if s.proc and s.proc.returncode is None and s.status == "idle" and not s.agents and time.time() - s.last > limit:

@@ -8,12 +8,12 @@ from server.sessions import Session
 
 @pytest.fixture
 def s():
-    sent = []
+    sent, told = [], []
     db = types.SimpleNamespace(one=lambda *a: {"account": "main", "started": 1}, add_event=lambda *a: 1, add_turn=lambda *a: None,
                                update=lambda *a, **k: None)
-    m = types.SimpleNamespace(db=db, hub=types.SimpleNamespace(send=lambda **k: sent.append(k)), push_session=lambda *a: None)
+    m = types.SimpleNamespace(db=db, hub=types.SimpleNamespace(send=lambda **k: sent.append(k)), push_session=lambda *a: None, tell=lambda *a: told.append(a))
     x = Session(m, {"id": "s"})
-    x.sent, x.wrote = sent, []
+    x.sent, x.told, x.wrote = sent, told, []
     x.write = x.wrote.append
     x.turn, x.status = True, "working"
     return x

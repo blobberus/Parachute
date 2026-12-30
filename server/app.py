@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -13,8 +14,8 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, files, gitops, history, images, limits, office, peers, phone, projects, skills, slides, voice
-from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
+from . import agents, ask, files, gitops, history, images, limits, notify, office, peers, phone, projects, skills, slides, voice
+from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
 from .phone import WINDOW
@@ -107,7 +108,8 @@ async def connect_page(req):
 
 @routes.get("/api/health")
 async def health(req):
-    return json_out({"parachute": True})
+    m = req.app["mgr"]
+    return json_out({"parachute": True, "stale": stale(), "busy": any(s.status != "idle" for s in m.open.values())})
 
 
 @routes.post("/api/launch")
@@ -135,13 +137,30 @@ def themes():
     return list(out.values())
 
 
+STARTED = time.time()
+
+
+def stale():
+    """The code was updated while this server ran: the page is new already, the server is not."""
+    return any(f.stat().st_mtime > STARTED for f in Path(__file__).parent.glob("*.py"))
+
+
+@routes.post("/api/restart")
+async def restart(req):
+    """Starts the server again with the code as it is now. Pages reconnect by themselves."""
+    req.app["again"] = True
+    asyncio.get_running_loop().call_later(0.2, req.app["stop"].set)
+    return json_out({})
+
+
 @routes.get("/api/boot")
 async def boot(req):
     a = req.app
     m = a["mgr"]
     return json_out({"settings": a["db"].settings(), "sessions": m.views(), "themes": themes(),
                      "projects": await off(projects.listing), "catalog": m.catalog, "terms": a["terms"].view(),
-                     "peers": a["peers"].listing(), "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES})
+                     "peers": a["peers"].listing(), "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES,
+                     "stale": stale()})
 
 
 @routes.patch("/api/settings")
@@ -341,6 +360,8 @@ async def edit_session(req):
         m.db.update(sid, title=b["title"].strip()[:120] or "Untitled")
     if "pinned" in b:
         m.db.update(sid, pinned=int(bool(b["pinned"])))
+    if "autocontinue" in b:
+        m.db.update(sid, autocontinue=int(bool(b["autocontinue"])))
     if "archived" in b:
         m.db.update(sid, archived=int(bool(b["archived"])))
         await s.stop()
@@ -781,6 +802,19 @@ async def device_act(req):
     return json_out({})
 
 
+@routes.get("/api/push")
+async def push_key(req):
+    return json_out({"key": notify.b64(notify.point(notify.signer().public_key()))})
+
+
+@routes.post("/api/push")
+async def push_here(req):
+    """The device that asks wants notifications, or no more of them."""
+    sub = (await req.json())["sub"]
+    req.app["db"].run("update devices set push=? where hash=?", json.dumps(notify.checked(sub)) if sub else "", req["device"]["hash"])
+    return json_out({})
+
+
 # ---- terminals --------------------------------------------------------------
 @routes.post("/api/terms")
 async def new_term(req):
@@ -855,7 +889,7 @@ async def live(req):
             b = json.loads(msg.data)
             try:
                 if b["do"] == "watch":                          # the chats on its screen, none while it is hidden
-                    new = set(b["sids"]) - c.watch
+                    new, c.focus = set(b["sids"]) - c.watch, bool(b.get("focus"))
                     c.watch = set(b["sids"])
                     for sid in new:                             # what was written so far of a reply in progress
                         if (s := a["mgr"].open.get(sid)) and s.live and WHO.get() in ("", a["mgr"].owner(sid)):
@@ -904,17 +938,17 @@ def make_app():
     app["auth"] = phone.Auth(db)
     app["mgr"] = m = Manager(db, app["hub"], claude)
     m.catalog = db.get("catalog") or m.catalog
-    app["limits"] = limits.Limits(m)
+    app["limits"] = m.limits = limits.Limits(m)
     app["terms"] = Terminals(app["hub"], claude)
     app["peers"] = peers.Peers(db)
-    app["stop"] = asyncio.Event()
+    app["stop"], app["again"] = asyncio.Event(), False
     skills.ensure()
     app.add_routes(routes)
     app.add_routes(peers.routes)
     app.router.add_static("/js", WEB / "js")
     app.router.add_static("/css", WEB / "css")
     app.router.add_static("/vendor", VENDOR)
-    for f in ("manifest.webmanifest", "icon.svg", "icon-180.png", "icon-512.png", "locked.html"):
+    for f in ("sw.js", "manifest.webmanifest", "icon.svg", "icon-180.png", "icon-512.png", "locked.html"):
         app.router.add_get("/" + f, lambda r, f=f: web.FileResponse(WEB / f))
 
     async def life(app):
@@ -932,12 +966,21 @@ async def main():
     app = make_app()
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
-    await web.TCPSite(runner, "127.0.0.1", PORT, reuse_address=False).start()
+    for n in range(40):                          # after a restart the old server may still hold the port for a moment
+        try:
+            await web.TCPSite(runner, "127.0.0.1", PORT, reuse_address=False).start()
+            break
+        except OSError:
+            if "--again" not in sys.argv or n == 39:
+                raise
+            await asyncio.sleep(0.25)
     print(f"Parachute on http://127.0.0.1:{PORT}  (data in {DATA})", flush=True)
     try:
         await app["stop"].wait()
     finally:
         await asyncio.wait_for(runner.cleanup(), 15)
+        if app["again"]:
+            subprocess.Popen([sys.executable, "-m", "server.app", "--again"], cwd=ROOT, creationflags=NO_WINDOW)
 
 
 if __name__ == "__main__":

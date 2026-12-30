@@ -7,28 +7,32 @@ import asyncio
 import re
 from pathlib import Path
 
+from . import notify
 from .config import THEMES, USER_THEMES
 from .files import norm
 
 NAME = "mcp__parachute__window"
 CONFIG = {"mcpServers": {"parachute": {"type": "sdk", "name": "parachute"}}}
 PATTERNS = "none ripstop twill grid pinstripe scanline dots plus chevron waves scales canopies".split()
-OPENS = ["parallel_chat", "new_chat", "git", "file", "terminal", "agents", "projects", "project", "usage", "skills", "settings", "search", "look"]
+OPENS = ["parallel_chat", "new_chat", "git", "file", "terminal", "agents", "projects", "project", "usage", "skills", "settings", "search", "look", "notify"]
 PLACES = {"beside": "side", "below": "down", "here": "here"}
 BRANCHED = ("<note>This is the parallel chat that was just opened, a copy of the conversation so far. The request to open it is "
             "done. Do only what follows.</note>")
+MAX_NOTES = 3
 MAX_CHATS = 4                                    # new chats one turn may start
 
 TOOL = {
     "name": "window",
     "description": "Controls the Parachute app this chat runs in. Use it whenever the user asks to open or show part of the app: "
                    "a parallel chat (knows this conversation) or new chat (starts empty), the Git workspace, a file, a terminal, "
-                   "the agent map, projects, usage, skills, settings, search, or a change of look. Do not use it unasked.",
+                   "the agent map, projects, usage, skills, settings, search, or a change of look. Do not use it unasked. "
+                   "notify sends the user a notification, on their phone too: when they ask to be pinged, now or once something is done, or for news that matters while they are away.",
     "inputSchema": {"type": "object", "required": ["open"], "properties": {
         "open": {"type": "string", "enum": OPENS},
         "prompt": {"type": "string", "description": "parallel_chat, new_chat: sent as its first message. Leave out to let the user type."},
         "path": {"type": "string", "description": "file, project, or the folder for git, terminal, new_chat. Defaults to this chat's folder."},
         "line": {"type": "integer"},
+        "message": {"type": "string", "description": "notify: one short sentence"},
         "place": {"type": "string", "enum": list(PLACES)},
         "page": {"type": "string", "enum": ["look", "chats", "accounts", "devices"], "description": "settings"},
         "query": {"type": "string", "description": "search"},
@@ -70,6 +74,17 @@ def call(s, a):
         raise ValueError("open must be one of: " + ", ".join(OPENS))
     if what == "look":
         return look(m, a)
+    if what == "notify":
+        text = notify.flat(str(a.get("message") or ""))
+        if not text:
+            raise ValueError("Give a message.")
+        if s.notes >= MAX_NOTES:
+            raise ValueError("Enough notifications were sent in this turn.")
+        s.notes += 1
+        n = m.notifier.tell(s.id, "claude", text)
+        if n is False:
+            return "Not sent: the user turned off notifications from Claude (Settings, Chats)."
+        return "Sent to the computer" + (f" and {n} phone(s)." if n else ". No phone has notifications on: that is a switch under Devices on the phone.")
     if not m.hub.clients:
         raise ValueError("No Parachute window is open.")
     out = {"open": what, "where": PLACES.get(a.get("place"), "side")}
@@ -83,7 +98,7 @@ def call(s, a):
             raise ValueError(f"Folder not found: {path}")
         out["path"] = str(path)
     elif what == "settings":
-        out["page"] = a.get("page") or "look"
+        out["page"] = a.get("page") or "chats"
     elif what == "search":
         out["query"] = str(a.get("query") or "")
     if what in ("parallel_chat", "new_chat"):

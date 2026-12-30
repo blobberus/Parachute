@@ -32,6 +32,7 @@ DEFAULTS = {
     "idle_minutes": 20,
     "voice_clean": True,
     "keep_running": False,
+    "notify": {"ask": True, "done": True, "claude": True},     # which kinds of notification to send
     "font_size": 13,
     "allowed_hosts": [],
     "recent_folders": [],
