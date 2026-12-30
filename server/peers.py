@@ -21,6 +21,7 @@ ROW = ("id", "title", "cwd", "model", "effort", "created", "updated", "status", 
        "totals", "pinned", "started")
 HOLD = 25                                        # seconds a question for news stays open
 HOST = re.compile(r"(https?://(?:[a-z0-9-]+\.)+ts\.net(?::\d+)?)(?:/connect#([\w-]{20,60}))?/?", re.I)     # only a tailnet
+LINK = "On the other computer, open Settings, Devices, press “Let a computer look at this one” and paste the link it shows."
 UUID = r"[0-9a-f-]{36}"
 
 
@@ -137,10 +138,17 @@ class Peers:
             raise RuntimeError("That computer cannot be reached. It may be asleep, or Parachute is closed there.") from e
 
     async def connect(self, link):
-        m = HOST.fullmatch(link.strip())
-        if not m or not m[2]:
-            raise ValueError("Paste the whole link from the other computer. It starts with http and contains ts.net.")
+        link = re.sub(r"\s+", "", link).strip("<>\"'")                 # mail and chat apps break long links
+        if "/pair?" in link:
+            raise ValueError("That is the link for a phone or iPad. " + LINK)
+        m = HOST.fullmatch(link if "://" in link else "http://" + link)
+        if not m:
+            raise ValueError("That is not a Parachute link. " + LINK)
+        if not m[2]:
+            raise ValueError("That is only the computer's address. " + LINK)
         url = m[1].lower()
+        if url.split("://")[1] in self.db.get("allowed_hosts"):
+            raise ValueError("That link was made on this computer, so it has to be pasted on the other one.")
         if self.db.one("select 1 x from peers where url=? and account=?", url, self.db.get("account")):
             raise ValueError("That computer is already connected.")
         import json

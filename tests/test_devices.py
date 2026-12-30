@@ -48,6 +48,28 @@ def test_a_computer_that_looks_on_can_do_nothing_else(viewer, chat):
         assert viewer(method, f"/api/peer/chats/{chat}/events", {}).status == 405
 
 
+@pytest.mark.parametrize("link, why", [
+    ("http://pc.tail1.ts.net:8831/pair?code=" + "a" * 32, "phone"), ("pc.tail1.ts.net:8831", "only the computer's address"),
+    ("hello", "not a Parachute link"), ("http://evil.example/connect#" + "a" * 32, "not a Parachute link"),
+    ("http://me.tail1.ts.net:8831/connect#" + "a" * 32, "made on this computer")])
+def test_a_wrong_link_says_what_is_wrong(link, why):
+    db = SimpleNamespace(get=lambda k: ["me.tail1.ts.net:8831"] if k == "allowed_hosts" else "main", one=lambda *a: None)
+    with pytest.raises(ValueError, match=why):
+        asyncio.run(peers.Peers(db).connect(link))
+
+
+def test_a_link_broken_over_lines_still_works():
+    asked = []
+
+    async def ask(url, *a, json, **k):
+        asked.append((url, json["code"]))
+        return "", b'{"name": "PC", "token": "t"}'
+    p = peers.Peers(SimpleNamespace(get=lambda k: [] if k == "allowed_hosts" else "main", one=lambda *a: None, run=lambda *a: None))
+    p.ask = ask
+    asyncio.run(p.connect(" pc.Tail1.ts.net:8831/connect#" + "a" * 20 + "\n" + "b" * 12))
+    assert asked == [("http://pc.tail1.ts.net:8831", "a" * 20 + "b" * 12)]
+
+
 def test_codes_are_for_one_kind_of_device(anon, code):
     view = code(role="view")
     assert anon("GET", "/pair?code=" + view).status == 401                  # a link for looking on opens no browser

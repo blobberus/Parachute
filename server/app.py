@@ -104,7 +104,7 @@ async def pair(req):
 
 @routes.get("/connect")
 async def connect_page(req):
-    return web.Response(text="This link is for another computer. Paste it in Parachute there: Devices, Connect a computer.")
+    return web.Response(text="This link is for another computer. Paste it in Parachute there: Settings, Devices, Connect a computer.")
 
 
 @routes.get("/api/health")
