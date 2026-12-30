@@ -31,12 +31,6 @@ PACKAGES = [
     ("@highlightjs/cdn-assets", "11.13.0",
      "sha512-MLjGCvvXhQmBPuCFA0UWl7FGwL8mAsHASG6XJ2PdEq2ZGy/bVwEZRejnUIWzvfbtxUFR0ULNYU0jaw6pHjYJPg==",
      {"highlight.min.js": "highlight.js"}),
-    ("@fontsource-variable/public-sans", "6.0.1",
-     "sha512-6A2JiIdb8PaBqPjeM024fi8WpLzuFtsXfydsGz3uUqZe59GdS+i1AWE3pBrCPwB7v6IvvY8d7vaAA35u47VvcQ==",
-     {"files/public-sans-latin-wght-normal.woff2": "public-sans.woff2"}),
-    ("@fontsource-variable/jetbrains-mono", "6.0.1",
-     "sha512-pEUszzkFWBr/FrxImOcZTdfCiTFD1iZZzgQUfz78UpTJdCBpvJvixxseHjzBzlwPRW31JtKlJ8xT7jCurnUqOg==",
-     {"files/jetbrains-mono-latin-wght-normal.woff2": "jetbrains-mono.woff2"}),
 ]
 
 
