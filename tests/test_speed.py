@@ -28,7 +28,7 @@ def test_a_phone_gets_scripts_compressed_and_only_once():
 
 def test_every_module_is_loaded_ahead():
     page = (A.WEB / "index.html").read_text("utf-8")
-    assert set(re.findall(r'modulepreload" href="/js/(\w+)\.js', page)) == {f.stem for f in (A.WEB / "js").glob("*.js")} - {"main"}
+    assert set(re.findall(r'modulepreload" href="/js/(\w+)\.js', page)) == {f.stem for f in (A.WEB / "js").glob("*.js")} - {"main", "graph"}      # graphs load when a reply has one
 
 
 def test_a_running_chat_answers_for_the_limits():

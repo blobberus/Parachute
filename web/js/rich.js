@@ -1,4 +1,4 @@
-// What a reply can hold besides text: LaTeX, pictures and small pages from disk. md() in util.js calls enrich().
+// What a reply can hold besides text: LaTeX, pictures and small pages from disk, graphs with sliders. md() in util.js calls enrich().
 import { h, api, q, rawUrl, base, join, isAbs } from './util.js';
 
 // ---- LaTeX: $x$ and $$x$$ anywhere, \(x\) and \[x\] only in Claude's words, since files use \[ for a plain bracket
@@ -69,6 +69,10 @@ export function enrich(el, { fix, live, cwd, far }) {
     if (fix) i.src = fix(i.dataset.local || s || ''); else if (i.dataset.local) local(i, { cwd, live, far });
   }
   for (const c of el.querySelectorAll('pre > code.language-math')) c.parentElement.replaceWith(h('p', h('span.tex.block', c.textContent)));
+  if (!live) for (const c of el.querySelectorAll('pre > code.language-graph')) {
+    const src = c.textContent, pre = c.parentElement;
+    import('./graph.js').then(m => { pre.replaceWith(m.graph(src)); grown(el); }).catch(() => {});             // the block itself stays if it cannot be drawn
+  }
   const tex = [...el.querySelectorAll('.tex')];
   if (tex.length) { if (engine?.renderToString) tex.forEach(setTex); else loadTex().then(() => { tex.forEach(setTex); grown(el); }, () => {}); }      // without the library the source stays readable
 }

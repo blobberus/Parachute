@@ -55,6 +55,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Tables: sessions, events, turns, devices | `server/db.py` |
 | Highlight questions, commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` |
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
+| LaTeX, pictures and HTML pages named in a reply | `web/js/rich.js` (`enrich`, called by `md` in `util.js`); KaTeX comes from `bootstrap.py` and loads with the first formula |
+| Graphs with sliders (```` ```graph ````) | `web/js/graph.js` (`read` parses, `graph` draws); Claude learns the format in `TOOL` in `server/window.py` |
+| Opening a picture large, pictures a tool returned | `showPic` in `pictures.js`, `keep` in `server/images.py`, `pics` in `chat.js` |
 | Files attached in the chat bar (sent as paths, copies in `DATA/uploads`) | `upload` in `server/app.py`, `upload` and `paths` in `chat.js`, `chooseFile` in `explorer.js` |
 | File reading, search, previews; finding names in the folder picker and the file tree | `server/files.py` (`names`), `web/js/viewer.js`, `chooseFolder` and `findFiles` in `explorer.js` |
 | Code editor (Monaco, light version on touch) | `web/js/editor.js` |
@@ -154,6 +157,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
 - iPhone Safari allows the microphone button and notifications only over HTTPS, which needs Tailscale certificates.
 - The sanitizer drops links it takes for unknown schemes, such as `C:\notes.md` and `app.py:42`. `util.js` turns them into `#file:` first.
+- Never open a network path (`\\\\computer\\share`) that a reply names without a click: Windows would sign in to that computer. `place` in `rich.js` refuses them.
+- The page's security rules forbid `eval` and `new Function`. `graph.js` has its own formula parser for that reason.
 - Slide pictures come from PowerPoint in a separate process. Without it the outline is shown.
 
 ## Status
