@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 from . import images as pictures
-from . import projects
+from . import projects, window
 from .config import FORKS, LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
 
 MAX_RESULT = 20_000          # characters of a tool result worth recording
@@ -66,6 +66,8 @@ class Session:
         self.lock = asyncio.Lock()
         self.errors = []
         self.stopping = False
+        self.opened = 0                 # chats Claude opened in this turn
+        self.auto = False               # its newest prompt was sent by Claude from another chat
 
     @property
     def row(self):
@@ -99,6 +101,7 @@ class Session:
     def argv(self, row):
         a = [self.m.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio",
+             "--mcp-config", json.dumps(window.CONFIG), "--allowedTools", window.NAME,
              "--permission-mode", row["mode"] if row["mode"] in MODES else "manual"]
         if row["model"] and row["model"] != "default":
             a += ["--model", row["model"]]
@@ -135,7 +138,9 @@ class Session:
             asyncio.ensure_future(self.read(self.proc))
             asyncio.ensure_future(self.read_err(self.proc))
             try:
-                info = await self.control("initialize", timeout=60)
+                hooks = {"hooks": {"PreToolUse": [{"matcher": projects.LIMITED, "hookCallbackIds": ["folders"]}]}} \
+                    if projects.is_project(row["cwd"]) else {}
+                info = await self.control("initialize", timeout=60, sdkMcpServers=["parachute"], **hooks)
             except (asyncio.TimeoutError, ConnectionError) as e:
                 self.set_status("idle")
                 raise RuntimeError(self.why() or "Claude did not start") from e
@@ -294,7 +299,7 @@ class Session:
         self.m.db.add_turn(self.id, row["account"], "chat", usage)
         win = max([u.get("contextWindow") or 0 for u in usage.values()] or [0])
         self.m.db.update(self.id, updated=time.time(), **({"window": win} if win else {}))
-        self.live, self.out_live = {}, 0
+        self.live, self.out_live, self.opened = {}, 0, 0
         self.clear_perms()
         self.record(t="result", ms=m.get("duration_ms"), error=bool(m.get("is_error")),
                     text=str(m.get("result") or "") if m.get("is_error") else "",
@@ -304,8 +309,30 @@ class Session:
             self.set_status("idle")
         self.m.push_session(self.id)
 
+    def respond(self, rid, body):
+        self.write({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": body}})
+
+    def folders(self, hook):
+        """Folder access of a project. A failed check blocks the call rather than letting it through."""
+        try:
+            home = self.m.config_dir(self.row["account"])
+            no = projects.limit(self.row["cwd"], hook, (SKILL_PLUGIN, home / "skills", home / "plugins"))
+        except Exception as e:
+            no = "deny", f"Parachute could not check folder access: {e}"
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": no[0],
+                                       "permissionDecisionReason": no[1]}} if no else {}
+
     def request(self, m):
         r, rid = m["request"], m["request_id"]
+        if r.get("subtype") == "mcp_message" and r.get("server_name") == "parachute":
+            self.respond(rid, {"mcp_response": window.reply(self, r["message"])})
+            return
+        if r.get("subtype") == "hook_callback":
+            self.respond(rid, self.folders(r["input"]))
+            return
+        if r.get("subtype") == "can_use_tool" and r["tool_name"] == window.NAME:
+            self.respond(rid, {"behavior": "allow", "updatedInput": r["input"]})
+            return
         if r.get("subtype") != "can_use_tool":
             self.write({"type": "control_response", "response": {
                 "subtype": "error", "request_id": rid, "error": "not supported by Parachute"}})
@@ -323,11 +350,12 @@ class Session:
             self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
 
     # ---- user actions ---------------------------------------------------
-    async def send(self, text, images=(), refs=()):
+    async def send(self, text, images=(), refs=(), auto=False):
         """Send a prompt. While Claude works this joins the turn, as typing ahead does in the CLI."""
         text = text.strip()
         if not text and not images and not refs:
             return
+        self.auto = auto
         try:
             names = pictures.save(self.id, images)
         except ValueError as e:
@@ -473,7 +501,7 @@ class Manager:
         if not src:
             raise KeyError(sid)
         new = str(uuid.uuid4())
-        about = " ".join((passage or src["title"]).split())[:50]
+        about = " ".join((passage or src["title"].removeprefix("Parallel: ")).split())[:50]
         fork = ""
         if keep:
             if src["started"]:
@@ -490,6 +518,7 @@ class Manager:
         if keep:
             self.db.run("insert into events select ?,seq,ts,body from events where sid=?", new, sid)
             pictures.copy(sid, new)
+            self.settle(new)
         note = f"Branched from \u201c{src['title']}\u201d. Both chats carry on separately." if keep else \
             f"Started from a highlight in \u201c{src['title']}\u201d. It knows only the passage and what you asked."
         self.db.add_event(new, {"t": "notice", "text": note})
@@ -502,6 +531,18 @@ class Manager:
         self.push_session(new)
         return self.view(new)
 
+    def settle(self, sid):
+        """A chat branched while it works must not show its unfinished steps as running for ever."""
+        evs = self.db.events(sid, limit=10 ** 6, kinds=("tool", "done", "agent"))
+        ended = {e["id"] for e in evs if e["t"] == "done"}
+        state = {e["id"]: e for e in evs if e["t"] == "agent"}
+        for e in evs:
+            if e["t"] == "tool" and e["id"] not in ended:
+                self.db.add_event(sid, {"t": "done", "id": e["id"], "error": False, "text": "Still running when this chat was branched.", "cut": 0, "parent": e.get("parent")})
+        for i, e in state.items():
+            if e["status"] == "running":
+                self.db.add_event(sid, {**{k: v for k, v in e.items() if k not in ("seq", "ts")}, "status": "stopped"})
+
     def view(self, sid):
         row = self.db.one("select * from sessions where id=?", sid)
         s = self.open.get(sid)
@@ -513,7 +554,7 @@ class Manager:
 
     def views(self):
         return [self.view(r["id"]) for r in
-                self.db.all("select id from sessions where archived=0 order by updated desc limit 200")]
+                self.db.all("select id from sessions where archived=0 order by pinned desc, updated desc limit 200")]
 
     def push_session(self, sid):
         self.hub.send(ch="row", row=self.view(sid))
