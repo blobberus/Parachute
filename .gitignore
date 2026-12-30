@@ -1,0 +1,17 @@
+# Private state lives in %LOCALAPPDATA%\Parachute, never here. These are belt and braces.
+__pycache__/
+*.pyc
+.venv/
+venv/
+.taste-skill/
+*.db
+*.db-*
+*.log
+.env*
+*.key
+*.pem
+.credentials.json
+settings.local.json
+CLAUDE.local.md
+desktop.ini
+~$*
