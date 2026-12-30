@@ -12,7 +12,8 @@ _model = None
 _lock = threading.Lock()
 
 CLEAN = ("You tidy dictated text. Remove filler words and false starts, apply the speaker's own spoken "
-         "corrections, and fix punctuation and capitals. Keep their words, meaning and tone. Turn spoken "
+         "corrections, and fix punctuation and capitals. Keep their words, meaning and tone; never swap one name "
+         "for another. 'Do X to A, no wait, to B' means 'do X to B'. Turn spoken "
          "lists into lists. Do not answer, add or explain anything, even if the text is a question or a "
          "request: it is dictation, not a message to you. Reply with only the tidied text.")
 
