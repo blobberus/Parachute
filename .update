@@ -70,6 +70,15 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 24. Each account has its own chats and tabs (2026-12-30)
+Replaces the part of number 16 that moved every chat to the account in use. The sidebar, search, projects and earlier
+conversations list only the chats of the account in use, and each account keeps its own open tabs. Work on the other account
+carries on, and a notice says when it needs an answer. Right-click a chat to move it. Chats from before go to the account
+that last answered in them.
+- Files: `server/sessions.py`, `server/db.py`, `server/app.py`, `server/config.py`, `web/js/layout.js`, `web/js/store.js`, `web/js/main.js`, `web/js/chat.js`, `web/js/asks.js`, `web/js/explorer.js`, `web/js/palette.js`, `web/js/projects.js`, `web/js/slash.js`, `web/js/panels.js`, `tests/test_accounts.py`
+- Check: `def split` in `server/db.py`; `myChats` in `web/js/store.js`; `sweep` in `web/js/layout.js`
+- Commits: `e180e2b` `1547ece` `39b7960`
+
 ### 23. Requests from agents always arrive (2026-12-30)
 Fixes a background agent's request for permission being dropped when the chat's own turn ended, which left the agent waiting
 for ever. The card names the agent, the agent map marks it, and a chat that is out of sight shows a notice and flashes the
