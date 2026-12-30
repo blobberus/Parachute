@@ -1,6 +1,6 @@
 // Starts the app and draws the status line.
 import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, q, put } from './util.js';
-import { S, on, emit, mine, myChats, load, connect, loadLimits } from './store.js';
+import { S, on, emit, mine, myChats, load, connect, watch, loadPeers, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
 import { currentSession, contextView, useAccount, nextAccount } from './chat.js';
@@ -12,6 +12,7 @@ import './web.js';
 import './links.js';
 import './asks.js';
 import './keys.js';
+import { far, deviceSwitch, deviceMenu, useDevice, deviceName } from './devices.js';
 import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
@@ -40,10 +41,10 @@ let branch = {}, q0 = 0;
 async function getBranch() { const f = folder; if (!f) return; const g = await api('git/status?' + q({ cwd: f })).catch(() => ({})); if (f === folder) { branch = g; drawStatus(); } }
 function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() => {
   const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = S.limits[s?.account || S.settings.account]?.limits?.[0];
-  const out = (s?.totals.output || 0) + (busy ? s.live || 0 : 0), mode = !S.online ? 'OFFLINE' : !s ? 'READY' : s.status === 'waiting' ? 'NEEDS YOU' : busy ? 'WORKING' : { manual: 'ASK FIRST', acceptEdits: 'EDITS OK', plan: 'PLAN', auto: 'AUTO' }[s.mode];
-  put(st, ...[h('span.mode', { class: !S.online ? 'bad' : s?.status === 'waiting' ? 'warn' : busy ? 'busy' : '' }, mode), folder && h('button', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)),
-    accountSwitch(),
-    branch.repo && h('button.branch', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
+  const out = (s?.totals.output || 0) + (busy ? s.live || 0 : 0), mode = !S.online ? 'OFFLINE' : S.device ? 'VIEW ONLY' : !s ? 'READY' : s.status === 'waiting' ? 'NEEDS YOU' : busy ? 'WORKING' : { manual: 'ASK FIRST', acceptEdits: 'EDITS OK', plan: 'PLAN', auto: 'AUTO' }[s.mode];
+  put(st, ...[h('span.mode', { class: !S.online ? 'bad' : s?.status === 'waiting' ? 'warn' : busy ? 'busy' : '' }, mode), folder && !S.device && h('button', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)),
+    accountSwitch(), deviceSwitch(),
+    branch.repo && !S.device && h('button.branch', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
     h('button.keys', { title: 'Leader keys', onclick: leader }, 'Space keys'),
     s && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : 'context')),
     s?.agents && h('button', { title: 'Agents working. Click for the map.', onclick: () => openAgents(s.id) }, h('span.spin'), `${s.agents} agent${s.agents > 1 ? 's' : ''}`),
@@ -51,10 +52,17 @@ function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() 
     lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`)].filter(Boolean));
   const waiting = [...S.sessions.values()].filter(x => x.status === 'waiting').length; document.title = (waiting ? `(${waiting}) ` : '') + 'Parachute'; drawBar(myChats().filter(x => x.status === 'waiting').length);
 }); }
+/** The phone's header: chats on the left, what is open in the middle, a new chat on the right. */
 function drawBar(waiting) {
-  const t = L.activeTab(), side = document.body.classList.contains('side-open'), b = (ic, label, run, on, n) => h('button', { class: on ? 'on' : '', onclick: guard(async e => run(e)) }, icon(ic), h('span', label), n ? h('i', String(n)) : null);
-  put($('#tabbar'), b('menu', 'Browse', () => { document.body.classList.toggle('side-open'); drawBar(waiting); }, side, waiting), b('chat', 'Chat', async () => { closeSide(); const c = currentSession(); if (c) L.open({ kind: 'chat', key: c.id, title: c.title }); else await newChat(); }, !side && t?.kind === 'chat'),
-    b('plus', 'New', e => newMenu(e.currentTarget)), b('git', 'Git', () => { closeSide(); openGit(folder || S.home); }, !side && t?.kind === 'git'), b('more', 'More', e => menu(e.currentTarget, [{ label: 'Projects', run: () => { closeSide(); openProjects(); } }, { label: 'Search', run: () => palette() }, { label: 'Switch account', hint: S.settings.accounts.find(a => a.id === S.settings.account)?.name, run: () => accountMenu($('#tabbar').lastChild) }, { label: 'Usage', run: () => { closeSide(); openPage('usage'); } }, { label: 'Skills', run: () => { closeSide(); openPage('skills'); } }, { label: 'Settings', run: () => { closeSide(); openPage('settings'); } }])));
+  if (!mobile.matches) return;
+  const t = L.activeTab(), s = currentSession(), chat = ['chat', 'far', undefined, 'blank'].includes(t?.kind), tabs = L.allTabs(), side = document.body.classList.contains('side-open');
+  const about = !S.online ? 'offline, reconnecting' : S.device ? `view only, ${deviceName()}` : s && chat ? [s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? 'working' : base(s.cwd), `${num((s.totals.output || 0) + (s.status !== 'idle' ? s.live || 0 : 0))} out`, usd(s.totals.cost)].join(', ') : folder ? base(folder) : '';
+  const flip = on => { document.body.classList.toggle('side-open', on); drawBar(waiting); };
+  put($('#tabbar'), h('button.hb', { 'aria-label': side ? 'Close the list' : 'Chats and files', 'aria-expanded': String(side), onclick: () => flip(!side) }, icon(side ? 'x' : 'menu'), waiting && !side ? h('i', String(waiting)) : null),
+    h('button.htitle', { 'aria-label': 'What is open', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, [...tabs.map(x => ({ label: x.title, on: x === t, run: () => { flip(false); L.show(x.id); } })), tabs.length ? null : false, t && { label: 'Close this', run: () => L.close(t.id) }, s && chat && !S.device && { label: 'What fills the context', hint: s.window ? `${num(s.window - s.context)} left` : '', run: () => contextView(s.id) }, { label: 'Search', run: () => palette() }].filter(x => x !== false && x !== undefined)) },
+      h('b', side ? 'Parachute' : t?.title || 'Parachute'), h('small', { class: s?.status === 'waiting' ? 'low' : '' }, s && s.status !== 'idle' && s.status !== 'waiting' && chat ? h('span.spin') : null, about)),
+    h('button.hb', { 'aria-label': 'New', onclick: guard(async e => { if (S.device) useDevice(); await newChat(); }), oncontextmenu: e => { e.preventDefault(); newMenu(e.currentTarget); } }, icon('edit')));
+  put($('#who'), deviceSwitch(), S.settings.accounts.length > 1 ? accountSwitch() : h('span.muted', S.settings.accounts[0]?.name));
 }
 // Someone new: nothing works until Claude is signed in, so the start screen offers that first.
 let unsigned = false;
@@ -75,10 +83,14 @@ function drawStart(el) {
   try { await load(); } catch (e) { document.body.append(h('p.fatal', 'Parachute could not start: ' + e.message)); return; }
   refresh(); mount(); connect(); if (!folder && S.settings.recent_folders[0]) setFolder(S.settings.recent_folders[0]);
   const ok = t => ['chat', 'agents'].includes(t.kind) ? mine(S.sessions.get(t.key)) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true, chatOk = t => t.kind === 'term' || ok(t);
-  drawEmpty(); L.use(S.settings.account, ok); on('settings', () => L.use(S.settings.account, ok)); on('rows', () => L.sweep(chatOk));
-  for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active']) on(c, drawStatus);
+  // Every account, and every other computer looked at from it, has its own set of tabs.
+  let acct = S.settings.account; const place = () => L.use(S.settings.account + (S.device ? '~' + S.device : ''), ok);
+  drawEmpty(); place(); on('settings', () => { if (S.settings.account !== acct) { acct = S.settings.account; useDevice(); loadPeers(); } place(); }); on('device', place); on('rows', () => L.sweep(chatOk));
+  on('peers', () => { for (const p of had) if (!S.peers.some(x => x.id === p)) L.forget(acct + '~' + p); had = S.peers.map(p => p.id); drawStatus(); }); let had = S.peers.map(p => p.id);
+  const onScreen = () => watch(L.seen().filter(t => t.kind === 'chat').map(t => t.key)); on('active', onScreen); onScreen();
+  for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active', 'far', 'device']) on(c, drawStatus);
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result') getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
-  mobile.addEventListener('change', () => { refresh(); L.render(); });
+  mobile.addEventListener('change', () => { refresh(); L.render(); drawStatus(); }); on('side', drawStatus);
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
   on('active', () => window.pywebview?.api?.dirty?.(L.dirtyTabs()));
   addEventListener('beforeunload', e => { if (L.dirtyTabs()) e.preventDefault(); });
