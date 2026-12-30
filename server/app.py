@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import ask, files, gitops, history, office, phone, skills, slides
+from . import ask, files, gitops, history, images, office, phone, projects, skills, slides, voice
 from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import Store
 from .hub import Hub
@@ -298,6 +298,7 @@ async def delete_session(req):
     m.open.pop(sid, None)
     m.db.run("delete from events where sid=?", sid)          # usage rows stay, so totals stay true
     m.db.run("delete from sessions where id=?", sid)
+    images.forget(sid)
     m.hub.send(ch="gone", sid=sid)
     return json_out({})
 
@@ -316,7 +317,7 @@ async def context(req):
 async def quick(req):
     b, m = await req.json(), req.app["mgr"]
     kind = b.get("kind", "explain")
-    if kind not in ask.SYSTEM:
+    if kind not in ask.SYSTEM or kind == "clean":
         raise ValueError("Unknown kind")
     res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
     await res.prepare(req)
@@ -345,6 +346,63 @@ async def quick(req):
         await out(error=str(e) or "The question failed.")
     await res.write_eof()
     return res
+
+
+# ---- voice and pictures -----------------------------------------------------
+@routes.post("/api/voice")
+async def dictate(req):
+    """Audio in, text out. Whisper runs here; only the text goes to the tidy-up, if that is on."""
+    m = req.app["mgr"]
+    audio = await req.read()
+    words = []
+    if req.query.get("cwd"):
+        words = [e["name"] for e in (await off(files.tree, req.query["cwd"]))["entries"] if not e["dim"]][:40]
+    text = await off(voice.transcribe, audio, words)
+    if len(text.split()) > 3 and m.db.get("voice_clean"):
+        account, out = req.query.get("account") or "main", ""
+        try:
+            async for x in ask.ask(m.claude, m.db.get("ask_model"), m.account_dir(account), "clean",
+                                   {"text": text, "question": ""}):
+                if isinstance(x, dict):
+                    m.db.add_turn("", account, "voice", x)
+                else:
+                    out += x
+        except RuntimeError:
+            out = ""                            # offline or at a limit: the plain transcript still works
+        text = out.strip() or text
+    return json_out({"text": text})
+
+
+@routes.get("/api/voice")
+async def voice_ready(req):
+    return json_out({"ready": voice.ready() or (DATA / "models").exists()})
+
+
+@routes.get("/api/image/{sid}/{name}")
+async def image(req):
+    return web.FileResponse(images.path(req.match_info["sid"], req.match_info["name"]),
+                            headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+# ---- projects ---------------------------------------------------------------
+@routes.get("/api/projects")
+async def get_projects(req):
+    if p := req.query.get("path"):
+        return json_out(await off(projects.view, p))
+    return json_out(await off(projects.listing))
+
+
+@routes.post("/api/projects")
+async def project_act(req):
+    b = await req.json()
+    if b["op"] == "create":
+        return json_out(await off(projects.create, b["name"]))
+    if b["op"] == "update":
+        return json_out(await off(projects.update, b["path"], b))
+    if b["op"] == "add":
+        await off(projects.add_file, b["path"], b["name"], b["data"])
+        return json_out(await off(projects.view, b["path"]))
+    raise ValueError("Unknown operation")
 
 
 # ---- files ------------------------------------------------------------------
@@ -575,7 +633,7 @@ async def phone_act(req):
         if not st.get("on"):
             raise ValueError("Turn on the phone link first.")
         a["db"].set("allowed_hosts", [st["host"]])
-        url = f"http://{st['host']}/pair?code={a['auth'].code('Phone')}"
+        url = f"{'https' if st.get('https') else 'http'}://{st['host']}/pair?code={a['auth'].code('Phone')}"
         return json_out({"url": url, "qr": phone.qr(url)})
     if b["op"] == "revoke":
         a["auth"].revoke(b["hash"])
@@ -658,7 +716,7 @@ async def live(req):
             try:
                 s = a["mgr"].get(b["sid"])
                 if b["do"] == "send":
-                    asyncio.ensure_future(s.send(b.get("text", ""), b.get("images") or ()))
+                    asyncio.ensure_future(s.send(b.get("text", ""), b.get("images") or (), b.get("refs") or ()))
                 elif b["do"] == "interrupt":
                     asyncio.ensure_future(s.interrupt())
                 elif b["do"] == "answer":
