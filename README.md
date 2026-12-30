@@ -1,6 +1,6 @@
 # Parachute
 
-A desktop home for [Claude Code](https://code.claude.com/docs) on Windows, with a layout for the iPhone.
+A desktop home for [Claude Code](https://code.claude.com/docs) on Windows, with layouts for the iPhone and iPad.
 Chats, files, slides, a code editor, terminals and Git sit side by side in one window.
 
 It drives the `claude` program you already have, so your sign-in, CLAUDE.md files and tools work as they do in the terminal.
@@ -36,19 +36,28 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
 - **Git and GitHub.** Stage, commit, publish, read and open pull requests.
 - **Accounts.** Each keeps its own sign-in, so switching never signs you out. Each has its own chats, tabs, theme, chat defaults and usage counts. One button in the status line switches, and work on the other account carries on.
+- **Devices.** Use it from your phone or iPad, and look at the chats on your other computers and copy them here to continue.
+- **Notifications.** When Claude has a question, finishes, or you asked to be pinged. Choose which in Settings.
+- **Autocontinue.** One button under the message box carries on by itself once a usage limit resets.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.
 - **Usage.** Plan limits always in the sidebar, with tokens and cost by day, model and chat.
 - **Themes.** kitty theme files, live accent colours, background patterns you can adjust, and effects such as a cursor trail.
 
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.
 
-`Ctrl+N` new chat, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
+`Ctrl+H` shows them all. `Ctrl+N` new chat, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+W` close the whole pane, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
 `Ctrl+Shift+F` search text, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
 
-## iPhone
+## iPhone, iPad and other computers
 
-Install Tailscale on the computer and the phone, then turn on **Settings, Phone, Phone link** and scan the code.
-Only devices on your own Tailscale network can reach it, and each must be paired.
+Install Tailscale on the computer and the phone or iPad. Open **Devices** in Parachute, turn on the switch, press **Connect a phone or iPad**
+and scan the code. In Safari, choose Share, then Add to Home Screen. Only devices on your own Tailscale network can reach it, and each must be paired.
+
+Swipe from the left edge for chats and files. On a phone, swipe the title to move between open windows, or tap the number to list them.
+Notifications and the microphone button need HTTPS: turn on HTTPS Certificates in the Tailscale admin console under DNS, turn the switch
+in Devices off and on, and pair again at the new address.
+
+A second computer with Parachute gives you a link under **Devices, Let a computer look at this one**. Paste it here to read its chats.
 
 ## Privacy
 
