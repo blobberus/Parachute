@@ -1,5 +1,5 @@
 // The agent map: who sent whom, what each one is doing, and what came back. Also sends and stops them.
-import { h, api, put, ib, icon, md, toast, guard, num, touch, mobile } from './util.js';
+import { h, api, put, ib, icon, md, toast, guard, num, touch, mobile, every } from './util.js';
 import { S, on, emit } from './store.js';
 import * as L from './layout.js';
 
@@ -90,8 +90,8 @@ L.register('agents', { icon: 'agents', open(tab, el) {
     if (!touch.matches) form.querySelector('textarea').focus();
   }
 
-  const tick = setInterval(() => { if (!el.hidden && !document.hidden && all().some(a => a.status === 'running')) draw(); }, 1000);
+  const rest = every(1000, () => { if (!el.hidden && all().some(a => a.status === 'running')) draw(); });
   const offs = [on('session', m => { if (m.sid === sid && ['agent', 'tool', 'done', 'user'].includes(m.ev.t)) soon(); }), on('agent', m => { if (m.sid === sid) { live[m.agent.task] = m.agent; draw(); } }), on('rows', () => { if (all().some(a => a.status === 'running') && !S.sessions.get(sid)?.agents) soon(); }), on('resync', soon), on('perm', m => { if (m.sid === sid) soon(); }), on('perm_done', m => { if (m.sid === sid) soon(); }), on('gone', m => { if (m.sid === sid) L.close(tab.id); }), on('sendagents', s => { if (s === sid) { asking = true; drawForm(); } })];
   drawForm(); load().then(() => { if (!all().length) { asking = auto = true; drawForm(); } }).catch(e => put(map, h('p.err', e.message)));
-  return { focus: () => { if (asking) form.querySelector('textarea')?.focus(); else map.focus({ preventScroll: true }); }, show: soon, close() { dead = true; clearInterval(tick); offs.forEach(f => f()); } };
+  return { focus: () => { if (asking) form.querySelector('textarea')?.focus(); else map.focus({ preventScroll: true }); }, show: soon, close() { dead = true; rest(); offs.forEach(f => f()); } };
 } });

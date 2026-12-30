@@ -1,5 +1,5 @@
 // Opens any file in the form that suits it, beside whatever else is open.
-import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put, fileLinks } from './util.js';
+import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put, fileLinks, every } from './util.js';
 import { S, on, emit } from './store.js';
 import * as L from './layout.js';
 import { offer, dismiss } from './ask.js';
@@ -61,12 +61,12 @@ L.register('file', { icon: 'file', open(tab, el) {
   });
   // Follow edits made by Claude: reload quietly when there is nothing unsaved here.
   const check = async () => { if (dead || !f || el.hidden || document.hidden || saving) return; try { const r = await api('fs', { op: 'stat', path: tab.path }); if (r.version !== f.version) { if (dirty) { stale = true; tools(); } else if (sub?.reload) { f.version = r.version; await sub.reload(); } else { const g = await api('file?' + q({ path: tab.path })); f = g; if (ed && mode === 'code') { ed.set(g.text); setDirty(false); } else await draw(); } } } catch { /* deleted or moved: keep what is shown */ } };
-  const poll = setInterval(check, 2500);
+  const rest = every(3000, check);
   const offs = [on('session', m => { if (m.ev.t === 'done') setTimeout(check, 100); })];
   load();
   return { focus: () => (ed || sub)?.focus?.(), show: () => { ed?.layout(); check(); }, update: t => { if (t.line) { if (mode === 'code' && ed) ed.reveal(t.line); else if (f?.text != null) { mode = 'code'; draw(); } } },
     canClose: async () => !dirty || !!await dialog({ title: `Close ${base(tab.path)} without saving?`, text: 'Your changes will be lost.', ok: 'Close without saving', bad: true }),
-    close() { dead = true; clearInterval(poll); offs.forEach(x => x()); ed?.dispose(); sub?.close?.(); } };
+    close() { dead = true; rest(); offs.forEach(x => x()); ed?.dispose(); sub?.close?.(); } };
 } });
 
 export function csv(t, sep) {

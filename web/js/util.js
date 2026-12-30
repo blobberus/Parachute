@@ -1,6 +1,13 @@
 // Small helpers shared by every module.
 export const $ = (s, r = document) => r.querySelector(s);
-export const mobile = matchMedia('(max-width: 760px)');
+// The same three queries are in app.css. A phone on its side is still a phone.
+export const mobile = matchMedia('(max-width: 700px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px)');
+export const tablet = matchMedia('(pointer: coarse) and (min-width: 701px) and (min-height: 501px), (pointer: coarse) and (min-width: 961px)');
+const upright = matchMedia('(pointer: coarse) and (max-width: 1000px)');
+/** Whether the sidebar lies over the page: on a phone, and on a tablet held upright. */
+export const drawer = () => mobile.matches || (tablet.matches && upright.matches);
+/** Safari on an iPad calls itself a Mac. */
+export const iPad = /Macintosh|iPad/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 export const touch = matchMedia('(pointer: coarse)');
 
 /** h('button.primary', {onclick}, 'Save') -> element. Strings are always text, never HTML. */
@@ -43,6 +50,12 @@ export function toast(text, bad) {
 }
 /** Runs an async handler and shows what went wrong instead of failing silently. */
 export const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
+
+/** setInterval that rests while the page is hidden, and runs at once when it is looked at again. */
+export function every(ms, fn) {
+  let t; const go = () => { clearInterval(t); t = document.hidden ? 0 : setInterval(fn, ms); }, seen = () => { go(); if (!document.hidden) fn(); };
+  go(); addEventListener('visibilitychange', seen); return () => { clearInterval(t); removeEventListener('visibilitychange', seen); };
+}
 
 // ---- numbers ---------------------------------------------------------------
 export const num = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k'

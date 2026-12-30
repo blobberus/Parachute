@@ -1,6 +1,6 @@
 // Themes are kitty .conf files. A few colours in, the whole interface out.
 import { S, on, saveSetting } from './store.js';
-import { mobile } from './util.js';
+import { mobile, every } from './util.js';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 /** Reads kitty's `key value` lines. Unknown keys are ignored, so any kitty theme can be pasted in. */
@@ -158,11 +158,10 @@ let dc, dt;
 function drift(want) {
   want = want && !calm.matches;
   if (want === !!dc) return;
-  if (!want) { clearInterval(dt); dc.remove(); dc = null; return; }
+  if (!want) { dt(); dc.remove(); dc = null; return; }
   dc = document.createElement('canvas'); dc.className = 'driftc'; document.body.prepend(dc);
   const items = Array.from({ length: 9 }, () => ({ x: Math.random(), y: Math.random(), s: 12 + Math.random() * 26, p: Math.random() * 6 }));
-  dt = setInterval(() => {
-    if (document.hidden) return;
+  dt = every(50, () => {
     if (dc.width !== innerWidth || dc.height !== innerHeight) { dc.width = innerWidth; dc.height = innerHeight; }
     const g = dc.getContext('2d'); g.clearRect(0, 0, dc.width, dc.height); g.strokeStyle = T.accent; g.lineWidth = 1; g.globalAlpha = .35;
     for (const o of items) {
@@ -173,5 +172,5 @@ function drift(want) {
       for (const k of [-1, -.5, 0, .5, 1]) { g.moveTo(x + k * s, y); g.lineTo(x, y + s * 1.3); }
       g.stroke();
     }
-  }, 50);
+  });
 }
