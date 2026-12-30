@@ -86,6 +86,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Each chat is one `claude -p` process speaking stream-json both ways. It starts on the first message, stops after 20 idle minutes, and resumes from its transcript.
 - Server to client: one WebSocket (`/ws`) with a `ch` field. `store.js` turns messages into events.
 - Accounts are separate `CLAUDE_CONFIG_DIR` folders. Changing a chat's account resumes the same transcript with `--allow-account-switch`.
+- One account is in use (`kv.account`). `Manager.use` moves every chat with `own=0` to it and stops nothing: `Session.start` restarts a chat's process on the new account at its next message, once it is idle. `own=1` is a chat whose account was picked for it alone. Usage is booked to `ran_as`, the account that really answered.
 - Skills live in one private plugin folder passed with `--plugin-dir`, so every account has them.
 - Every request needs a device cookie from a single-use code, a known Host, and a matching Origin. Previews run in a sandbox with an opaque origin.
 - Plan limits come from the `get_usage` control request on a short-lived `claude` process. No message is sent, so it costs no tokens.
