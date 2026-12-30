@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 52. Your messages stand out more (2026-12-30)
+Your messages in a chat get an accent tint, a thin accent border with a stronger left edge, and a little more room above.
+- Files: `web/css/app.css`
+- Check: `border-left: 3px solid var(--accent-text)` in `web/css/app.css`
+- Commits: `b2824c6`
+
 ### 51. Dictation types every time, hands-free tap (2026-12-30)
 Tapping Ctrl+Space listens hands-free until the next tap (it used to cancel silently); holding works as before. The window
 grants the microphone and camera to the app. Whisper uses beam 5, and um, uh and similar sounds are dropped. Restart the app
