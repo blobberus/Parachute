@@ -37,6 +37,7 @@ class Session:
         self.proc = None
         self.status = "idle"            # idle | starting | working | waiting
         self.perms = {}                 # request id -> request shown to the user
+        self.agents = {}                # task id -> running subagent
         self.waiters = {}               # control request id -> future
         self.live = {}                  # content being streamed, for windows that join late
         self.out_live = 0
@@ -142,11 +143,13 @@ class Session:
                 was = self.status
                 self.clear_perms()
                 self.live = {}
+                self.agents = {}                             # they lived in that process
                 await asyncio.sleep(0.05)
                 if was in ("working", "waiting", "starting") and not self.stopping:
                     self.record(t="notice", level="error",
                                 text=self.why() or f"Claude exited (code {proc.returncode}). Send a message to resume.")
                 self.set_status("idle")
+                self.m.push_session(self.id)
 
     async def stop(self):
         self.stopping = True
@@ -184,16 +187,36 @@ class Session:
                     f.set_result(r.get("response") or {})
                 else:
                     f.set_exception(RuntimeError(r.get("error", "request failed")))
-        elif t == "rate_limit_event":
-            self.m.limits[self.row["account"]] = m["rate_limit_info"]
-            self.m.hub.send(ch="limits", account=self.row["account"], info=m["rate_limit_info"])
         elif t == "system" and m.get("subtype") == "init":
             if self.status == "idle":               # a queued message or finished background task
                 self.set_status("working")
             if not self.row["started"]:
                 self.m.db.update(self.id, started=1)
+        elif t == "system" and str(m.get("subtype")).startswith("task_"):
+            self.agent(m)
         elif t == "system" and m.get("subtype") == "compact_boundary":
             self.record(t="notice", text="Conversation compacted to free up context.")
+
+    def agent(self, m):
+        """Subagents starting, working and finishing. Background shell commands are tasks too, and are skipped."""
+        tid, sub, u = m.get("task_id"), m["subtype"], m.get("usage") or {}
+        if sub == "task_started" and m.get("task_type") == "local_agent" and m.get("tool_use_id"):
+            self.agents[tid] = {"id": m["tool_use_id"], "task": tid}
+            self.record(t="agent", id=m["tool_use_id"], task=tid, status="running", background=bool(m.get("is_backgrounded")))
+        elif tid not in self.agents:
+            return
+        elif sub == "task_progress":
+            a = self.agents[tid]
+            a.update(now=m.get("description", ""), tokens=u.get("total_tokens", 0), tools=u.get("tool_uses", 0))
+            self.m.hub.send(ch="agent", sid=self.id, agent=a)
+            return
+        elif sub == "task_notification":
+            a = self.agents.pop(tid)
+            self.record(t="agent", id=a["id"], task=tid, status=m.get("status", "completed"), tokens=u.get("total_tokens") or a.get("tokens", 0),
+                        tools=u.get("tool_uses") or a.get("tools", 0), summary=(m.get("summary") or "")[:MAX_RESULT])
+        else:
+            return
+        self.m.push_session(self.id)
 
     def stream(self, e):
         k = e["type"]
@@ -360,8 +383,7 @@ class Manager:
     def __init__(self, db, hub, claude):
         self.db, self.hub, self.claude = db, hub, claude
         self.open = {}
-        self.limits = {}
-        self.catalog = {"models": [], "commands": []}
+        self.catalog = {"models": [], "commands": [], "agents": []}
 
     def account_dir(self, aid):
         for a in self.db.get("accounts"):
@@ -383,6 +405,7 @@ class Manager:
 
     def learn(self, info):
         cat = {"models": info.get("models", []),
+               "agents": [{"name": a["name"], "description": (a.get("description") or "")[:300]} for a in info.get("agents", [])],
                "commands": [{"name": c["name"], "description": (c.get("description") or "")[:200],
                              "hint": c.get("argumentHint", "")} for c in info.get("commands", [])]}
         if cat != self.catalog:
@@ -414,6 +437,7 @@ class Manager:
         row = self.db.one("select * from sessions where id=?", sid)
         s = self.open.get(sid)
         row["status"] = s.status if s else "idle"
+        row["agents"] = len(s.agents) if s else 0
         row["totals"] = self.db.totals(sid)
         return row
 
@@ -430,7 +454,7 @@ class Manager:
             await asyncio.sleep(60)
             limit = 60 * (self.db.get("idle_minutes") or 20)
             for s in list(self.open.values()):
-                if s.proc and s.proc.returncode is None and s.status == "idle" and time.time() - s.last > limit:
+                if s.proc and s.proc.returncode is None and s.status == "idle" and not s.agents and time.time() - s.last > limit:
                     await s.stop()
 
     async def close(self):
