@@ -13,13 +13,15 @@ ACCOUNTS = DATA / "accounts"
 USER_THEMES = DATA / "themes"
 SKILL_PLUGIN = DATA / "skills-plugin"      # passed to claude with --plugin-dir
 DB = DATA / "parachute.db"
+FORKS = DATA / "forks"                      # transcript copies for parallel chats not yet started
 LAUNCH_KEY = DATA / "launch.key"           # lets the desktop shell mint a login code
 PORT = int(os.environ.get("PARACHUTE_PORT", "8830"))
 NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW
 
 DEFAULTS = {
     "theme": "iridium-night",
-    "effects": {"weave": True},
+    "effects": {},
+    "pattern": {"kind": "ripstop", "size": 10, "strength": 20, "line": 1, "color": ""},
     "accent": "",
     "model": "claude-opus-5-5",
     "effort": "medium",

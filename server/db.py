@@ -30,6 +30,12 @@ class Store:
         self.c.execute("pragma journal_mode=wal")
         self.c.execute("pragma synchronous=normal")
         self.c.executescript(SCHEMA)
+        have = {r["name"] for r in self.all("pragma table_info(sessions)")}
+        for col in ("fork_from", "seed"):
+            if col not in have:
+                self.run(f"alter table sessions add column {col} text default ''")
+        if self.get("effects").get("weave") is False and not self.one("select 1 x from kv where k='pattern'"):
+            self.set("pattern", {**DEFAULTS["pattern"], "kind": "none"})       # it used to be an on-off effect
 
     def all(self, q, *a):
         return [dict(r) for r in self.c.execute(q, a)]
