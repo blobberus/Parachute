@@ -23,15 +23,6 @@ Write-Host 'Installing Python packages'
 Assert-Ok 'Installing Python packages'
 Write-Host 'Installing editor, terminal and Markdown libraries'
 Push-Location $root
-try { & $py -m server.bootstrap; Assert-Ok 'Installing the libraries' } finally { Pop-Location }
-
-$lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Parachute.lnk'
-$s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-$s.TargetPath = Join-Path $venv 'Scripts\pythonw.exe'
-$s.Arguments = '"' + (Join-Path $root 'desktop.py') + '"'
-$s.WorkingDirectory = $root
-$s.IconLocation = Join-Path $root 'web\icon.ico'
-$s.Description = 'A desktop home for Claude Code'
-$s.Save()
+try { & $py -m server.bootstrap; Assert-Ok 'Installing the libraries'; & $py -m server.shortcut; Assert-Ok 'Making the Start Menu shortcut' } finally { Pop-Location }
 Write-Host 'Done. Open Parachute from the Start Menu.'
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Write-Host 'For pull requests and issues, also install the GitHub CLI: https://cli.github.com' }
