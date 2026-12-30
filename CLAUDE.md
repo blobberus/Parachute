@@ -67,6 +67,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Tabs and split panes | `web/js/layout.js` |
 | Sidebar, new chats | `web/js/explorer.js` |
 | Leader keys, search | `web/js/palette.js` |
+| Ctrl shortcuts | `web/js/keys.js`; `KEYS` in `webpane.py` while a web page has the keyboard |
 | Status bar, phone tab bar, start screen | `web/js/main.js` |
 | Colours, effects | `web/js/theme.js`, `themes/*.conf`, `web/css/app.css` |
 | Shared state and live updates | `web/js/store.js`, `server/hub.py` |

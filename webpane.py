@@ -14,7 +14,10 @@ from System.Drawing import Color, Rectangle
 from System.Windows.Forms import Keys
 
 WEB = re.compile(r"https?://[^\s]+", re.I)
-KEYS = {Keys.L: "address", Keys.W: "close", Keys.T: "new"}         # with Ctrl
+# With Ctrl, while a page has the keyboard. The names are those of web/js/keys.js.
+KEYS = {Keys.L: "address", Keys.W: "w", Keys.T: "t", Keys.N: "n", Keys.Tab: "tab", Keys.O: "o", Keys.B: "b", Keys.K: "p", Keys.Oemcomma: ",",
+        Keys.Oemtilde: "`", Keys.PageDown: "pagedown", Keys.PageUp: "pageup", **{getattr(Keys, f"D{n}"): str(n) for n in range(1, 10)}}
+SHIFTED = {Keys.T: "shift+t", Keys.N: "shift+n", Keys.Tab: "shift+tab"}
 
 
 class Panes:
@@ -81,11 +84,11 @@ class Panes:
             self.tell(pid, popup=str(a.Uri))
 
     def _key(self, pid, a):
-        if a.Control and not a.Alt and not a.Shift and a.KeyCode in KEYS:
+        key = a.Control and not a.Alt and (SHIFTED if a.Shift else KEYS).get(a.KeyCode)
+        if key:
             a.Handled = True
-            if KEYS[a.KeyCode] == "address":
-                self.win.native.webview.Focus()
-            self.tell(pid, key=KEYS[a.KeyCode])
+            self.win.native.webview.Focus()                        # what opens next needs the keyboard
+            self.tell(pid, key=key)
 
     def place(self, pid, x, y, w, h, shown, rest=False):
         """Physical pixels from the window's top left. `rest`: its tab is hidden, so let it sleep."""
