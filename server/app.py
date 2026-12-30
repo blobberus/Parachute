@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from . import agents, ask, files, gitops, history, images, limits, office, phone, projects, skills, slides, voice
-from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
+from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import Store
 from .hub import Hub
 from .phone import WINDOW
@@ -216,10 +216,10 @@ async def use_account(req):
     a = next((a for a in m.db.get("accounts") if a["id"] == aid), None)
     if not a:
         raise ValueError("That account is no longer here.")
-    if not (await auth_status(m, a))["signed_in"]:       # every chat would fail on it
+    if not (await auth_status(m, a))["signed_in"]:       # its chats would fail
         return json_out({"signed_in": False})
     m.use(aid)
-    return json_out({"signed_in": True})
+    return json_out({"signed_in": True, "settings": m.db.settings()})
 
 
 @routes.delete("/api/accounts/{id}")
@@ -232,9 +232,12 @@ async def drop_account(req):
     for s in req.app["mgr"].open.values():
         if aid in (s.row["account"], s.ran_as):
             await s.stop()
+    m = req.app["mgr"]
+    await off(m.rehome, aid)
     db.set("accounts", [a for a in db.get("accounts") if a["id"] != aid])
-    db.run("update sessions set own=0 where account=?", aid)
-    req.app["mgr"].use(req.app["mgr"].account)             # its chats follow the account in use
+    m.use(m.account)                                       # Main, if the removed one was in use
+    for r in m.views():
+        m.hub.send(ch="row", row=r)
     db.forget(aid)
     if d.exists() and d.parent == ACCOUNTS:
         from send2trash import send2trash
@@ -275,7 +278,7 @@ async def parallel(req):
 async def past(req):
     m = req.app["mgr"]
     known = {r["id"] for r in m.db.all("select id from sessions")}
-    folders = [(a["id"], m.config_dir(a["id"])) for a in m.db.get("accounts")]
+    folders = [(m.account, m.config_dir(m.account))]       # each account has its own past
     return json_out(await off(history.recent, folders, known))
 
 
@@ -321,8 +324,6 @@ async def edit_session(req):
         m.account_dir(live["account"])
         if s.status != "idle":
             raise ValueError("Wait for this reply to finish, then switch accounts.")
-    if "account" in live:
-        live["own"] = int(live["account"] != m.account)
     if live:
         await s.configure(**live)
     m.push_session(sid)
@@ -338,6 +339,7 @@ async def delete_session(req):
     m.db.run("delete from sessions where id=?", sid)
     images.forget(sid)
     shutil.rmtree(FORKS / str(uuid.UUID(sid)), ignore_errors=True)
+    (KEPT / f"{uuid.UUID(sid)}.jsonl").unlink(missing_ok=True)
     m.hub.send(ch="gone", sid=sid)
     return json_out({})
 

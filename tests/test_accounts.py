@@ -14,13 +14,14 @@ def m(tmp_path):
     return sessions.Manager(db, SimpleNamespace(send=lambda **k: None), "claude")
 
 
-def test_switch_moves_every_chat_but_those_with_their_own(m, tmp_path):
-    a, b = m.create(tmp_path)["id"], m.create(tmp_path, "two")["id"]
-    assert m.view(a)["account"] == "main" and m.view(b)["own"] == 1
+def test_chats_stay_with_their_account(m, tmp_path):
+    a = m.create(tmp_path)["id"]
     m.use("two")
-    assert m.view(a)["account"] == "two" and m.view(m.create(tmp_path)["id"])["account"] == "two"
-    m.use("main")
+    b = m.create(tmp_path)["id"]
     assert m.view(a)["account"] == "main" and m.view(b)["account"] == "two"
+    assert m.view(m.parallel(a, keep=False, passage="x")["id"])["account"] == "main"
+    m.use("main")
+    assert m.view(b)["account"] == "two" and {a, b} <= {r["id"] for r in m.views()}
     with pytest.raises(ValueError):
         m.use("gone")
     assert m.account == "main"
@@ -37,7 +38,7 @@ def test_running_work_is_left_alone(m, tmp_path):
 
     async def go():
         s.proc, s.ran_as, s.stop = SimpleNamespace(returncode=None), "main", stop
-        m.use("two")
+        m.db.update(s.id, account="two")             # moved by hand
         s.status = "working"
         await s.start()
         s.status, s.agents = "idle", {"t": {}}       # an agent still works in the background
@@ -46,10 +47,33 @@ def test_running_work_is_left_alone(m, tmp_path):
         s.agents = {}
         with pytest.raises(InterruptedError):
             await s.start()
-        m.use("main")
+        m.db.update(s.id, account="main")
         await s.start()                              # there and back without a message costs nothing
         assert len(stopped) == 1
     asyncio.run(go())
+
+
+def test_chats_from_before_go_to_whoever_answered_last(m, tmp_path):
+    a, b, c = (m.create(tmp_path)["id"] for _ in range(3))
+    for sid, who, ts in ((a, "main", 1), (a, "two", 2), (b, "gone", 1)):
+        m.db.run("insert into turns values(?,?,?,'chat','haiku',0,0,0,0,0)", sid, ts, who)
+    m.db.split()                                     # done already when the store was made
+    assert m.view(a)["account"] == "main"
+    m.db.run("delete from kv where k='chats_split'")
+    m.db.split()
+    assert [m.view(x)["account"] for x in (a, b, c)] == ["two", "main", "main"]
+
+
+def test_a_removed_accounts_chats_can_still_be_continued(m, tmp_path, monkeypatch):
+    monkeypatch.setattr(sessions, "KEPT", tmp_path / "kept")
+    sid = m.create(tmp_path, "two")["id"]
+    f = tmp_path / "b" / "projects" / "x" / f"{sid}.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text("{}")
+    m.rehome("two")
+    f.unlink()
+    row = m.db.one("select * from sessions where id=?", sid)
+    assert row["account"] == "main" and m.transcript(row) == tmp_path / "kept" / f.name
 
 
 def test_usage_is_booked_to_the_account_that_answered(m, tmp_path):

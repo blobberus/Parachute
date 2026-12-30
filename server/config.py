@@ -13,6 +13,7 @@ ACCOUNTS = DATA / "accounts"
 USER_THEMES = DATA / "themes"
 SKILL_PLUGIN = DATA / "skills-plugin"      # passed to claude with --plugin-dir
 DB = DATA / "parachute.db"
+KEPT = DATA / "kept"                        # transcripts of chats whose account was removed
 FORKS = DATA / "forks"                      # transcript copies for parallel chats not yet started
 LAUNCH_KEY = DATA / "launch.key"           # lets the desktop shell mint a login code
 PORT = int(os.environ.get("PARACHUTE_PORT", "8830"))

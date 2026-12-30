@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import images as pictures
 from . import projects, window
-from .config import FORKS, LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
+from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
 
 MAX_RESULT = 20_000          # characters of a tool result worth recording
 MODES = ("manual", "acceptEdits", "plan", "auto")
@@ -476,17 +476,16 @@ class Manager:
 
     @property
     def account(self):
-        """The account in use: new chats start on it, and chats without one of their own follow it."""
+        """The account in use: its chats are the ones on show, and new chats start on it."""
         aid = self.db.get("account")
         return aid if any(a["id"] == aid for a in self.db.get("accounts")) else "main"
 
     def use(self, aid):
-        """Switches every chat at once. Nothing is stopped or sent: each chat moves when it is next written in."""
+        """Shows another account's chats, tabs and settings. Chats stay with their account and keep working."""
         self.account_dir(aid)
         self.db.set("account", aid)
-        self.db.run("update sessions set account=? where own=0", aid)
         self.hub.send(ch="settings", settings=self.db.settings())
-        self.hub.send(ch="account", rows=self.views())
+        self.hub.send(ch="account", id=aid)
 
     def config_dir(self, aid):
         return Path(self.account_dir(aid) or Path.home() / ".claude")
@@ -497,6 +496,15 @@ class Manager:
         for a in self.db.get("accounts"):
             hits += (self.config_dir(a["id"]) / "projects").glob(f"*/{row['id']}.jsonl")
         return max(hits, key=lambda p: p.stat().st_mtime, default=None)
+
+    def rehome(self, aid):
+        """Gives the chats of an account that is being removed to Main, with their transcripts, which live in its folder."""
+        for row in self.db.all("select * from sessions where account=?", aid):
+            path = self.transcript(row)
+            if path and path.is_relative_to(self.config_dir(aid)):
+                KEPT.mkdir(exist_ok=True)
+                self.db.update(row["id"], resume_path=str(shutil.copy2(path, KEPT / path.name)))
+            self.db.update(row["id"], account="main")
 
     def learn(self, info):
         cat = {"models": info.get("models", []),
@@ -522,10 +530,10 @@ class Manager:
         sid = sid or str(uuid.uuid4())
         now = time.time()
         g = lambda k: self.db.get(k, account)
-        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,created,updated,started,own) "
-                    "values(?,?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
+        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,created,updated,started) "
+                    "values(?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
                     o.get("model") or g("model"), o.get("effort") or g("effort"), o.get("mode") or g("mode"),
-                    int(o.get("lean", g("lean"))), now, now, started, int(account != self.account))
+                    int(o.get("lean", g("lean"))), now, now, started)
         self.push_session(sid)
         return self.view(sid)
 
@@ -593,8 +601,9 @@ class Manager:
         return row
 
     def views(self):
-        return [self.view(r["id"]) for r in
-                self.db.all("select id from sessions where archived=0 order by pinned desc, updated desc limit 200")]
+        """The newest 200 of each account, so a busy one does not push out the chats of another."""
+        return [self.view(r["id"]) for a in self.db.get("accounts") for r in
+                self.db.all("select id from sessions where archived=0 and account=? order by pinned desc, updated desc limit 200", a["id"])]
 
     def push_session(self, sid):
         self.hub.send(ch="row", row=self.view(sid))

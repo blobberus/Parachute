@@ -34,8 +34,6 @@ class Store:
         for col in ("fork_from", "seed"):
             if col not in have:
                 self.run(f"alter table sessions add column {col} text default ''")
-        if "own" not in have:                       # 1: its account was picked for this chat alone
-            self.run("alter table sessions add column own integer default 0")
         if "pinned" not in have:
             self.run("alter table sessions add column pinned integer default 0")
         if self.get("effects").get("weave") is False and not self.one("select 1 x from kv where k='pattern'"):
@@ -43,6 +41,17 @@ class Store:
 
         for a in self.get("accounts"):
             self.adopt(a["id"])
+        self.split()
+
+    def split(self):
+        """Once: chats used to follow the account in use. Each now belongs to the account that last answered in it."""
+        if self.one("select 1 x from kv where k='chats_split'"):
+            return
+        ids = [a["id"] for a in self.get("accounts")]
+        for r in self.all("select sid, account, max(ts) from turns where kind='chat' group by sid"):
+            if r["account"] in ids:
+                self.run("update sessions set account=? where id=?", r["account"], r["sid"])
+        self.run("insert into kv values('chats_split','true')")
 
     def all(self, q, *a):
         return [dict(r) for r in self.c.execute(q, a)]
