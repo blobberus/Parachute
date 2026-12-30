@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import webbrowser
 
 import webview
 import win32api
@@ -103,6 +104,14 @@ def open_window():
     return found[0] if found else None
 
 
+def open_link(_, sender, args):
+    """Links go to the default browser. Anything else, such as about:blank, only makes Windows say no app can open it."""
+    args.set_Handled(True)
+    url = str(args.get_Uri())
+    if url.lower().startswith(("http://", "https://", "mailto:")):
+        webbrowser.open(url)
+
+
 def main():
     mutex = win32event.CreateMutex(None, False, f"Parachute-{PORT}")
     if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
@@ -128,6 +137,8 @@ def main():
                                          "height": round((y2 - y) / k)}))
 
     win.events.closing += closing
+    from webview.platforms.edgechromium import EdgeChrome      # loads .NET, so not before the window is needed
+    EdgeChrome.on_new_window_request = open_link
     webview.start(private_mode=False, storage_path=str(DATA / "webview"), icon=str(ICON))
     stop_server()
     mutex.Close()
