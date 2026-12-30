@@ -1,7 +1,8 @@
-"""Other computers that run Parachute. Each keeps its own chats; one may look at another's, never act on them.
+"""Other computers that run Parachute. Each keeps its own chats; one may look at another's, and use it if it allows that.
 
 The first half answers a computer that looks on (paired with the role "view", so `guard` lets it reach only
-/api/peer/). The second half is this computer looking at others."""
+/api/peer/, and with the setting `peer_control` on also what `may` allows). The second half is this computer looking at
+others: `look` for reading chats, `to` and `live` for full control, where the page works through here as if it were there."""
 import asyncio
 import re
 import shutil
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import aiohttp
 from aiohttp import web
+from yarl import URL
 
 from . import files, images
 from .config import FORKS
@@ -32,6 +34,16 @@ def own(req, sid):
     if m.owner(sid) != WHO.get():
         raise KeyError(sid)
     return m
+
+
+def may(path):
+    """What full control covers: all but devices and further computers, so nobody is let in or reached through this one."""
+    return path.startswith(("/api/", "/ws")) and not path.startswith(("/api/devices", "/api/peers", "/api/push", "/api/me"))
+
+
+@routes.get("/api/peer/role")
+async def role(req):
+    return web.json_response({"control": bool(req.app["db"].get("peer_control"))})
 
 
 def brief(row):
@@ -66,7 +78,7 @@ async def news(req):
         await hub.wait(me, ver, HOLD)
     changed, now = hub.news(me, ver), hub.ver
     rows = m.views() if changed is None else [m.view(s) for s in changed if m.listed(s, me)]
-    out = {"ver": now, "all": changed is None, "chats": [brief(r) for r in rows], "events": late(),
+    out = {"ver": now, "control": bool(m.db.get("peer_control")), "all": changed is None, "chats": [brief(r) for r in rows], "events": late(),
            "gone": [s for s in changed or () if not m.listed(s, me)]}
     return web.json_response(out)
 
@@ -113,9 +125,13 @@ class Peers:
             raise KeyError("that computer")
         return p
 
+    def session(self):
+        self.http = self.http or aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
+        return self.http
+
     async def ask(self, url, path, token="", timeout=20, method="GET", to=None, **kw):
         """Sends one request to another computer. `to` saves the answer in a file instead of returning it."""
-        self.http = self.http or aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
+        self.session()
         kw["headers"] = {"Cookie": f"parachute={token}"} if token else {}
         try:
             async with self.http.request(method, url + path, allow_redirects=False,
@@ -185,6 +201,91 @@ async def look(req):
     kind, body = await ps.ask(p["url"], "/api/peer/" + req.match_info["what"], p["token"], HOLD + 15, params=req.query)
     return web.Response(body=body, content_type=kind, headers={"Cache-Control": "private, max-age=31536000, immutable"}
                         if req.match_info["what"].startswith("image") else {"Cache-Control": "no-store"})
+
+
+@routes.get("/api/peers/{peer}/role")
+async def their_role(req):
+    """Whether that computer allows full control now. One from before there was a choice only shows its chats."""
+    import json
+    ps = req.app["peers"]
+    p = ps.one(req.match_info["peer"])
+    try:
+        return web.json_response(json.loads((await ps.ask(p["url"], "/api/peer/role", p["token"], 8))[1]))
+    except RuntimeError as e:
+        return web.json_response({"control": False, "why": str(e)})
+
+
+KEEP = ("Content-Type", "Content-Disposition", "Content-Range", "Accept-Ranges", "Cache-Control", "Content-Security-Policy",
+        "X-Content-Type-Options", "Referrer-Policy", "Access-Control-Allow-Origin", "ETag", "Last-Modified")
+
+
+async def relay(req, p, start, token):
+    """Passes one request on and its answer back as it arrives, so a reply being written is seen being written."""
+    url = URL(p["url"] + start + req.rel_url.raw_path.split("/", 4 if token else 3)[-1].removeprefix("to/"), encoded=True)
+    send = {k: v for k in ("Content-Type", "Range", "If-None-Match", "If-Modified-Since") if (v := req.headers.get(k))}
+    if token:
+        send["Cookie"] = f"parachute={token}"
+    try:
+        async with req.app["peers"].session().request(
+                req.method, url.with_query(req.rel_url.query), data=await req.read() or None, headers=send, allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=None, connect=6)) as r:
+            if r.status == 401 and token:            # 401 would tell the page that it is signed out here
+                return web.json_response({"error": "That computer has unpaired this one. Connect it again."}, status=400)
+            out = web.StreamResponse(status=r.status, headers={k: r.headers[k] for k in KEEP if k in r.headers})
+            await out.prepare(req)
+            async for chunk in r.content.iter_any():
+                await out.write(chunk)
+            await out.write_eof()
+            return out
+    except (aiohttp.ClientConnectionError, asyncio.TimeoutError) as e:
+        raise RuntimeError("That computer cannot be reached. It may be asleep, or Parachute is closed there.") from e
+
+
+@routes.route("*", "/api/peers/{peer}/to/{path:api/.+}")
+async def to(req):
+    p, path = req.app["peers"].one(req.match_info["peer"]), "/" + req.match_info["path"]
+    if not may(path):
+        raise PermissionError("That is managed on the other computer.")
+    return await relay(req, p, "/", p["token"])
+
+
+@routes.get("/raw-of/{peer}/{path:.+}")
+async def raw_of(req):
+    """A preview of a file over there. Like /raw/ it carries no cookie: the signature in the path is checked there."""
+    p = req.app["peers"].db.one("select url from peers where id=?", req.match_info["peer"])
+    if not p:
+        raise web.HTTPNotFound()
+    return await relay(req, p, "/raw/", "")
+
+
+@routes.get("/api/peers/{peer}/to/{path:ws(?:/term/[\\w-]+)?}")
+async def live(req):
+    """The live connection to that computer. When either end closes, so does the other."""
+    ps = req.app["peers"]
+    p = ps.one(req.match_info["peer"])
+    try:
+        there = await ps.session().ws_connect(p["url"] + "/" + req.match_info["path"], headers={"Cookie": f"parachute={p['token']}"},
+                                              heartbeat=25, max_msg_size=40_000_000, timeout=aiohttp.ClientWSTimeout(ws_close=2))
+    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+        raise RuntimeError("That computer cannot be reached, or allows only looking.") from e
+    here = web.WebSocketResponse(heartbeat=25, max_msg_size=40_000_000, timeout=2)
+    await here.prepare(req)
+    req.app["relays"].add(here)
+
+    async def pump(a, b):
+        async for m in a:
+            if m.type != aiohttp.WSMsgType.TEXT:
+                break
+            await b.send_str(m.data)
+    ends = [asyncio.ensure_future(pump(here, there)), asyncio.ensure_future(pump(there, here))]
+    try:
+        await asyncio.wait(ends, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        req.app["relays"].discard(here)
+        for t in ends:
+            t.cancel()
+        await asyncio.gather(*ends, there.close(), here.close(), return_exceptions=True)
+    return here
 
 
 @routes.post("/api/peers/{peer}/copy")

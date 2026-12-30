@@ -33,6 +33,7 @@ DEFAULTS = {
     "voice_clean": True,
     "keep_running": False,
     "notify": {"ask": True, "done": True, "claude": True},     # which kinds of notification to send
+    "peer_control": False,                 # other computers may use this one, not only look at its chats
     "font_size": 13,
     "allowed_hosts": [],
     "recent_folders": [],

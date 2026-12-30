@@ -38,15 +38,16 @@ async def guard(req, handler):
     allowed = {f"127.0.0.1:{PORT}", f"localhost:{PORT}", *app["db"].get("allowed_hosts")}
     if req.host not in allowed:                                  # DNS rebinding
         return web.Response(status=421, text="Unknown host")
-    raw = req.path.startswith("/raw/")
+    raw = req.path.startswith(("/raw/", "/raw-of/"))
     if not raw and req.path not in OPEN_PATHS:
         req["device"] = d = app["auth"].check(req.cookies.get(COOKIE))
         if not d:
             if req.path == "/":
                 return web.FileResponse(WEB / "locked.html", status=401)
             return web.Response(status=401, text="Not signed in")
-        if (d["role"] == "view") != req.path.startswith("/api/peer/"):        # another computer only looks at chats
-            return json_out({"error": "This device can only look at chats."}, status=403)
+        looks, own = d["role"] == "view", req.path.startswith("/api/peer/")
+        if looks and not own and not (app["db"].get("peer_control") and peers.may(req.path)) or own and not looks:
+            return json_out({"error": "This device can only look at chats."}, status=403)     # what other computers get
         WHO.set(d["account"])
         if d["account"] and req.path.startswith("/api/sessions/") and req.match_info.get("id", "new") != "new":
             mine(app, req.match_info["id"])
@@ -174,6 +175,9 @@ async def set_settings(req):
         if not isinstance(v, type(DEFAULTS[k])) and not (isinstance(v, (int, float)) and isinstance(DEFAULTS[k], int)):
             raise ValueError(f"Wrong type for {k}")
         req.app["db"].set(k, v)
+    if b.get("peer_control") is False:                         # computers that were using this one stop at once
+        for d in req.app["db"].all("select hash from devices where role='view'"):
+            req.app["hub"].kick(d["hash"])
     req.app["mgr"].tell_settings()
     return json_out(req.app["db"].settings())
 
@@ -961,7 +965,7 @@ async def static_cache(req, handler):
 
 
 async def hang_up(app):
-    for ws in list(app["hub"].clients):
+    for ws in [*app["hub"].clients, *app.get("relays", ())]:
         asyncio.ensure_future(ws.close(code=1001, message=b"restarting"))
 
 
@@ -977,7 +981,7 @@ def make_app():
     m.catalog = db.get("catalog") or m.catalog
     app["limits"] = m.limits = limits.Limits(m)
     app["terms"] = Terminals(app["hub"], claude)
-    app["peers"] = peers.Peers(db)
+    app["peers"], app["relays"] = peers.Peers(db), set()
     app["stop"], app["again"] = asyncio.Event(), False
     skills.ensure()
     app.add_routes(routes)

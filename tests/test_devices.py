@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aiohttp import web
+from aiohttp import ClientSession, web
 from conftest import DATA, PORT, Client
 
 from server import peers
@@ -68,6 +68,71 @@ def test_a_link_broken_over_lines_still_works():
     p.ask = ask
     asyncio.run(p.connect(" pc.Tail1.ts.net:8831/connect#" + "a" * 20 + "\n" + "b" * 12))
     assert asked == [("http://pc.tail1.ts.net:8831", "a" * 20 + "b" * 12)]
+
+
+def test_full_control_is_the_choice_of_the_computer_looked_at(api, viewer, chat):
+    assert viewer("GET", "/api/peer/role").json == {"control": False}
+    assert api("PATCH", "/api/settings", {"peer_control": True}).status == 200
+    try:
+        assert viewer("GET", "/api/peer/role").json == {"control": True} and viewer("GET", "/api/peer/news").json["control"]
+        assert viewer("GET", "/api/boot").status == 200
+        assert viewer("PATCH", f"/api/sessions/{chat}", {"title": "From the laptop"}).status == 200
+        for method, path in (("GET", "/api/devices"), ("POST", "/api/devices"), ("GET", "/api/peers"), ("GET", "/api/peers/x/to/api/boot"),
+                             ("POST", "/api/push"), ("GET", "/"), ("GET", "/js/main.js")):
+            assert viewer(method, path, {} if method == "POST" else None).status == 403, path      # it lets nobody else in
+    finally:
+        api("PATCH", "/api/settings", {"peer_control": False})
+    assert viewer("GET", "/api/boot").status == 403
+
+
+def test_working_through_here_on_another_computer(api, code, here, chat, tmp_path, monkeypatch):
+    monkeypatch.setattr(peers, "HOST", re.compile(r"(http://127\.0\.0\.1:\d+)(?:/connect#([\w-]{20,60}))?"))
+    (tmp_path / "a #1 & b.html").write_text("<p>over there</p>")
+
+    async def go():
+        app = web.Application()
+        app["peers"], app["relays"] = here.peers, set()
+        app.add_routes(peers.routes)
+        run = web.AppRunner(app, shutdown_timeout=1)
+        await run.setup()
+        site = web.TCPSite(run, "127.0.0.1", 0)
+        await site.start()
+        base = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+        pid = await here.peers.connect(f"http://127.0.0.1:{PORT}/connect#{code(role='view')}")
+        far = f"{base}/api/peers/{pid}/to"
+        async with ClientSession() as s:
+            async with s.get(far + "/api/boot") as r:
+                assert r.status == 403
+            async with s.get(f"{base}/api/peers/{pid}/role") as r:
+                assert not (await r.json())["control"]
+            api("PATCH", "/api/settings", {"peer_control": True})
+            async with s.get(far + "/api/boot") as r:
+                assert chat in [x["id"] for x in (await r.json())["sessions"]]
+            async with s.patch(f"{far}/api/sessions/{chat}", json={"title": "Through here"}) as r:
+                assert r.status == 200
+            async with s.get(far + "/api/file", params={"path": str(tmp_path / "a #1 & b.html")}) as r:
+                raw = (await r.json())["raw"]
+            async with s.get(f"{base}/raw-of/{pid}{raw.removeprefix('/raw')}") as r:
+                assert "over there" in await r.text() and "sandbox" in r.headers["Content-Security-Policy"]
+            async with s.get(f"{base}/raw-of/{pid}/x/y/z") as r:
+                assert r.status >= 400
+            for bad in ("/api/devices", "/api/peers", "/api/x/%2e%2e/devices"):
+                async with s.get(far + bad) as r:
+                    assert r.status in (403, 404, 500), bad             # 500: this small server has no `guard` to word it
+            ws = await s.ws_connect(far + "/ws")
+            await ws.send_json({"do": "watch", "sids": [chat], "focus": True})
+            await asyncio.to_thread(api, "PATCH", f"/api/sessions/{chat}", {"title": "Seen live"})
+            assert "Seen live" in (await ws.receive(timeout=5)).data
+            await asyncio.to_thread(api, "PATCH", "/api/settings", {"peer_control": False})       # taken back: it ends at once
+            while (m := await ws.receive(timeout=5)).type.name == "TEXT":
+                pass
+            assert m.type.name in ("CLOSE", "CLOSED", "CLOSING")
+        await run.cleanup()
+        await here.peers.close()
+    try:
+        asyncio.run(go())
+    finally:
+        api("PATCH", "/api/settings", {"peer_control": False})
 
 
 def test_codes_are_for_one_kind_of_device(anon, code):
