@@ -36,8 +36,7 @@ export function offer(ctx) {
 export const dismiss = () => { bar?.remove(); bar = null; };
 export function quote(ctx) {
   dismiss();
-  const where = ctx.path ? `${ctx.path}${ctx.lines ? ':' + ctx.lines : ''}` : '';
-  emit('quote', { text: (where ? `From \`${where}\`:\n` : '') + (ctx.path ? '```\n' + ctx.text + '\n```\n' : ctx.text.split('\n').map(l => '> ' + l).join('\n') + '\n') });
+  emit('quote', { ref: { label: (ctx.path || ctx.source || 'highlight') + (ctx.lines ? ':' + ctx.lines : ''), text: ctx.text } });
 }
 
 export function openCard(ctx, first, kind = 'explain') {
@@ -72,7 +71,7 @@ export function openCard(ctx, first, kind = 'explain') {
         const next = text.replace(/^```[\w-]*\n([\s\S]*?)\n?```\s*$/, '$1');
         out.replaceWith(h('div', diffView(change(ctx.text, next)), h('div.row.end', h('button', { onclick: () => input.focus() }, 'Try again'),
           h('button.primary', { onclick: guard(async () => { await ctx.edit(next); shut(); toast('Applied. Save to keep it.'); }) }, 'Apply'))));
-      } else { history.push({ q: question, a: text }); md(out, text); out.append(h('div.row', h('button.link', { onclick: () => copy(text) }, 'Copy'), h('button.link', { onclick: () => { shut(); emit('quote', { text: `About "${ctx.text.slice(0, 200)}":\n${text}\n` }); } }, 'Send answer to chat'))); }
+      } else { history.push({ q: question, a: text }); md(out, text); out.append(h('div.row', h('button.link', { onclick: () => copy(text) }, 'Copy'), h('button.link', { onclick: () => { shut(); emit('quote', { ref: { label: 'a quick ask', text: `About "${ctx.text.slice(0, 200)}":\n${text}` } }); } }, 'Send answer to chat'))); }
       log.scrollTop = 1e9;
     } catch (e) { out.textContent = e.message; out.classList.add('err'); } finally { busy = false; }
   });
