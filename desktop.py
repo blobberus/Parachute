@@ -35,9 +35,10 @@ def say(text, flags=win32con.MB_ICONERROR):
 def alive():
     try:
         with urllib.request.urlopen(URL + "/api/health", timeout=1) as r:
-            return json.load(r).get("parachute") is True
+            d = json.load(r)
+            return d if d.get("parachute") is True else None
     except (OSError, ValueError):
-        return False
+        return None
 
 
 def shell_call(**body):
@@ -48,8 +49,13 @@ def shell_call(**body):
 
 
 def start_server():
-    if alive():
-        return
+    if d := alive():
+        if not d.get("stale", True) or d.get("busy"):
+            return
+        shell_call(stop=True)                                 # kept running for the phone, but from before an update
+        end = time.time() + 20
+        while alive() and time.time() < end:
+            time.sleep(0.2)
     with open(LOG, "w", encoding="utf-8") as log:
         p = subprocess.Popen([sys.executable, "-m", "server.app"], cwd=ROOT, env=child_env(), stdout=log,
                              stderr=log, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
@@ -129,6 +135,13 @@ class Bridge:
         if hwnd and win32gui.GetForegroundWindow() != hwnd:
             win32gui.FlashWindowEx(hwnd, win32con.FLASHW_TRAY | win32con.FLASHW_TIMERNOFG, 0, 0)
 
+    def front(self):
+        """A notification was clicked: bring the window up."""
+        hwnd = self._bar.hwnd
+        if hwnd:
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE if win32gui.IsIconic(hwnd) else win32con.SW_SHOW)
+            ctypes.windll.user32.SetForegroundWindow(hwnd)
+
     # Web pages in a tab: see webpane.py. Names with an underscore stay out of the page's reach.
     def web_open(self, pid, url):
         self._panes.open(pid, url)
@@ -173,6 +186,21 @@ def open_link(_, sender, args):
         webbrowser.open(url)
 
 
+def allow_notes(win):
+    """Lets the app itself show Windows notifications. Pages in web tabs have their own control and are not asked for."""
+    from Microsoft.Web.WebView2.Core import CoreWebView2PermissionKind as Kind
+    from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState as State
+    from System import Action
+
+    def asked(_, a):
+        if a.PermissionKind == Kind.Notifications and str(a.Uri).startswith(URL + "/"):
+            a.State = State.Allow
+
+    def attach():
+        win.native.webview.CoreWebView2.PermissionRequested += asked
+    win.native.BeginInvoke(Action(attach))                    # waiting for the window's thread here could deadlock
+
+
 def main():
     mutex = win32event.CreateMutex(None, False, f"Parachute-{PORT}")
     if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
@@ -182,7 +210,7 @@ def main():
         return
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     start_server()
-    bridge = Bridge()
+    bridge, once = Bridge(), [1]
     win = webview.create_window(TITLE, f"{URL}/pair?code={shell_call(window=True)['code']}", js_api=bridge, text_select=True,
                                 min_size=(420, 480), background_color=bridge._bar.look["bar"], **place())
 
@@ -204,6 +232,12 @@ def main():
     EdgeChrome.on_new_window_request = open_link
     from webpane import Panes
     bridge._panes = Panes(win)
+
+    def loading():
+        if once:
+            once.clear()
+            allow_notes(win)
+    win.events.before_load += loading
     webview.start(private_mode=False, storage_path=str(DATA / "webview"), icon=str(ICON))
     stop_server()
     mutex.Close()
