@@ -10,6 +10,7 @@ from .config import LAUNCH_KEY, NO_WINDOW, PORT
 
 CODE_LIFE = 300
 SERVE_PORT = 8831
+WINDOW = "Parachute window"
 
 
 def h(s):
@@ -37,6 +38,9 @@ class Auth:
         if exp < time.time():
             return None
         token = secrets.token_urlsafe(32)
+        if name == WINDOW:                       # each start signs in afresh, so drop the last one
+            self.known.clear()
+            self.db.run("delete from devices where name=?", name)
         self.db.run("insert into devices values(?,?,?,?)", h(token), name, time.time(), time.time())
         return token
 

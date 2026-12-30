@@ -17,6 +17,7 @@ from . import ask, files, gitops, history, images, office, phone, projects, skil
 from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import Store
 from .hub import Hub
+from .phone import WINDOW
 from .sessions import MODES, Manager
 from .terminal import Terminals
 
@@ -98,7 +99,7 @@ async def launch(req):
     if b.get("stop"):
         asyncio.get_running_loop().call_later(0.2, req.app["stop"].set)
         return json_out({})
-    return json_out({"code": req.app["auth"].code("This computer", 60),
+    return json_out({"code": req.app["auth"].code(WINDOW if b.get("window") else "This computer", 60),
                      "keep": req.app["db"].get("keep_running")})
 
 
