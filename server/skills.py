@@ -60,14 +60,22 @@ def installed():
     return out
 
 
-def _clone(repo, into):
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
-        raise ValueError("Use owner/repo.")
-    r = subprocess.run(["git", "-c", "core.symlinks=false", "clone", "-q", "--depth", "1",
-                        f"https://github.com/{repo}.git", str(into)],
+def _git(*args):
+    r = subprocess.run(["git", "-c", "core.symlinks=false", *args],
                        capture_output=True, text=True, timeout=180, creationflags=NO_WINDOW)
     if r.returncode:
         raise RuntimeError(r.stderr.strip()[-300:] or "Could not download that repository.")
+    return r.stdout.strip()
+
+
+def _clone(repo, into, pattern):
+    """Download only the files matching `pattern`: skill repositories often carry large media."""
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise ValueError("Use owner/repo.")
+    _git("clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout",
+         f"https://github.com/{repo}.git", str(into))
+    _git("-C", str(into), "sparse-checkout", "set", "--no-cone", pattern)
+    _git("-C", str(into), "checkout", "-q")
 
 
 def parse(source):
@@ -83,7 +91,7 @@ def look(source):
     """Skills in a repository, without installing any."""
     repo, want = parse(source)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-        _clone(repo, Path(t) / "r")
+        _clone(repo, Path(t) / "r", "SKILL.md")
         return [{"path": p, **{k: v for k, v in f.items() if k in ("name", "description")}}
                 for p, f in _found(Path(t) / "r", want)]
 
@@ -108,7 +116,7 @@ def install(repo, path):
     ensure()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         root = Path(t) / "r"
-        _clone(repo, root)
+        _clone(repo, root, "/*" if path in ("", ".") else f"/{path}/")
         src = (root / path).resolve()
         if not src.is_relative_to(root.resolve()) or not (src / "SKILL.md").is_file():
             raise ValueError("No skill at that path.")
@@ -119,8 +127,7 @@ def install(repo, path):
             if old.exists():
                 shutil.rmtree(old)
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git", "node_modules"))
-        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
-                                capture_output=True, text=True, creationflags=NO_WINDOW).stdout.strip()
+        commit = _git("-C", str(root), "rev-parse", "--short", "HEAD")
         (dst / ".source").write_text(f"{repo}/{path} at {commit}", "utf-8")
     return name
 
