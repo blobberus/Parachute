@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -946,6 +947,9 @@ async def term_ws(req):
 
 
 # ---- live channel -----------------------------------------------------------
+SEEN = deque(maxlen=500)                         # messages taken in, so one sent again after a lost link counts once
+
+
 @routes.get("/ws")
 async def live(req):
     a = req.app
@@ -963,6 +967,14 @@ async def live(req):
                 continue
             b = json.loads(msg.data)
             try:
+                if b["do"] == "ping":                           # a phone asks whether the link outlived its sleep
+                    await ws.send_str('{"ch": "pong"}')
+                    continue
+                if cid := b.get("cid"):
+                    await ws.send_str(json.dumps({"ch": "got", "cid": cid}))
+                    if cid in SEEN:
+                        continue
+                    SEEN.append(cid)
                 if b["do"] == "watch":                          # the chats on its screen, none while it is hidden
                     new, c.focus = set(b["sids"]) - c.watch, bool(b.get("focus"))
                     c.watch = set(b["sids"])

@@ -1,6 +1,6 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
 import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put, via, remote } from './util.js';
-import { S, on, emit, wsSend } from './store.js';
+import { S, on, emit, wsSend, unsent } from './store.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup } from './pictures.js';
 import { start as dictate } from './voice.js';
@@ -180,10 +180,14 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   // Messages waiting for this turn to end. After a stop or an error they rest until the user says so.
   let shown = '';
   function drawQueue() {
-    const r = row(), w = r.queue || [], rest = !r.status || r.status === 'idle', now = JSON.stringify([w, rest]); if (now === shown) return; shown = now; queued.hidden = !w.length;
+    const r = row(), w = r.queue || [], late = away ? [] : unsent(sid), rest = !r.status || r.status === 'idle', now = JSON.stringify([w, rest, late.map(o => o.cid), S.online]); if (now === shown) return; shown = now; queued.hidden = !w.length && !late.length;
+  const count = (n, one) => n && `${n} ${one}${n > 1 ? 's' : ''}`;
+  /** What a waiting message holds: its text, attached files by name, then pictures and references. */
+  const gist = (text, pics, refs) => { const more = [count(pics, 'picture'), count(refs, 'reference')].filter(Boolean).join(', '), t = text.replace(/^Attached file: .*[\\/](.+)$/gm, '📎 $1').replace(/\n{2,}/g, '\n'); return h('span', t, more && h('small.muted', (t ? '  ' : '') + more)); };
     put(queued, w.length ? h('div.qhead', h('span', rest ? `${w.length} waiting. Paused` : `${w.length} waiting for this turn to end`), h('button.link', { title: rest ? 'Enter in the empty box does this too' : 'Claude reads them at its next step (Ctrl+Enter)', onclick: () => pushOut() }, rest ? 'Carry on' : w.length > 1 ? 'Send all now' : 'Send now')) : null,
-      w.map(x => h('div.qrow', h('button.qtext', { title: 'Edit', onclick: () => takeBack(x.id) }, x.text || 'Picture', x.images || x.refs ? h('small.muted', ' ' + [x.images && `${x.images} picture${x.images > 1 ? 's' : ''}`, x.refs && `${x.refs} reference${x.refs > 1 ? 's' : ''}`].filter(Boolean).join(', ')) : null),
-        w.length > 1 && ib('up', 'Send this one now', () => pushOut(x.id)), ib('x', 'Remove', guard(() => api(`sessions/${sid}/queue/${x.id}`, undefined, 'DELETE')))))); bottom();
+      w.map(x => h('div.qrow', h('button.qtext', { title: 'Edit', onclick: () => takeBack(x.id) }, gist(x.text, x.images, x.refs)),
+        w.length > 1 && ib('up', 'Send this one now', () => pushOut(x.id)), ib('x', 'Remove', guard(() => api(`sessions/${sid}/queue/${x.id}`, undefined, 'DELETE'))))),
+      late.map(o => h('div.qrow.late', h('div.qtext', gist(o.text, o.images.length, o.refs.length)), h('small.muted', S.online ? 'Sending' : 'Waiting for the link'), h('span.spin')))); bottom();
   }
   const pushOut = guard(id => api(`sessions/${sid}/queue`, id ? { id } : {}));
   const takeBack = guard(async id => { const x = await api(`sessions/${sid}/queue/${id}`, undefined, 'DELETE'); if (!x.id) return; input.value = [x.text, input.value].filter(Boolean).join('\n'); x.images.forEach(i => addPic({ ...i, url: `data:${i.type};base64,${i.data}` })); refs.push(...x.refs); drawRefs(); input.oninput(); sug.hidden = true; input.focus(); });

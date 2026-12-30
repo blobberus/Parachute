@@ -11,12 +11,19 @@ export const mine = s => s?.account === S.settings.account;
 export const myChats = () => [...S.sessions.values()].filter(mine);
 
 for (const e of ['focus', 'blur']) addEventListener(e, () => setTimeout(tell, 50));
-let ws, tries = 0, queue = [], want = [], told = '';
+let ws, tries = 0, queue = [], want = [], told = '', heard = 0, timer;
+const sent = new Map();                                 // messages the server has not confirmed: they show as sending, and go again on a new link
 /** Tells the server which chats are on screen. Only those stream word by word, and none while the page is hidden. */
 export function watch(sids) { want = sids; tell(); }
 function tell() { if (S.stale !== false) return; const s = document.hidden ? [] : want, focus = !document.hidden && document.hasFocus(), k = s.join() + focus; if (ws?.readyState !== 1 || k === told) return; told = k; ws.send(JSON.stringify({ do: 'watch', sids: s, focus })); }
+export const unsent = sid => [...sent.values()].filter(x => x.late && x.o.sid === sid).map(x => x.o);
 export function wsSend(o) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify(o));
+  const open = ws?.readyState === 1;
+  if (o.do === 'send' && (!open || S.stale === false)) {
+    o.cid = Math.random().toString(36).slice(2) + Date.now().toString(36); const x = { o, late: !open }; sent.set(o.cid, x);
+    if (!open) return emit('rows');
+    ws.send(JSON.stringify(o)); check(); setTimeout(() => { if (sent.has(o.cid)) { x.late = true; emit('rows'); } }, 700);
+  } else if (open) ws.send(JSON.stringify(o));
   else { queue.push(o); toast('Reconnecting. This will send when the link is back.'); }
 }
 
@@ -30,16 +37,26 @@ export async function load() {
 /** The other computers this account can look at. */
 export const loadPeers = async () => { const b = await home('peers').catch(() => []); S.peers = b; emit('peers'); };
 
+/** Asks for a sign of life. A phone's link can die in its sleep and still call itself open; then a new one is made. */
+function check() {
+  if (document.hidden || !ws) return; const me = ws, at = performance.now(); let size = 0; for (const x of sent.values()) size += JSON.stringify(x.o).length;
+  if (ws.readyState > 1) { tries ||= 1; return connect(); }
+  if (ws.readyState === 1) ws.send('{"do":"ping"}');
+  setTimeout(() => { if (ws === me && heard < at && !document.hidden) { tries ||= 1; S.online = false; emit('online'); connect(); } }, 3000 + size / 30);      // pictures take a while on a slow link
+}
 export function connect() {
+  clearTimeout(timer); if (ws) { ws.onopen = ws.onclose = ws.onmessage = null; ws.close(); }
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + via + '/ws');
   ws.onopen = async () => {
     const again = tries > 0; tries = 0; S.online = true; told = ''; tell(); emit('online');
-    for (const m of queue.splice(0)) ws.send(JSON.stringify(m));
+    for (const m of [...[...sent.values()].map(x => x.o), ...queue.splice(0)]) ws.send(JSON.stringify(m));
+    if (S.stale !== false) sent.clear();                 // an older server confirms nothing
     if (again) { await load().catch(() => {}); emit('resync'); }
   };
-  ws.onclose = () => { S.online = false; emit('online'); if (remote) emit('lost'); setTimeout(connect, Math.min(8000, 400 * 2 ** tries++)); };
+  ws.onclose = () => { S.online = false; emit('online'); if (remote) emit('lost'); timer = setTimeout(connect, Math.min(8000, 400 * 2 ** tries++)); };
   ws.onmessage = e => {
-    const m = JSON.parse(e.data);
+    heard = performance.now(); const m = JSON.parse(e.data); if (m.ch === 'pong') return;
+    if (m.ch === 'got') { const x = sent.get(m.cid); sent.delete(m.cid); if (x?.late) emit('rows'); return; }
     if (m.ch === 'row') { if (m.row.archived) S.sessions.delete(m.row.id); else S.sessions.set(m.row.id, m.row); emit('rows'); }
     else if (m.ch === 'gone') { S.sessions.delete(m.sid); emit('rows'); }
     else if (m.ch === 'status') { const s = S.sessions.get(m.sid); if (s) { s.status = m.status; s.live = m.output; } }
@@ -59,8 +76,8 @@ export function listenHome(n = 0) {
   w.onopen = () => { n = 0; }; w.onclose = () => setTimeout(listenHome, Math.min(30000, 1000 * 2 ** n), n + 1);
   w.onmessage = e => { if (e.data.startsWith('{"ch": "notify"')) emit('notify', { ...JSON.parse(e.data), home: true }); };
 }
-// iOS drops the socket in the background: reconnect as soon as the app is looked at again.
-addEventListener('visibilitychange', () => { tell(); if (!document.hidden && ws?.readyState > 1) { tries = Math.max(1, tries); } });
+// iOS drops the socket in the background, often without saying so: test it as soon as the app is looked at again.
+addEventListener('visibilitychange', () => { tell(); check(); }); addEventListener('online', check); addEventListener('pageshow', e => { if (e.persisted) check(); });
 
 /** Plan limits and today's totals for every account. Reading them spends no tokens. */
 /** What an account has used today in Parachute. */

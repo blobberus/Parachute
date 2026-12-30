@@ -1,5 +1,6 @@
 """Messages sent while Claude works wait for the turn to end, in order, and survive a restart."""
 import asyncio
+import json
 import types
 
 import pytest
@@ -99,3 +100,19 @@ def test_the_queue_survives_a_restart_and_can_be_emptied(chat):
         await chat.send("", images=[{"type": "text/plain", "data": ""}])   # refused at once, not when its turn comes
         assert waiting(chat) == ["two"]
     asyncio.run(run())
+
+
+def test_a_message_sent_again_after_a_lost_link_counts_once(api):
+    import os
+    from aiohttp import ClientSession
+    url = f"http://127.0.0.1:{os.environ['PARACHUTE_PORT']}"
+
+    async def go():
+        async with ClientSession(headers={"Cookie": api.cookie, "Origin": url}) as s, s.ws_connect(url + "/ws") as ws:
+            for m in ({"do": "send", "sid": "nowhere", "cid": "one"},) * 2 + ({"do": "ping"},):     # a chat that is not there: taking it in shows as an error
+                await ws.send_str(json.dumps(m))
+            out = []
+            while "pong" not in out:
+                out.append(json.loads((await ws.receive(timeout=5)).data)["ch"])
+            return [c for c in out if c in ("got", "error", "pong")]
+    assert asyncio.run(go()) == ["got", "error", "got", "pong"]
