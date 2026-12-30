@@ -1,5 +1,5 @@
 // Usage, skills and settings.
-import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base, put } from './util.js';
+import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base, put, every } from './util.js';
 import { S, on, saveSetting, emit, loadLimits } from './store.js';
 import { devicesPage } from './devices.js';
 import * as L from './layout.js';
@@ -7,9 +7,19 @@ import { FX, PATTERNS, tile, pattern, parse, pick, apply, refresh, current } fro
 import { openFile, useAccount } from './chat.js';
 
 const page = (el, title, sub) => { const b = h('div.page'); el.append(b); return b; };
+/** How much of a limit's window has passed, 0-100: what would be used by now at an even pace. Null when unknown. */
+const paceOf = l => { const len = l.name.startsWith('5-hour') ? 18000 : l.name.startsWith('Weekly') ? 604800 : 0, rest = l.resets - Date.now() / 1000; return len && l.resets && rest > 0 && rest <= len ? 100 * (1 - rest / len) : null; };
+/** Puts the mark where the time is. It moves on by itself, also between two readings of the limit. */
+function setPace(el) {
+  const l = el.limit, p = paceOf(l), mark = el.querySelector('u'), n = Math.round(p), d = Math.round(l.used) - n; mark.hidden = p === null; if (p === null) { el.title = ''; el.querySelector('.pace')?.replaceChildren(); return; }
+  mark.style.left = p + '%'; el.title = `${n}% of the time has passed. ${d > 0 ? `You are ${d}% ahead of an even pace.` : d < 0 ? `You are ${-d}% below an even pace.` : 'You are right at an even pace.'}`;
+  el.querySelector('.pace').textContent = `, even pace ${n}%`;
+}
+every(60000, () => document.querySelectorAll('.meter').forEach(setPace));
 /** One plan limit: how much is used and when it starts again. */
-export const meter = l => h('div.meter', { class: l.used >= 90 ? 'bad' : l.used >= 75 ? 'warn' : '' }, h('span', l.name), h('span.num', `${Math.round(l.used)}%`),
-  h('i', { role: 'meter', 'aria-label': l.name + ' limit used', 'aria-valuenow': Math.round(l.used), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('b', { style: { width: Math.min(100, l.used) + '%' } })), l.resets && h('small.muted', 'resets ' + when(l.resets)));
+export const meter = l => { const el = h('div.meter', { class: l.used >= 90 ? 'bad' : l.used >= 75 ? 'warn' : '' }, h('span', l.name), h('span.num', `${Math.round(l.used)}%`),
+  h('i', { role: 'meter', 'aria-label': l.name + ' limit used', 'aria-valuenow': Math.round(l.used), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('b', { style: { width: Math.min(100, l.used) + '%' } }), h('u')), l.resets && h('small.muted', 'resets ' + when(l.resets), h('span.pace')));
+  el.limit = l; setPace(el); return el; };
 const when = t => { const d = new Date(t * 1000), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + time; };
 const sum = (r, k) => r.reduce((s, x) => s + (x[k] || 0), 0);
 
