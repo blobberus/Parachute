@@ -10,19 +10,20 @@ export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
 export const mine = s => s?.account === S.settings.account;
 export const myChats = () => [...S.sessions.values()].filter(mine);
 
+for (const e of ['focus', 'blur']) addEventListener(e, () => setTimeout(tell, 50));
 let ws, tries = 0, queue = [], want = [], told = '';
 /** Tells the server which chats are on screen. Only those stream word by word, and none while the page is hidden. */
 export function watch(sids) { want = sids; tell(); }
-function tell() { const s = document.hidden ? [] : want, k = s.join(); if (ws?.readyState !== 1 || k === told) return; told = k; ws.send(JSON.stringify({ do: 'watch', sids: s })); }
+function tell() { if (S.stale !== false) return; const s = document.hidden ? [] : want, focus = !document.hidden && document.hasFocus(), k = s.join() + focus; if (ws?.readyState !== 1 || k === told) return; told = k; ws.send(JSON.stringify({ do: 'watch', sids: s, focus })); }
 export function wsSend(o) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(o));
   else { queue.push(o); toast('Reconnecting. This will send when the link is back.'); }
 }
 
 export async function load() {
-  const b = await api('boot');
+  const b = await api('boot'); if (S.stale && b.stale === false) { location.reload(); return; }
   Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
-  emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('terms', {});
+  emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('terms', {}); if (S.stale !== false) emit('stale');
 }
 
 /** The other computers this account can look at. */
@@ -47,7 +48,7 @@ export function connect() {
     else if (m.ch === 'themes') S.themes = m.themes;
     else if (m.ch === 'catalog') S.catalog = m.catalog;
     else if (m.ch === 'terms') S.terms = m.terms;
-    else if (m.ch === 'error') toast(m.text, true);
+    else if (m.ch === 'error') S.stale !== false && /^'\w+'$/.test(m.text) || toast(m.text, true);
     emit(m.ch, m);
   };
 }

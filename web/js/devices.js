@@ -5,6 +5,7 @@ import { S, on, emit, saveSetting } from './store.js';
 import * as L from './layout.js';
 import { chooseFolder } from './explorer.js';
 import { openPage } from './panels.js';
+import { local, pushMissing, pushOn, setPush } from './notify.js';
 
 export const HOME = 'Home Base';
 /** The computer on show when it is not this one: its chats, and the tabs that follow them. */
@@ -79,9 +80,9 @@ export const copyHere = guard(async (s, cwd) => {
 
 // ---- the Devices page --------------------------------------------------------------
 L.register('devices', { icon: 'screen', open(tab, el) {
-  const b = h('div.page'); el.append(b); let d = null, shown = null, link = null;
-  const local = ['127.0.0.1', 'localhost'].includes(location.hostname), acct = id => S.settings.accounts.find(a => a.id === id)?.name || 'This computer', many = () => S.settings.accounts.length > 1;
-  const load = async () => { d = await api('devices'); draw(); }, act = async o => { const r = await api('devices', o); await load(); return r; };
+  const b = h('div.page'); el.append(b); let d = null, shown = null, link = null, push = false;
+  const acct = id => S.settings.accounts.find(a => a.id === id)?.name || 'This computer', many = () => S.settings.accounts.length > 1;
+  const load = async () => { [d, push] = await Promise.all([api('devices'), local ? false : pushOn().catch(() => false)]); draw(); }, act = async o => { const r = await api('devices', o); await load(); return r; };
   const name = async (was, run) => { const r = await dialog({ title: 'Rename', fields: [{ name: 'n', label: 'Name', value: was }], ok: 'Rename' }); if (r?.n) await run(r.n); };
   const row = (ic, title, about, ...end) => h('div.srow', h('div.drow', icon(ic), h('div', h('b', title), h('p.muted', about))), ...end);
   const more = items => ib('more', 'More', e => menu(e.currentTarget, items.filter(Boolean)));
@@ -98,8 +99,9 @@ L.register('devices', { icon: 'screen', open(tab, el) {
         h('section', h('h2', HOME), row('screen', 'This computer', l.available ? on ? `Reachable from your own Tailscale network at ${l.host}` : 'Not reachable from other devices' : l.why || 'Tailscale is not running.',
           on ? h('button', { onclick: () => copy(l.url) }, 'Copy address') : null, l.available && local ? h('label.switch', h('input', { type: 'checkbox', checked: on, 'aria-label': 'Let paired devices connect', onchange: guard(async e => { try { await api('devices', { op: 'link', on: e.target.checked }); } finally { shown = link = null; await load(); } }) })) : null),
           !l.available ? h('p.muted', 'Install Tailscale on this computer and on your phone, and sign in to both with the same Tailscale account. Then reload this page.') : null,
-          on && !l.https ? h('p.muted', l.certs ? 'Turn the switch off and on to allow the microphone button on phones.' : 'The site works now. For the microphone button on a phone, turn on HTTPS Certificates in the Tailscale admin console under DNS, then turn the switch off and on.') : null,
+          on && !l.https ? h('p.muted', l.certs ? 'Turn the switch off and on to allow the microphone button on phones.' : 'The site works now. For notifications and the microphone button on a phone, turn on HTTPS Certificates in the Tailscale admin console under DNS, then turn the switch off and on.') : null,
           on && local ? h('div.field', h('div', h('b', 'Keep running when this window closes'), h('p.muted', 'Otherwise the site stops with it. An idle server uses next to nothing.')), h('label.switch', h('input', { type: 'checkbox', checked: S.settings.keep_running, 'aria-label': 'Keep running when this window closes', onchange: e => saveSetting('keep_running', e.target.checked) }))) : null),
+        !local ? h('section', h('h2', 'This device'), h('div.field', h('div', h('b', 'Notifications'), h('p.muted', pushMissing() || 'When Claude asks something or finishes, even while Parachute is closed here.')), h('label.switch', h('input', { type: 'checkbox', checked: push, disabled: !!pushMissing(), 'aria-label': 'Notifications on this device', onchange: guard(async e => { try { await setPush(e.target.checked); } finally { await load(); } }) })))) : null,
         h('section', h('h2', 'Phones and browsers'), mine.filter(x => x.role !== 'view').map(device), !mine.some(x => x.role !== 'view') ? h('p.muted', 'None yet. A paired phone can prompt Claude, approve requests and read files.') : null,
           h('button.primary', { disabled: !on, onclick: pairPhone }, 'Connect a phone'), !on && l.available ? h('p.muted', 'Turn on the switch above first.') : null,
           shown ? h('div.pairing', h('div.qr', h('img', { src: 'data:image/svg+xml,' + encodeURIComponent(shown.qr), alt: 'Pairing code' })), h('div', h('p', 'Scan it with the phone’s camera. Tailscale has to be on there.'), h('p.muted', 'It works once, for 5 minutes. In Safari, choose Share, then Add to Home Screen, and Parachute opens like an app.'), h('button', { onclick: () => copy(shown.url) }, 'Copy the link instead'))) : null),

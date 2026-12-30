@@ -6,12 +6,13 @@ import { attach, fromBlob, markup } from './pictures.js';
 import { start as dictate } from './voice.js';
 import { slash, models, efforts, modes, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
+import { questionCard } from './question.js';
 import { far, farEvents, farImage, farMenu, copyHere, deviceName } from './devices.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
 const abs = (cwd, p) => isAbs(p) ? p : join(cwd, p);
 const SHORT = { Bash: i => i.command, PowerShell: i => i.command, Read: i => i.file_path, Edit: i => i.file_path, Write: i => i.file_path, NotebookEdit: i => i.notebook_path,
-  Glob: i => i.pattern, Grep: i => i.pattern + (i.path ? ' in ' + i.path : ''), WebFetch: i => i.url, WebSearch: i => i.query, Skill: i => i.skill || i.command, Agent: i => i.description, Task: i => i.description };
+  Glob: i => i.pattern, Grep: i => i.pattern + (i.path ? ' in ' + i.path : ''), WebFetch: i => i.url, WebSearch: i => i.query, Skill: i => i.skill || i.command, Agent: i => i.description, Task: i => i.description, AskUserQuestion: i => (i.questions || []).map(q => q.question).join('  ') };
 const brief = (t, cwd) => { let s = SHORT[t.name]?.(t.input) ?? Object.values(t.input || {}).find(v => typeof v === 'string') ?? ''; s = String(s).split('\n')[0]; const c = cwd + '\\'; return s.toLowerCase().startsWith(c.toLowerCase()) ? s.slice(c.length) : s; };
 
 function toolBody(t, done, cwd, away) {
@@ -49,7 +50,7 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
   // ---- messages
   function node(ev) {
     const cwd = row().cwd || '';
-    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = away ? farImage(sid, n) : `/api/image/${sid}/${n}`; return h('button', away ? null : { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null), away ? null : replyB(ev.text, 'my message'));
+    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = away ? farImage(sid, n) : `/api/image/${sid}/${n}`; return h('button', away ? null : { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
     if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
     if (ev.t === 'tool') {
@@ -110,14 +111,7 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
     const ans = (allow, o = {}) => { wsSend({ do: 'answer', sid, rid: p.rid, allow, ...o }); c.remove(); input.focus(); };
     let c;
     if (p.tool === 'AskUserQuestion') {
-      const answers = {}, form = (p.input.questions || []).map(qn => {
-        const other = h('input', { type: 'text', placeholder: 'Something else', 'aria-label': 'Other answer', oninput: () => { if (other.value) { answers[qn.question] = other.value; f.querySelectorAll('input[name]').forEach(i => { i.checked = false; }); } } });
-        const id = 'q' + Math.random(), f = h('fieldset', h('legend', qn.question), (qn.options || []).map(o => h('label.opt', h('input', { type: qn.multiSelect ? 'checkbox' : 'radio', name: id, value: o.label,
-          onchange: () => { answers[qn.question] = [...f.querySelectorAll('input[name]:checked')].map(i => i.value).join(', '); other.value = ''; } }), h('span', o.label, o.description && h('small.muted', o.description)))), other);
-        return f;
-      });
-      c = h('div.perm', h('strong', 'Claude has a question'), form, h('div.row.end', h('button', { onclick: () => ans(false, { message: 'The user skipped the question. Use your judgment.' }) }, 'Skip'),
-        h('button.primary', { onclick: () => (p.input.questions || []).every(x => answers[x.question]) ? ans(true, { updated: { ...p.input, answers } }) : toast('Answer each question, or skip.') }, 'Answer')));
+      c = questionCard(p.input.questions || [], answers => ans(true, { updated: { ...p.input, answers } }), () => ans(false, { message: 'The user skipped the question. Use your judgment.' }));
     } else if (p.tool === 'ExitPlanMode') {
       const m = h('div.md.plan', { data: { ask: 'the plan', sid } }); md(m, p.input.plan || 'The plan is ready.', { cwd: row().cwd, paths: true });
       c = h('div.perm', h('strong', 'Start building this plan?'), m, h('div.row.end', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Keep planning', fields: [{ name: 'why', label: 'What should change?', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why || 'Keep planning.' }); }) }, 'Keep planning'), h('button.primary', { onclick: () => ans(true) }, 'Start')));
@@ -129,6 +123,7 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
     }
     if (p.agent) c.prepend(h('small.muted', p.agent_name ? `From the agent “${p.agent_name}”` : 'From an agent'));
     c.dataset.rid = p.rid; perms.append(c); bottom();
+    if (p.tool === 'AskUserQuestion' && !touch.matches && !input.value && L.activeTab()?.id === tab.id && !el.hidden && (el.contains(document.activeElement) || document.activeElement === document.body)) c.focus({ preventScroll: true });
   }
 
   // ---- in place of the composer, on another computer's chat
@@ -142,6 +137,7 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
     put(chips, 
       h('button.chip', { title: 'Model (/model). Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, models(r)) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
       h('button.chip', { title: 'Effort (/effort): how long Claude thinks', onclick: e => menu(e.currentTarget, efforts(r)) }, r.effort ? r.effort + ' effort' : 'auto effort'),
+      h('button.chip.auto', { class: r.autocontinue ? 'on' : '', 'aria-pressed': String(!!r.autocontinue), title: r.autocontinue ? 'On: when a usage limit stops this chat, it continues by itself once the limit resets. Parachute has to be running then.' : 'When a usage limit stops this chat, continue by itself once the limit resets.', onclick: guard(() => api('sessions/' + sid, { autocontinue: !r.autocontinue }, 'PATCH')) }, r.autocontinue && r.limit_until * 1000 > Date.now() ? 'continues ' + new Date(r.limit_until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : (r.autocontinue ? '✓ ' : '') + 'autocontinue'),
       h('button.chip', { title: 'What Claude may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
       h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
       h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
