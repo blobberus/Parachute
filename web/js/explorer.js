@@ -1,10 +1,10 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
-import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, samePath, isAbs, mobile, size, put } from './util.js';
-import { S, on, emit, saveSetting } from './store.js';
+import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put } from './util.js';
+import { S, on, emit, saveSetting, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession } from './chat.js';
 import { openGit } from './git.js';
-import { openPage } from './panels.js';
+import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
 
 export let folder = localStorage.getItem('folder') || '';
@@ -44,12 +44,23 @@ export async function past() {
 }
 
 // ---- drawing ---------------------------------------------------------------
+const use = h('button.usebox', { title: 'Usage (Space u)', onclick: () => { closeSide(); openPage('usage'); } });
+let useQ = 0;
+/** Plan limits of the account in view, always on screen. */
+function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
+  const id = currentSession()?.account || 'main', x = S.limits[id], t = S.today;
+  put(use, S.settings.accounts.length > 1 && h('small.muted', S.settings.accounts.find(a => a.id === id)?.name), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out, ${usd(t.cost)}` : ''));
+}); }
+let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };
 const chats = h('div.chats'), tree = h('div.tree', { role: 'tree', 'aria-label': 'Files' }), fhead = h('div.fhead');
 export function mount() {
   $('#side').append(h('header', h('img', { src: '/icon.svg', alt: '' }), h('b', 'parachute'), h('span.grow'), ib('search', 'Search everything (Ctrl+K)', () => emit('palette')), ib('plus', 'New', e => newMenu(e.currentTarget))),
-    h('div.half', chats), h('div.half.files', fhead, tree), h('footer', ib('folder', 'Projects (Space P)', () => { closeSide(); emit('openprojects'); }), ib('git', 'Git and GitHub (Space g)', () => { closeSide(); openGit(folder || S.home); }), ib('term', 'Terminal (Space t)', () => { closeSide(); guard(newTerm)(folder || S.home); }), ib('usage', 'Usage (Space u)', () => { closeSide(); openPage('usage'); }), ib('skill', 'Skills', () => { closeSide(); openPage('skills'); }), h('span.grow'), ib('phone', 'Phone', () => { closeSide(); openPage('settings', 'phone'); }), ib('gear', 'Settings', () => { closeSide(); openPage('settings', 'look'); })));
+    h('div.half', chats), h('div.half.files', fhead, tree), use, h('footer', ib('folder', 'Projects (Space P)', () => { closeSide(); emit('openprojects'); }), ib('git', 'Git and GitHub (Space g)', () => { closeSide(); openGit(folder || S.home); }), ib('term', 'Terminal (Space t)', () => { closeSide(); guard(newTerm)(folder || S.home); }), ib('usage', 'Usage (Space u)', () => { closeSide(); openPage('usage'); }), ib('skill', 'Skills', () => { closeSide(); openPage('skills'); }), h('span.grow'), ib('phone', 'Phone', () => { closeSide(); openPage('settings', 'phone'); }), ib('gear', 'Settings', () => { closeSide(); openPage('settings', 'look'); })));
   on('rows', drawChats); on('status', drawChats); on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
   on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(drawTree, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
+  for (const c of ['limits', 'active', 'settings']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
+  setInterval(() => { if (!document.hidden) askUse(); }, 180000); addEventListener('visibilitychange', () => { if (!document.hidden) askUse(); });
+  drawUse(); loadLimits().catch(() => {});
   drawChats(); drawTree();
 }
 let tm, cq = 0;

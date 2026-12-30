@@ -1,7 +1,7 @@
 // App state and the live connection. Modules subscribe with on(channel, fn).
 import { api, toast } from './util.js';
 
-export const S = { settings: {}, sessions: new Map(), themes: [], catalog: { models: [], commands: [] }, limits: {}, terms: [], home: '', online: false };
+export const S = { settings: {}, sessions: new Map(), themes: [], catalog: { models: [], commands: [] }, limits: {}, today: null, terms: [], home: '', online: false };
 const subs = {};
 export const on = (ch, fn) => { (subs[ch] ||= new Set()).add(fn); return () => subs[ch].delete(fn); };
 export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
@@ -15,7 +15,7 @@ export function wsSend(o) {
 export async function load() {
   const b = await api('boot');
   Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
-  emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('limits', {}); emit('terms', {});
+  emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('terms', {});
 }
 
 export function connect() {
@@ -35,7 +35,6 @@ export function connect() {
     else if (m.ch === 'settings') S.settings = m.settings;
     else if (m.ch === 'themes') S.themes = m.themes;
     else if (m.ch === 'catalog') S.catalog = m.catalog;
-    else if (m.ch === 'limits') S.limits[m.account] = m.info;
     else if (m.ch === 'terms') S.terms = m.terms;
     else if (m.ch === 'error') toast(m.text, true);
     emit(m.ch, m);
@@ -43,5 +42,8 @@ export function connect() {
 }
 // iOS drops the socket in the background: reconnect as soon as the app is looked at again.
 addEventListener('visibilitychange', () => { if (!document.hidden && ws?.readyState > 1) { tries = Math.max(1, tries); } });
+
+/** Plan limits for every account and today's totals. Reading them spends no tokens. */
+export async function loadLimits(fresh) { const r = await api('limits' + (fresh ? '?fresh=1' : '')); S.limits = r.accounts; S.today = r.today; emit('limits'); }
 
 export const saveSetting = (k, v) => { S.settings[k] = v; return api('settings', { [k]: v }, 'PATCH'); };

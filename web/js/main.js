@@ -7,6 +7,7 @@ import { currentSession, contextView, switchAccount } from './chat.js';
 import './viewer.js';
 import './term.js';
 import './voice.js';
+import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
 import { openPage } from './panels.js';
@@ -23,14 +24,15 @@ function canopy(used) {
 let branch = {}, q0 = 0;
 async function getBranch() { const f = folder; if (!f) return; const g = await api('git/status?' + q({ cwd: f })).catch(() => ({})); if (f === folder) { branch = g; drawStatus(); } }
 function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() => {
-  const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = S.limits[s?.account || 'main']?.unifiedWindows?.five_hour;
+  const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = S.limits[s?.account || 'main']?.limits?.[0];
   const out = (s?.totals.output || 0) + (busy ? s.live || 0 : 0), mode = !S.online ? 'OFFLINE' : !s ? 'READY' : s.status === 'waiting' ? 'NEEDS YOU' : busy ? 'WORKING' : { manual: 'ASK FIRST', acceptEdits: 'EDITS OK', plan: 'PLAN', auto: 'AUTO' }[s.mode];
   put(st, ...[h('span.mode', { class: !S.online ? 'bad' : s?.status === 'waiting' ? 'warn' : busy ? 'busy' : '' }, mode), folder && h('button', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)),
     branch.repo && h('button', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
     h('button.keys', { title: 'Leader keys', onclick: leader }, 'Space keys'),
     s && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : 'context')),
+    s?.agents && h('button', { title: 'Agents working. Click for the map.', onclick: () => openAgents(s.id) }, h('span.spin'), `${s.agents} agent${s.agents > 1 ? 's' : ''}`),
     s && h('button.num', { title: 'Tokens Claude has written in this chat', onclick: () => openPage('usage') }, `${num(out)} out`), s && h('button.num', { title: 'This chat at API list price', onclick: () => openPage('usage') }, usd(s.totals.cost)),
-    lim && h('button.num', { title: 'Five-hour plan limit used', onclick: () => openPage('usage'), class: lim.utilization > .85 ? 'low' : '' }, `5h ${Math.round(lim.utilization * 100)}%`),
+    lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`),
     h('button', { title: 'Account', onclick: e => menu(e.currentTarget, [...S.settings.accounts.map(a => ({ label: a.name, on: a.id === (s?.account || 'main'), hint: s ? 'use for this chat' : 'new chat', run: () => s ? switchAccount(s.id, a) : newChat({ account: a.id }) })), null, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]) }, S.settings.accounts.find(a => a.id === (s?.account || 'main'))?.name || 'Main')].filter(Boolean));
   const waiting = [...S.sessions.values()].filter(x => x.status === 'waiting').length; document.title = (waiting ? `(${waiting}) ` : '') + 'Parachute'; drawBar(waiting);
 }); }
@@ -41,7 +43,7 @@ function drawBar(waiting) {
 }
 function drawEmpty() {
   const b = (l, k, r) => h('button', { onclick: guard(async () => r()) }, h('kbd', k), l);
-  put($('#empty'), h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Add skills', 'x', () => openPage('skills'))));
+  put($('#empty'), h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
 }
 
 (async () => {
