@@ -33,7 +33,7 @@ export function palette(start = '') {
     const t = input.value, n = ++my, w = t.toLowerCase().trim(), root = cwd();
     if (t.startsWith('>')) { if (t.length < 3) { items = []; draw(); return; } const r = await api('grep?' + q({ root, q: t.slice(1).trim() })); if (n !== my) return; items = r.map(x => ({ label: x.text, hint: `${x.file}:${x.line}`, run: () => openFile(join(root, x.file), { line: x.line }) })); at = 0; draw(); return; }
     const has = s => !w || w.split(/\s+/).every(p => s.toLowerCase().includes(p));
-    const cmds = [...COMMANDS.map(([k, l, r]) => ({ label: l, hint: 'Alt ' + k, run: r })), ...S.themes.map(t => ({ label: 'Theme: ' + (parse(t.text).name || t.id), hint: '', run: () => pick(t.id) })), ...Object.entries(PATTERNS).map(([k, [n]]) => ({ label: 'Background: ' + n, hint: S.settings.pattern?.kind === k ? 'on' : '', run: () => saveSetting('pattern', { ...S.settings.pattern, kind: k }) })), ...FX.map(([k, l]) => ({ label: 'Effect: ' + l, hint: S.settings.effects[k] ? 'on' : 'off', run: () => saveSetting('effects', { ...S.settings.effects, [k]: !S.settings.effects[k] }) })), ...S.settings.accounts.map(a => ({ label: 'Account: ' + a.name, hint: a.id === S.settings.account ? 'in use' : 'its chats and tabs', run: () => useAccount(a.id) }))].filter(c => has(c.label));
+    const cmds = [...COMMANDS.map(([k, l, r]) => ({ label: l, hint: 'Alt ' + k, run: r })), ...KEYS.filter(k => k[2]).map(([k, l, r]) => ({ label: l, hint: k, run: r })), ...S.themes.map(t => ({ label: 'Theme: ' + (parse(t.text).name || t.id), hint: '', run: () => pick(t.id) })), ...Object.entries(PATTERNS).map(([k, [n]]) => ({ label: 'Background: ' + n, hint: S.settings.pattern?.kind === k ? 'on' : '', run: () => saveSetting('pattern', { ...S.settings.pattern, kind: k }) })), ...FX.map(([k, l]) => ({ label: 'Effect: ' + l, hint: S.settings.effects[k] ? 'on' : 'off', run: () => saveSetting('effects', { ...S.settings.effects, [k]: !S.settings.effects[k] }) })), ...S.settings.accounts.map(a => ({ label: 'Account: ' + a.name, hint: a.id === S.settings.account ? 'in use' : 'its chats and tabs', run: () => useAccount(a.id) }))].filter(c => has(c.label));
     const chats = myChats().filter(s => has(s.title + ' ' + s.cwd)).slice(0, 8).map(s => ({ label: s.title, hint: 'chat, ' + base(s.cwd), run: () => L.open({ kind: 'chat', key: s.id, title: s.title }) }));
     items = w ? [...chats, ...cmds] : [...chats, ...cmds.slice(0, COMMANDS.length)]; at = 0; draw();
     if (w) { const f = await api('find?' + q({ root, q: w })).catch(() => []); if (n !== my) return; const fi = f.slice(0, 40).map(p => ({ label: base(p), hint: p, run: () => openFile(join(root, p), { where: 'here' }) })); items = [...fi.slice(0, 6), ...chats, ...cmds, ...fi.slice(6)]; at = 0; draw(); }
@@ -50,15 +50,16 @@ const endLead = () => { clearTimeout(leadT); lead?.remove(); lead = null; };
 addEventListener('keydown', e => {
   const typing = e.target.closest?.('input,textarea,select,[contenteditable],.monaco-editor,.xterm,dialog');
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === 'k') { e.preventDefault(); e.stopPropagation(); palette(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') { e.preventDefault(); L.cycle(e.shiftKey ? -1 : 1); return; }
   // Alt with any leader key works everywhere, even while typing. A terminal keeps its own Alt keys, except h j k l.
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.target.closest?.('dialog') && (!e.target.closest?.('.xterm') || 'hjkl'.includes(e.key))) { const c = e.key.length === 1 && find(e.key); if (c) { e.preventDefault(); e.stopPropagation(); endLead(); if (!e.repeat) guard(async () => c[2]())(); } return; }
   if (lead) { if (e.key === 'Shift') return; e.preventDefault(); e.stopPropagation(); const c = find(e.key); endLead(); if (c) guard(async () => c[2]())(); return; }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-  // On the start screen the keys shown there work by themselves.
-  if (!L.activeTab() && !e.repeat && e.key !== ' ' && find(e.key)) { e.preventDefault(); guard(async () => find(e.key)[2]())(); return; }
+  // On the start screen and in an empty tab the keys shown there work by themselves.
+  if ((L.activeTab()?.kind ?? 'blank') === 'blank' && !e.repeat && e.key !== ' ' && find(e.key)) { e.preventDefault(); guard(async () => find(e.key)[2]())(); return; }
   if (e.key === ' ' && !e.target.closest?.('button:focus-visible,summary:focus-visible,a:focus-visible')) { e.preventDefault(); e.target.blur?.(); leader(); }
   else if (e.key === 'i' || e.key === 'a') { const t = L.activeTab(); if (t?.kind === 'chat') { e.preventDefault(); L.viewOf(t.id).focus(); } }
 }, true);
-export function leader() { endLead(); lead = h('div.which', { role: 'menu', 'aria-label': 'Leader keys' }, COMMANDS.map(([k, l, r]) => h('button', { onclick: () => { endLead(); guard(async () => r())(); } }, h('kbd', k), l)), h('small.muted.whole', 'Alt with any of these works while you are typing.')); document.body.append(lead); leadT = setTimeout(endLead, 6000); }
+/** Filled by keys.js: [what to press, what it does, run] */
+export const KEYS = [];
+export function leader() { endLead(); lead = h('div.which', { role: 'menu', 'aria-label': 'Leader keys' }, COMMANDS.map(([k, l, r]) => h('button', { onclick: () => { endLead(); guard(async () => r())(); } }, h('kbd', k), l)), h('small.muted.whole', 'Alt with any of these works while you are typing.'), h('small.muted.whole', KEYS.map(([c, l]) => `${c} ${l.toLowerCase()}`).join(',  '))); document.body.append(lead); leadT = setTimeout(endLead, 6000); }
 addEventListener('pointerdown', e => { if (lead && !lead.contains(e.target)) endLead(); }, true);

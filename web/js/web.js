@@ -1,6 +1,7 @@
 // Web pages in a tab, and what a right-click on a link offers. The page itself is drawn by the desktop window
 // (webpane.py) on top of the tab, so it is hidden while a menu or dialog needs the same place.
 import { h, ib, menu, toast, copy, put } from './util.js';
+import { emit } from './store.js';
 import * as L from './layout.js';
 
 const HOME = 'https://www.google.com/';
@@ -50,7 +51,7 @@ L.register('web', { icon: 'globe', menu: t => [{ label: 'Open in your browser', 
   live.set(id, { sync, on(m) {
     if (m.focus) return L.touch(id);
     if (m.popup) return openWeb(m.popup, 'here');
-    if (m.key === 'address') return input.focus(); if (m.key === 'close') return L.close(id); if (m.key === 'new') return openWeb(HOME, 'here');
+    if (m.key === 'address') return input.focus(); if (m.key) return emit('shortcut', m.key);
     if (m.error) return toast(m.error, true);
     if ('busy' in m) busy = m.busy;
     if (m.url) { s = m; if (/^https?:/i.test(m.url)) tab.path = m.url; if (!typing) input.value = tab.path; L.retitle(id, m.title && !/^https?:|^about:/i.test(m.title) ? m.title : host(tab.path)); L.save(); }

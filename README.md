@@ -42,6 +42,9 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.
 
+`Ctrl+N` new chat, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
+`Ctrl+Shift+F` search text, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
+
 ## iPhone
 
 Install Tailscale on the computer and the phone, then turn on **Settings, Phone, Phone link** and scan the code.

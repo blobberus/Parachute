@@ -38,6 +38,6 @@ L.register('term', { icon: 'term', open(tab, el) {
     const dial = () => { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/term/' + tab.key); ws.onopen = () => { tries = 0; t.reset(); size(); }; ws.onmessage = e => t.write(e.data); ws.onclose = () => { if (dead) return; if (!S.terms.some(x => x.id === tab.key)) { ended = true; return; } setTimeout(() => !dead && dial(), Math.min(5000, 300 * 2 ** tries++)); }; };
     dial(); const ro = new ResizeObserver(() => requestAnimationFrame(size)); ro.observe(el); offs.push(() => ro.disconnect()); size(); t.focus();
   })();
-  return { focus: () => t?.focus(), show: () => requestAnimationFrame(size), close() { dead = true; offs.forEach(f => f()); ws?.close(); t?.dispose(); if (!ended) api('terms/' + tab.key, undefined, 'DELETE').catch(() => {}); } };
+  return { running: () => !ended, focus: () => t?.focus(), show: () => requestAnimationFrame(size), close() { dead = true; offs.forEach(f => f()); ws?.close(); t?.dispose(); if (!ended) api('terms/' + tab.key, undefined, 'DELETE').catch(() => {}); } };
 } });
 export async function newTerm(cwd, where = 'down', kind = 'shell', account) { const t = await api('terms', { cwd, kind, account }); S.terms.some(x => x.id === t.id) || S.terms.push(t); return L.open({ kind: 'term', key: t.id, title: t.title }, where); }

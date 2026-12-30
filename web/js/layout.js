@@ -9,6 +9,7 @@ const kinds = {};
 export const register = (k, d) => { kinds[k] = d; };
 let root = null, active = null, seq = 1;
 let space = '';                     // the account whose tabs are on show
+let okay = () => true;               // whether a tab can be shown: its chat may be gone
 const away = new Map();             // the tabs of the others: account -> {root, active}. Their views stay alive, hidden
 const views = new Map();            // tab id -> {el, api}
 const area = () => $('#panes');
@@ -27,7 +28,9 @@ const same = (a, b) => a.kind === b.kind && a.key && String(a.key).toLowerCase()
 /** Opens a tab, or shows it if it is already open. where: 'here' | 'side' | 'right' | 'down' */
 export function open(tab, where = 'here') {
   const old = allTabs().find(t => same(t, tab));
-  if (old) { Object.assign(old, { ...tab, id: old.id }); show(old.id); viewOf(old.id)?.update?.(old); return old; }
+  // An empty tab makes way for whatever is opened from it.
+  const empty = tab.kind !== 'blank' && activeTab()?.kind === 'blank' ? activeTab() : null; if (empty && (where === 'side' || where === 'down')) where = 'here';
+  if (old) { Object.assign(old, { ...tab, id: old.id }); show(old.id); viewOf(old.id)?.update?.(old); if (empty) close(empty.id); return old; }
   tab.id = 't' + seq++;
   let p = active || leaves()[0];
   if (!p) { root = p = leaf([]); }
@@ -36,7 +39,8 @@ export function open(tab, where = 'here') {
     const others = leaves().filter(l => l !== p);
     if (others.length) p = others.find(l => l.tabs.some(t => t.kind === tab.kind)) || others[0]; else p = split('row', p);
   } else if (where === 'right') p = split('row', p); else if (where === 'down') p = split('col', p);
-  p.tabs.push(tab); p.cur = tab.id; active = p; render();
+  if (empty && p.tabs.includes(empty)) { p.tabs.splice(p.tabs.indexOf(empty), 1, tab); views.get(empty.id)?.el.remove(); views.delete(empty.id); } else p.tabs.push(tab);
+  p.cur = tab.id; active = p; render();
   viewOf(tab.id)?.focus?.();
   return tab;
 }
@@ -50,12 +54,17 @@ export function show(tid) { const p = paneOf(tid); if (!p) return; p.cur = tid; 
 export async function close(tid) {
   const p = paneOf(tid), v = views.get(tid); if (!p) return;
   if (v?.api?.canClose && !await v.api.canClose()) return;
-  const i = p.tabs.findIndex(t => t.id === tid); p.tabs.splice(i, 1);
+  const i = p.tabs.findIndex(t => t.id === tid), [t] = p.tabs.splice(i, 1); if (!['blank', 'term'].includes(t.kind)) closed.push({ space, tab: { kind: t.kind, key: t.key, title: t.title, path: t.path } });
   v?.api?.close?.(); v?.el.remove(); views.delete(tid);
   if (p.cur === tid) p.cur = (p.tabs[i] || p.tabs[i - 1])?.id;
   if (!p.tabs.length) prune(p);
   render(); viewOf(active?.cur)?.focus?.();
 }
+const closed = [];
+/** Brings back the tab closed last on this account. Terminals are gone for good. */
+export function reopen() { for (let i = closed.length - 1; i >= 0; i--) if (closed[i].space === space) { const [{ tab }] = closed.splice(i, 1); if (okay(tab)) return open(tab); } }
+/** Shows the nth tab of this pane, or the last one. */
+export const nth = n => { const t = active && (n === 9 ? active.tabs.at(-1) : active.tabs[n - 1]); if (t) show(t.id); };
 function prune(p) {
   const up = parentOf(p);
   if (!up) { root = active = null; return; }
@@ -183,7 +192,7 @@ let ready = false;      // the first redraw comes before restore() and must not 
 export function save() { if (!ready) return; try { localStorage.setItem(key(), root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
 /** Shows an account's own tabs. The ones it had before are kept as they were, unsaved text and all. */
 export function use(account, ok) {
-  if (account === space) return;
+  okay = ok; if (account === space) return;
   if (space) { save(); away.set(space, { root, active }); }
   space = account; const was = away.get(account); away.delete(account);
   if (!was) { root = active = null; return restore(ok); }

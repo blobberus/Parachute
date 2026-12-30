@@ -11,6 +11,7 @@ import './remote.js';
 import './web.js';
 import './links.js';
 import './asks.js';
+import './keys.js';
 import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
@@ -62,9 +63,12 @@ async function checkSignIn() {
   const was = unsigned, a = await api('accounts').catch(() => []); unsigned = a.length > 0 && !a.some(x => x.signed_in);
   if (was !== unsigned) { drawEmpty(); if (was) { toast('Claude is connected'); S.limits = {}; loadLimits(); } }
 }
-function drawEmpty() {
+const blanks = new Set();                              // empty tabs show the start screen too
+L.register('blank', { icon: 'plus', open(tab, el) { const box = h('div.startpage', { tabIndex: -1 }); el.append(box); blanks.add(box); drawStart(box); return { focus: () => box.focus({ preventScroll: true }), close: () => blanks.delete(box) }; } });
+function drawEmpty() { drawStart($('#empty')); for (const b of blanks) b.isConnected ? drawStart(b) : blanks.delete(b); }
+function drawStart(el) {
   const b = (l, k, r) => h('button', { onclick: guard(async () => r()) }, h('kbd', k), l);
-  put($('#empty'), h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), unsigned ? h('div.connect', h('p', 'Connect your Claude account to begin. A Pro, Max, Team or API account works.'), h('button.primary', { onclick: () => signIn() }, 'Connect your Claude')) : h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
+  put(el, h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), unsigned ? h('div.connect', h('p', 'Connect your Claude account to begin. A Pro, Max, Team or API account works.'), h('button.primary', { onclick: () => signIn() }, 'Connect your Claude')) : h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
 }
 
 (async () => {

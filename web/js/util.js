@@ -164,7 +164,7 @@ export function menu(at, items) {
 addEventListener('pointerdown', e => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }, true);
 
 /** In-page dialog. Resolves with the field values, or null when dismissed. */
-export function dialog({ title, text, fields = [], ok = 'OK', bad }) {
+export function dialog({ title, text, fields = [], ok = 'OK', bad, enter }) {
   return new Promise(res => {
     const inputs = fields.map(f => f.type === 'area' ? h('textarea', { name: f.name, value: f.value || '', rows: f.rows || 6 })
       : h('input', { name: f.name, type: f.type || 'text', value: f.value || '', placeholder: f.placeholder || '' }));
@@ -173,7 +173,7 @@ export function dialog({ title, text, fields = [], ok = 'OK', bad }) {
       h('div.row.end', h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'),
         h('button.primary', { value: 'ok', class: bad ? 'bad' : '' }, ok))));
     d.onclose = () => { d.remove(); res(d.returnValue === 'ok' ? Object.fromEntries(inputs.map(i => [i.name, i.value])) : null); };
-    document.body.append(d); d.showModal(); inputs[0]?.focus();
+    document.body.append(d); d.showModal(); (inputs[0] || enter && d.querySelector('.primary'))?.focus();
   });
 }
 

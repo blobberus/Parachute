@@ -1,0 +1,38 @@
+// Ctrl shortcuts, as in a browser or an editor. Alt and Space keys are in palette.js.
+// In an ordinary browser Ctrl+N, T and W belong to the browser, so there only the Alt keys do these jobs.
+import { dialog, guard } from './util.js';
+import { S, on } from './store.js';
+import * as L from './layout.js';
+import { palette, KEYS } from './palette.js';
+import { newChat, chooseFolder, setFolder, folder } from './explorer.js';
+import { openPage } from './panels.js';
+import { newTerm } from './term.js';
+
+export const newTab = () => L.open({ kind: 'blank', key: 'blank' + Math.random(), title: 'New tab' });
+async function closeTab() {
+  const t = L.activeTab(); if (!t) return;
+  // Ctrl+W deletes a word in a shell, so a habit must not end what runs there.
+  if (t.kind === 'term' && L.viewOf(t.id)?.running?.() && !await dialog({ title: `Close ${t.title}?`, text: 'Whatever runs in this terminal stops.', ok: 'Close', bad: true, enter: true })) return L.viewOf(t.id)?.focus?.();
+  return L.close(t.id);
+}
+const elsewhere = async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } };
+const DO = {
+  n: () => newChat(), 'shift+n': elsewhere, t: newTab, 'shift+t': () => L.reopen(), w: closeTab,
+  tab: () => L.cycle(1), 'shift+tab': () => L.cycle(-1), pagedown: () => L.cycle(1), pageup: () => L.cycle(-1),
+  p: () => palette(), 'shift+f': () => palette('>'), o: async () => setFolder(await chooseFolder()), b: () => document.body.classList.toggle('side-off'),
+  ',': () => openPage('settings'), '\\': () => L.splitActive('row'), '`': () => newTerm(folder || S.home),
+};
+for (let i = 1; i < 10; i++) DO[i] = () => L.nth(i);
+const SHELL = new Set(['p', 'o', 'b', '\\', 'pagedown', 'pageup']);          // a terminal needs these itself
+KEYS.push(['Ctrl+N', 'New chat'], ['Ctrl+Shift+N', 'New chat in another folder', elsewhere], ['Ctrl+T', 'Empty tab', newTab], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab', DO['shift+t']],
+  ['Ctrl+Tab', 'Next tab'], ['Ctrl+1 to 9', 'Go to a tab'], ['Ctrl+P', 'Find a file'], ['Ctrl+Shift+F', 'Search text'], ['Ctrl+O', 'Open a folder'], ['Ctrl+B', 'Sidebar'], ['Ctrl+`', 'Terminal'], ['Ctrl+,', 'Settings'], ['Ctrl+\\', 'Split']);
+
+const run = k => { if (!document.querySelector('dialog[open]')) guard(async () => DO[k]())(); };
+addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || document.querySelector('dialog[open]')) return;
+  const k = (e.shiftKey ? 'shift+' : '') + (e.code === 'Backquote' ? '`' : e.key.toLowerCase());
+  if (!Object.hasOwn(DO, k) || (SHELL.has(k) && e.target.closest?.('.xterm'))) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (!e.repeat || k.endsWith('tab')) run(k);
+}, true);
+on('shortcut', k => { if (Object.hasOwn(DO, k)) run(k); });                 // pressed inside a web page (webpane.py)
