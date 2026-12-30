@@ -166,20 +166,23 @@ export async function copy(s) {
 }
 
 // ---- menus and dialogs -------------------------------------------------------
-let openMenu;
-export function closeMenu() { openMenu?.remove(); openMenu = null; }
-/** items: {label, hint, on, run, bad} or null for a gap. Anchored to an element or a mouse event. */
+let openMenu, openAt, shut;                              // the menu, the button it hangs from, and a button that just closed its own
+export function closeMenu() { openMenu?.remove(); openAt?.classList.remove('has-menu'); openMenu = openAt = null; }
+/** items: {label, hint, on, run, bad} or null for a gap. Hangs from an element, or opens at a mouse event; a held finger counts as its row. */
 export function menu(at, items) {
-  closeMenu();
+  const row = touch.matches && at.currentTarget?.offsetHeight < 80 ? at.currentTarget : null, el = at.getBoundingClientRect ? at : row;
+  closeMenu(); if (el && el === shut) { shut = null; return; }
   const m = openMenu = h('div.menu', { role: 'menu' }, items.map(i => !i ? h('div.gap') : i.head ? h('div.head', i.head)
     : h('button', { role: 'menuitem', class: (i.on ? 'on ' : '') + (i.bad ? 'bad' : ''), onclick: () => { closeMenu(); guard(i.run)(); } },
       h('span', i.label), i.hint && h('small', i.hint))));
   document.body.append(m);
-  const r = at.getBoundingClientRect ? at.getBoundingClientRect() : { left: at.clientX, bottom: at.clientY, top: at.clientY };
-  const x = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8));
-  const y = r.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, r.top - m.offsetHeight - 4) : r.bottom + 4;
-  m.style.left = x + 'px'; m.style.top = y + 'px';
-  m.querySelector('button')?.focus({ preventScroll: true });
+  if (el) { openAt = el; el.classList.add('has-menu'); hang(m, el); }
+  else {
+    m.style.left = Math.max(8, Math.min(at.clientX, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = (at.clientY + 4 + m.offsetHeight > innerHeight ? Math.max(8, at.clientY - m.offsetHeight - 4) : at.clientY + 4) + 'px';
+  }
+  // Taking the focus from a text box would put a phone's keyboard away and move everything.
+  if (!touch.matches || !document.activeElement?.matches('input, textarea')) m.querySelector('button')?.focus({ preventScroll: true });
   m.onkeydown = e => {
     const b = [...m.querySelectorAll('button')], i = b.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'j') b[(i + 1) % b.length].focus();
@@ -189,7 +192,22 @@ export function menu(at, items) {
     e.preventDefault(); e.stopPropagation();
   };
 }
-addEventListener('pointerdown', e => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }, true);
+/** Keeps a menu on its button while it is open: the keyboard, a scroll or a turned phone moves the button. The side with room
+    is used, and a longer menu scrolls rather than cover the button or leave the screen. */
+function hang(m, el) {
+  let was = ''; const full = m.offsetHeight;
+  (function place() {
+    if (m !== openMenu) return; requestAnimationFrame(place);
+    const r = el.getBoundingClientRect(), v = window.visualViewport, zoomed = !v || v.scale > 1.01; if (!el.isConnected || !r.width) return;       // redrawn: stay put
+    const app = $('#app'), top = (zoomed ? 0 : v.offsetTop) + (touch.matches && app ? parseFloat(getComputedStyle(app).paddingTop) : 0) + 4, end = (zoomed ? innerHeight : v.offsetTop + v.height) - 8;
+    const now = [r.left, r.top, r.right, r.bottom, top, end, innerWidth].join(); if (now === was) return; was = now;
+    const gap = touch.matches ? 2 : 4, under = end - r.bottom - gap, over = r.top - gap - top, down = full <= under || under >= over;
+    m.style.maxHeight = Math.max(96, Math.min(full, down ? under : over)) + 'px';
+    m.style.left = Math.max(8, Math.min(r.left + m.offsetWidth > innerWidth - 8 ? r.right - m.offsetWidth : r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = (down ? r.bottom + gap : r.top - gap - m.offsetHeight) + 'px';
+  })();
+}
+addEventListener('pointerdown', e => { shut = null; if (openMenu && !openMenu.contains(e.target)) { if (openAt?.contains(e.target)) shut = openAt; closeMenu(); } }, true);
 
 /** In-page dialog. Resolves with the field values, or null when dismissed. */
 export function dialog({ title, text, fields = [], ok = 'OK', bad, enter }) {
