@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 25. Ctrl shortcuts and empty tabs (2026-12-30)
+Ctrl+N new chat, Ctrl+T empty tab, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab and Ctrl+1 to 9 to move, and others listed under
+Space. An empty tab shows the start screen and turns into what is opened from it. They also work inside web page tabs.
+- Files: `web/js/keys.js`, `web/js/layout.js`, `web/js/palette.js`, `web/js/main.js`, `web/js/term.js`, `web/js/util.js`, `web/js/web.js`, `web/js/editor.js`, `web/js/panels.js`, `web/css/app.css`, `webpane.py`
+- Check: `newTab` in `web/js/keys.js`; `reopen` in `web/js/layout.js`; `SHIFTED` in `webpane.py`
+- Commits: `f138ddc` `6b0a442` `0b94b00` `cec177a`
+
 ### 24. Each account has its own chats and tabs (2026-12-30)
 Replaces the part of number 16 that moved every chat to the account in use. The sidebar, search, projects and earlier
 conversations list only the chats of the account in use, and each account keeps its own open tabs. Work on the other account
