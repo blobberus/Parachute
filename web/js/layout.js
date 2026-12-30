@@ -28,7 +28,7 @@ export function open(tab, where = 'here') {
   tab.id = 't' + seq++;
   let p = active || leaves()[0];
   if (!p) { root = p = leaf([]); }
-  if (mobile.matches) where = 'here';
+  if (mobile.matches || !p.tabs.length) where = 'here';
   if (where === 'side') {             // reuse the pane beside this one, else split
     const others = leaves().filter(l => l !== p);
     if (others.length) p = others.find(l => l.tabs.some(t => t.kind === tab.kind)) || others[0]; else p = split('row', p);
