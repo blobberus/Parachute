@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 59. Photos from an iPhone's library arrive (2026-12-30)
+The file input stays in the page until used, since iOS can drop files picked in one that is not. One unreadable photo no longer loses
+the others, HEIC becomes JPEG, and more than 20 pictures or 36 MB are refused with a message.
+- Files: `web/js/pictures.js`, `web/js/chat.js`, `web/js/projects.js`, `server/images.py`, `tests/test_images.py`
+- Check: `pickFile` in `web/js/pictures.js`
+- Commits: `a48b763`
+
 ### 58. Queued messages always show, none lost on a sleeping phone (2026-12-30)
 The page tests its link when it is looked at again and replaces a dead one. A message shows as sending until the server confirms it,
 and is sent again on a new link; the server counts it once. Queued messages take up to three lines. Restart the server for this.
