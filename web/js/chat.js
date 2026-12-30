@@ -45,11 +45,11 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
   const sid = tab.key, row = () => (away ? far.rows : S.sessions).get(sid) || {};           // `away`: on another computer, to read only
   const list = h('div.msgs', { data: { ask: 'this conversation', ...(away ? { away: '1' } : { sid }) } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
   const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
-  const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
+  const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), queued = h('div.queued', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
   const plusB = ib('plus', 'Add a picture or file', e => attach(e.currentTarget, addPic, [{ label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
   const micB = ib('mic', 'Dictate (hold Ctrl+Space)', () => dictate(input, input._voice())), refbox = h('div.refs');
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
-  const box = h('div.composer', perms, sug, refbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
+  const box = h('div.composer', perms, queued, sug, refbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
   const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { stick = false; above?.scrollIntoView({ block: 'start' }); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
   let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], hist = -1, dead = false;
 
@@ -155,8 +155,18 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
 
   // ---- composer
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
+  // Messages waiting for this turn to end. After a stop or an error they rest until the user says so.
+  let shown = '';
+  function drawQueue() {
+    const r = row(), w = r.queue || [], rest = !r.status || r.status === 'idle', now = JSON.stringify([w, rest]); if (now === shown) return; shown = now; queued.hidden = !w.length;
+    put(queued, w.length ? h('div.qhead', h('span', rest ? `${w.length} waiting. Paused` : `${w.length} waiting for this turn to end`), h('button.link', { title: rest ? 'Enter in the empty box does this too' : 'Claude reads them at its next step (Ctrl+Enter)', onclick: () => pushOut() }, rest ? 'Carry on' : w.length > 1 ? 'Send all now' : 'Send now')) : null,
+      w.map(x => h('div.qrow', h('button.qtext', { title: 'Edit', onclick: () => takeBack(x.id) }, x.text || 'Picture', x.images || x.refs ? h('small.muted', ' ' + [x.images && `${x.images} picture${x.images > 1 ? 's' : ''}`, x.refs && `${x.refs} reference${x.refs > 1 ? 's' : ''}`].filter(Boolean).join(', ')) : null),
+        w.length > 1 && ib('up', 'Send this one now', () => pushOut(x.id)), ib('x', 'Remove', guard(() => api(`sessions/${sid}/queue/${x.id}`, undefined, 'DELETE')))))); bottom();
+  }
+  const pushOut = guard(id => api(`sessions/${sid}/queue`, id ? { id } : {}));
+  const takeBack = guard(async id => { const x = await api(`sessions/${sid}/queue/${id}`, undefined, 'DELETE'); if (!x.id) return; input.value = [x.text, input.value].filter(Boolean).join('\n'); x.images.forEach(i => addPic({ ...i, url: `data:${i.type};base64,${i.data}` })); refs.push(...x.refs); drawRefs(); input.oninput(); sug.hidden = true; input.focus(); });
   function draw() {
-    const r = row(), busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
+    drawQueue(); const r = row(), busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
     const halt = busy && !input.value.trim() && !images.length && !refs.length; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
     put(chips, 
       h('button.chip', { title: 'Model (/model). Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, models(r)) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
@@ -172,16 +182,18 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
         { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,
         { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: r.title }], ok: 'Rename' }); if (x) await api('sessions/' + sid, { title: x.t }, 'PATCH'); } }])));
   }
-  async function submit() {
+  /** `now`: do not wait for the turn to end (Ctrl+Enter). */
+  async function submit(now = false) {
     if (!images.length && !refs.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
     const text = input.value.trim(), busy = row().status && row().status !== 'idle';
-    if (!text && !images.length && !refs.length) { if (busy) wsSend({ do: 'interrupt', sid }); return; }
-    wsSend({ do: 'send', sid, text, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; put(thumbs); put(refbox); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
+    if (!text && !images.length && !refs.length) { if (row().queue?.length && (now || !busy)) pushOut(); else if (busy && !now) wsSend({ do: 'interrupt', sid }); return; }
+    wsSend({ do: 'send', sid, text, now, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; put(thumbs); put(refbox); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
   }
-  sendB.onclick = submit;
+  sendB.onclick = () => submit();
   input.value = localStorage.getItem('draft-' + sid) || '';
   input.oninput = () => { grow(); suggest(); draw(); input.value ? localStorage.setItem('draft-' + sid, input.value) : localStorage.removeItem('draft-' + sid); };
   input.onkeydown = e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); sug.hidden = true; submit(true); return; }
     if (!sug.hidden) {
       const o = [...sug.querySelectorAll('button')], i = o.findIndex(x => x.classList.contains('on'));
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); o[i]?.classList.remove('on'); const n = o[(i + (e.key === 'ArrowDown' ? 1 : -1) + o.length) % o.length]; n.classList.add('on'); n.scrollIntoView({ block: 'nearest' }); return; }
@@ -190,6 +202,7 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !(touch.matches && mobile.matches)) { e.preventDefault(); submit(); }
     else if (e.key === 'Escape' && row().status !== 'idle') wsSend({ do: 'interrupt', sid });
+    else if (e.key === 'ArrowUp' && !input.value && row().queue?.length) { e.preventDefault(); takeBack(row().queue.at(-1).id); }
     else if (e.key === 'ArrowUp' && (!input.value || hist >= 0)) { const u = [...list.querySelectorAll('.user .ut')].reverse(); if (u[hist + 1]) { e.preventDefault(); input.value = u[++hist].textContent; grow(); } }
     else if (e.key === 'ArrowDown' && hist >= 0) { const u = [...list.querySelectorAll('.user .ut')].reverse(); e.preventDefault(); input.value = --hist < 0 ? '' : u[hist].textContent; grow(); }
   };
