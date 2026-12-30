@@ -63,8 +63,12 @@ class Store:
                  json.dumps(body, ensure_ascii=False))
         return seq
 
-    def events(self, sid, before=0, limit=400):
+    def events(self, sid, before=0, limit=400, kinds=()):
         """The newest `limit` events, oldest first; pass `before` to page back."""
+        if kinds:
+            q = "select seq,ts,body from events where sid=? and json_extract(body,'$.t') in (%s) order by seq desc limit ?"
+            rows = self.all(q % ",".join("?" * len(kinds)), sid, *kinds, limit)
+            return [{"seq": r["seq"], "ts": r["ts"], **json.loads(r["body"])} for r in reversed(rows)]
         rows = self.all("select seq,ts,body from events where sid=? and (?=0 or seq<?) "
                         "order by seq desc limit ?", sid, before, before, limit)
         return [{"seq": r["seq"], "ts": r["ts"], **json.loads(r["body"])} for r in reversed(rows)]
