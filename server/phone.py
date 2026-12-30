@@ -70,20 +70,25 @@ def _ts(*a, timeout=20):
 def link():
     """State of the phone link: this computer's tailnet name and whether our port is served."""
     try:
-        name = json.loads(_ts("status", "--json"))["Self"]["DNSName"].rstrip(".")
+        st = json.loads(_ts("status", "--json"))
+        name = st["Self"]["DNSName"].rstrip(".")
         serve = json.loads(_ts("serve", "status", "--json") or "{}")
     except (RuntimeError, KeyError, ValueError, subprocess.TimeoutExpired) as e:
         return {"available": False, "on": False, "why": str(e)}
     return {"available": bool(name), "on": str(SERVE_PORT) in (serve.get("TCP") or {}),
-            "host": f"{name}:{SERVE_PORT}"}
+            "host": f"{name}:{SERVE_PORT}",
+            "https": (serve.get("TCP") or {}).get(str(SERVE_PORT), {}).get("HTTPS", False),
+            "certs": bool(st.get("CertDomains"))}
 
 
 def enable(on):
     """Serve inside the tailnet only (never Funnel). Other Tailscale routes are left alone."""
+    st = link()
     if on:
-        _ts("serve", "--bg", f"--http={SERVE_PORT}", f"http://127.0.0.1:{PORT}")
-    else:
-        _ts("serve", f"--http={SERVE_PORT}", "off")
+        kind = "https" if st.get("certs") else "http"        # browsers allow the microphone on https only
+        _ts("serve", "--bg", f"--{kind}={SERVE_PORT}", f"http://127.0.0.1:{PORT}")
+    elif st.get("on"):
+        _ts("serve", f"--{'https' if st.get('https') else 'http'}={SERVE_PORT}", "off")
     return link()
 
 
