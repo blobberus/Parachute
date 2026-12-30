@@ -56,17 +56,17 @@ async def leave(req):
 async def news(req):
     """Held open until a chat changes, so a computer that looks on asks about twice a minute when nothing does."""
     m, hub, me = req.app["mgr"], req.app["hub"], WHO.get()
-    ver = int(req.query.get("ver") or 0)
-    if ver:
+    ver, watch = int(req.query.get("ver") or 0), {}
+    for part in filter(None, req.query.get("watch", "").split(",")[:12]):
+        sid, _, seq = part.partition(":")
+        watch[sid] = int(seq or 0)
+    late = lambda: {s: e for s, n in watch.items() if m.listed(s, me) and (e := m.db.events_after(s, n))}
+    if ver and not late():                       # a chat just opened there may already be behind
         await hub.wait(me, ver, HOLD)
     changed, now = hub.news(me, ver), hub.ver
     rows = m.views() if changed is None else [m.view(s) for s in changed if m.listed(s, me)]
-    out = {"ver": now, "all": changed is None, "chats": [brief(r) for r in rows], "events": {},
+    out = {"ver": now, "all": changed is None, "chats": [brief(r) for r in rows], "events": late(),
            "gone": [s for s in changed or () if not m.listed(s, me)]}
-    for part in filter(None, req.query.get("watch", "").split(",")[:12]):
-        sid, _, seq = part.partition(":")
-        if m.listed(sid, me) and (evs := m.db.events_after(sid, int(seq or 0))):
-            out["events"][sid] = evs
     return web.json_response(out)
 
 
@@ -162,6 +162,11 @@ class Peers:
     async def close(self):
         if self.http:
             await self.http.close()
+
+
+@routes.get("/api/peers")
+async def listing(req):
+    return web.json_response(req.app["peers"].listing())
 
 
 @routes.get("/api/peers/{peer}/{what:news|chats/" + UUID + "/events|image/" + UUID + r"/[0-9a-f]{24}\.\w+}")
