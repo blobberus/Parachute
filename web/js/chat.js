@@ -2,7 +2,7 @@
 import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put, via, remote } from './util.js';
 import { S, on, emit, wsSend, unsent } from './store.js';
 import * as L from './layout.js';
-import { attach, fromBlob, markup } from './pictures.js';
+import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
 import { start as dictate } from './voice.js';
 import { slash, models, efforts, modes, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
@@ -125,6 +125,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const addText = t => { input.value = (input.value ? input.value.trimEnd() + ' ' : '') + t; grow(); draw(); };
   const mark = src => markup(src, (pics, note) => { pics.forEach(addPic); addText(note); input.focus(); });
   function addPic(i) {
+    if (images.length >= 20) { toast('A message takes at most 20 pictures.', true); return false; }
     images.push(i); const drop = () => { images = images.filter(x => x !== i); t.remove(); draw(); };
     const t = h('div.thumb', h('button', { title: 'Mark it up', onclick: guard(() => markup(i.url, (pics, note) => { drop(); pics.forEach(addPic); addText(note); })) }, h('img', { src: i.url, alt: 'Attached picture' })), ib('x', 'Remove picture', drop));
     thumbs.append(t); bottom(); draw();
@@ -143,9 +144,10 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     x.onerror = () => fail('the upload failed'); x.onabort = () => fail('');
     x.send(file);
   }
-  /** Pictures Claude can see go in as pictures; anything else, or too big to send, goes as a file. */
-  const takeFile = guard(async f => { if (/^image\/(png|jpe?g|gif|webp)$/.test(f.type) && f.size < 30e6) return addPic(await fromBlob(f)); upload(f); });
-  const pickAny = () => { const i = h('input', { type: 'file', multiple: true }); i.onchange = () => [...i.files].forEach(upload); i.click(); };
+  /** Pictures Claude can see go in as pictures, HEIC from an iPhone made into one; anything else, too big, or unreadable here goes as a file. */
+  const takeFile = guard(async f => { if (/^image\/(png|jpe?g|gif|webp|hei[cf]|avif)$/.test(typeOf(f)) && f.size < 30e6) { const p = await fromBlob(f).catch(() => null); if (p) return addPic(p); } upload(f); });
+  /** Claude cannot open a HEIC file, which is what an iPhone's photo library gives here, so those go in as pictures. */
+  const pickAny = async () => { for (const f of await pickFile({ accept: '' })) /hei[cf]$/.test(typeOf(f)) ? await takeFile(f) : upload(f); };
   function addRef(r) { refs.push(r); drawRefs(); if (!touch.matches) input.focus(); }
   function drawRefs() { put(refbox, refs.map(r => h('span.ref', { title: r.text.slice(0, 600) }, h('span', '↩ ' + r.label), h('button', { 'aria-label': 'Remove reference', onclick: () => { refs = refs.filter(x => x !== r); drawRefs(); } }, '×')))); draw(); }
 
@@ -179,11 +181,11 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
   // Messages waiting for this turn to end. After a stop or an error they rest until the user says so.
   let shown = '';
-  function drawQueue() {
-    const r = row(), w = r.queue || [], late = away ? [] : unsent(sid), rest = !r.status || r.status === 'idle', now = JSON.stringify([w, rest, late.map(o => o.cid), S.online]); if (now === shown) return; shown = now; queued.hidden = !w.length && !late.length;
   const count = (n, one) => n && `${n} ${one}${n > 1 ? 's' : ''}`;
   /** What a waiting message holds: its text, attached files by name, then pictures and references. */
   const gist = (text, pics, refs) => { const more = [count(pics, 'picture'), count(refs, 'reference')].filter(Boolean).join(', '), t = text.replace(/^Attached file: .*[\\/](.+)$/gm, '📎 $1').replace(/\n{2,}/g, '\n'); return h('span', t, more && h('small.muted', (t ? '  ' : '') + more)); };
+  function drawQueue() {
+    const r = row(), w = r.queue || [], late = away ? [] : unsent(sid), rest = !r.status || r.status === 'idle', now = JSON.stringify([w, rest, late.map(o => o.cid), S.online]); if (now === shown) return; shown = now; queued.hidden = !w.length && !late.length;
     put(queued, w.length ? h('div.qhead', h('span', rest ? `${w.length} waiting. Paused` : `${w.length} waiting for this turn to end`), h('button.link', { title: rest ? 'Enter in the empty box does this too' : 'Claude reads them at its next step (Ctrl+Enter)', onclick: () => pushOut() }, rest ? 'Carry on' : w.length > 1 ? 'Send all now' : 'Send now')) : null,
       w.map(x => h('div.qrow', h('button.qtext', { title: 'Edit', onclick: () => takeBack(x.id) }, gist(x.text, x.images, x.refs)),
         w.length > 1 && ib('up', 'Send this one now', () => pushOut(x.id)), ib('x', 'Remove', guard(() => api(`sessions/${sid}/queue/${x.id}`, undefined, 'DELETE'))))),
@@ -211,6 +213,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   /** `now`: do not wait for the turn to end (Ctrl+Enter). */
   async function submit(now = false) {
     if (paths.some(f => !f.path)) return toast('Wait for the file to finish uploading.');
+    if (images.reduce((n, i) => n + i.data.length, 0) > 36e6) return toast('These pictures are too big to send together. Remove some.', true);   // the socket takes 40 MB
     if (!images.length && !refs.length && !paths.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
     const text = [input.value.trim(), paths.map(f => 'Attached file: ' + f.path).join('\n')].filter(Boolean).join('\n\n'), busy = row().status && row().status !== 'idle';
     if (!text && !images.length && !refs.length) { if (row().queue?.length && (now || !busy)) pushOut(); else if (busy && !now) wsSend({ do: 'interrupt', sid }); return; }

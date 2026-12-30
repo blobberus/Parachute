@@ -14,8 +14,10 @@ MAGIC = {"png": b"\x89PNG", "jpg": b"\xff\xd8\xff", "gif": b"GIF8", "webp": b"RI
 
 def check(images):
     """The pictures as (extension, bytes). Raises on anything that is not one."""
+    if len(images) > 20:                         # all of them go to Claude, so none may skip the check
+        raise ValueError("A message takes at most 20 pictures.")
     out = []
-    for i in images[:20]:
+    for i in images:
         ext = EXT.get(i.get("type"))
         try:
             b = base64.b64decode(i.get("data", ""), validate=True)

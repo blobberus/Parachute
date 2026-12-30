@@ -3,6 +3,7 @@ import { h, put, api, q, ib, dialog, toast, guard, size, base, ago, touch, sameP
 import { S, on, emit, myChats, saveSetting } from './store.js';
 import * as L from './layout.js';
 import { openFile } from './chat.js';
+import { pickFile } from './pictures.js';
 import { newChat, chooseFolder, setFolder, folder } from './explorer.js';
 
 export const openProjects = () => L.open({ kind: 'projects', key: 'projects', title: 'Projects' }, 'here');
@@ -43,7 +44,7 @@ L.register('project', { icon: 'folder', open(tab, el) {
   ins.oninput = () => { saved.textContent = ''; clearTimeout(t); t = setTimeout(guard(async () => { await up({ instructions: ins.value }); saved.textContent = 'Saved'; }), 600); };
   const read = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1] || ''); r.onerror = () => rej(new Error('Could not read ' + f.name)); r.readAsDataURL(f); });
   const add = guard(async files => { for (const f of files) { if (f.size > 40e6) { toast(f.name + ' is over 40 MB. Link its folder instead.', true); continue; } p = await api('projects', { op: 'add', path, name: f.name, data: await read(f) }); } draw(); });
-  const pickFiles = () => { const i = h('input', { type: 'file', multiple: true }); i.onchange = () => add([...i.files]); i.click(); };
+  const pickFiles = async () => add(await pickFile({ accept: '' }));
   function draw() {
     const chats = myChats().filter(s => s.cwd.toLowerCase() === path.toLowerCase()).sort((x, y) => y.updated - x.updated);
     put(b, h('div.row', h('h1', p.name), ib('edit', 'Rename', guard(async () => { const r = await dialog({ title: 'Rename project', fields: [{ name: 'n', label: 'Name', value: p.name }], ok: 'Rename' }); if (r) { await up({ name: r.n }); L.retitle(tab.id, p.name); draw(); } })), h('span.grow'), h('button.primary', { onclick: () => newChat({ cwd: path }) }, 'New chat')),

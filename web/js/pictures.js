@@ -4,23 +4,39 @@ import { T } from './theme.js';
 
 const MAX = 1568;                 // Claude scales anything larger down to this, so sending more is waste
 const load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That picture could not be read.')); i.src = src; });
-const paint = (src, w, hh) => { const c = h('canvas', { width: Math.round(w), height: Math.round(hh) }); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c; };
+const paint = (src, w, hh) => { const c = h('canvas', { width: Math.round(w), height: Math.round(hh) }); c.getContext('2d')?.drawImage(src, 0, 0, c.width, c.height); return c; };
 /** Screenshots stay PNG so text is sharp; photographs become JPEG. */
 function encode(c, photo) {
   let url = c.toDataURL(photo ? 'image/jpeg' : 'image/png', .88); if (!photo && url.length > 3e6) url = c.toDataURL('image/jpeg', .9);
+  if (!url.startsWith('data:image/')) throw new Error('There was not enough memory for that picture.');      // a canvas the browser could not make gives "data:,"
   return { type: url.slice(5, url.indexOf(';')), data: url.split(',')[1], url };
 }
+/** A file's picture type. Some phones give none, or a vague one, so the name decides then. */
+export const typeOf = f => /^image\//.test(f.type) ? f.type : (m => m ? 'image/' + m[1].toLowerCase().replace('jpg', 'jpeg') : '')(/\.(jpe?g|png|gif|webp|hei[cf]|avif)$/i.exec(f.name || ''));
+/** Any picture the browser can read, iPhone HEIC included, as a PNG or JPEG of at most MAX pixels. */
 export async function fromBlob(blob) {
-  if (!blob.type.startsWith('image/')) throw new Error('That is not a picture.');
+  const t = typeOf(blob); if (!t) throw new Error('That is not a picture.');
   const u = URL.createObjectURL(blob);
-  try { const i = await load(u), k = Math.min(1, MAX / Math.max(i.naturalWidth, i.naturalHeight)); return encode(paint(i, i.naturalWidth * k, i.naturalHeight * k), /jpe?g|heic/.test(blob.type)); }
-  finally { URL.revokeObjectURL(u); }
+  try {
+    const i = await load(u), k = Math.min(1, MAX / Math.max(i.naturalWidth, i.naturalHeight)), c = paint(i, i.naturalWidth * k, i.naturalHeight * k);
+    try { return encode(c, /jpe?g|hei[cf]|avif/.test(t)); } finally { c.width = c.height = 0; }      // iOS frees canvases late and refuses new ones past a limit
+  } finally { URL.revokeObjectURL(u); }
 }
-const pickFile = o => new Promise(res => { const i = h('input', { type: 'file', multiple: !o.capture }); i.accept = o.accept || 'image/*'; if (o.capture) i.setAttribute('capture', 'environment'); i.onchange = () => res([...i.files]); i.oncancel = () => res([]); i.click(); });
+/** iOS drops the files picked in an input that is not in the page (it can be collected while the picker is open), so it stays in until used. */
+let picking;
+export const pickFile = (o = {}) => new Promise(res => {
+  picking?.remove(); const i = picking = h('input', { type: 'file', hidden: true, multiple: !o.capture, accept: o.accept ?? 'image/*' }), done = f => { i.remove(); res(f); };
+  if (o.capture) i.setAttribute('capture', 'environment');
+  i.onchange = () => done([...i.files]); i.oncancel = () => done([]); document.body.append(i); i.click();
+});
 
-/** The attach menu. add(picture) is called for each one. */
+/** The attach menu. add(picture) is called for each one, and returns false once the message has no room for more. */
 export function attach(at, add, extra = []) {
-  const files = o => async () => { for (const f of await pickFile(o)) add(await fromBlob(f)); };
+  const files = o => async () => {
+    const bad = []; let why;
+    for (const f of await pickFile(o)) { let p; try { p = await fromBlob(f); } catch (e) { bad.push(f.name); why = e.message; continue; } if (add(p) === false) break; }
+    if (bad.length) throw new Error(`${why} (${bad.join(', ')})`);           // one bad file does not lose the others
+  };
   menu(at, [touch.matches ? { label: 'Take a photo', run: files({ capture: true }) } : { label: 'Take a photo', hint: 'webcam', run: () => live('user', add) },
     { label: touch.matches ? 'Photo library' : 'Picture from a file', run: files({}) }, !touch.matches && navigator.mediaDevices?.getDisplayMedia && { label: 'Capture the screen or a window', run: () => live('screen', add) }, ...extra].filter(Boolean));
 }
