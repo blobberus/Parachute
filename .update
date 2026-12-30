@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 37. The logo follows the theme (2026-12-30)
+In the sidebar and on the start screen it takes the theme's accent colour. The taskbar and Home Screen icons stay purple.
+- Files: `web/js/util.js`, `web/js/explorer.js`, `web/js/main.js`, `web/css/app.css`
+- Check: `logo` in `web/js/util.js`
+- Commits: `ff8088c`
+
 ### 36. iPad layout (2026-12-30)
 The desktop's panes with room for fingers, over the same link as the phone: **Devices, Connect a phone or iPad**. Held upright the
 sidebar becomes a drawer. A swipe from the left edge or the button in the status line shows it, a drag on the handle resizes panes,
