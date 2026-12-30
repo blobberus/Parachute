@@ -25,10 +25,15 @@ export const closeSide = () => document.body.classList.remove('side-open');
 export function chooseFolder(start) {
   return new Promise(res => {
     let at = start || folder || S.home, picked = null;
-    const list = h('div.flist'), path = h('input', { type: 'text', 'aria-label': 'Folder', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); go(path.value); } } });
-    const go = guard(async p => { const t = await api('tree?' + q({ path: p })); at = t.path; path.value = at; put(list, t.parent ? h('button', { type: 'button', onclick: () => go(t.parent) }, icon('up'), 'Up') : '', ...t.entries.filter(e => e.dir && !e.dim).map(e => h('button', { type: 'button', onclick: () => go(join(at, e.name)) }, icon('folder'), e.name))); list.scrollTop = 0; });
+    const list = h('div.flist'), path = h('input', { type: 'text', 'aria-label': 'Folder', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); use(path.value); } } });
+    let busy;
+    const load = async p => { const t = await api('tree?' + q({ path: p })); at = t.path; path.value = at; put(list, t.parent ? h('button', { type: 'button', onclick: () => go(t.parent) }, icon('up'), 'Up') : '', ...t.entries.filter(e => e.dir && !e.dim).map(e => h('button', { type: 'button', onclick: () => go(join(at, e.name)) }, icon('folder'), e.name))); list.scrollTop = 0; };
+    // Enter always means "Use this folder": the button keeps the focus while you browse, and a typed path is checked first.
+    const go = guard(p => { ok.focus(); return busy = load(p); });
+    const use = guard(async p => { await busy?.catch(() => {}); if (p && p !== at) await load(p); picked = at; d.close(); });
+    const ok = h('button.primary', { onclick: () => use() }, 'Use this folder');
     const d = h('dialog.wide', h('h2', 'Choose a folder'), S.settings.recent_folders.length ? h('div.row.wrap', S.settings.recent_folders.slice(0, 6).map(f => h('button.chip', { title: f, onclick: () => { picked = f; d.close(); } }, base(f)))) : null, path, list,
-      h('div.row', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('span.grow'), h('button', { onclick: () => d.close() }, 'Cancel'), h('button.primary', { onclick: () => { picked = at; d.close(); } }, 'Use this folder')));
+      h('div.row', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('span.grow'), h('button', { onclick: () => d.close() }, 'Cancel'), ok));
     d.onclose = () => { d.remove(); res(picked); }; document.body.append(d); d.showModal(); go(at);
   });
 }
