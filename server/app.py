@@ -1,5 +1,6 @@
 """HTTP and WebSocket API. Start with:  python -m server.app"""
 import asyncio
+import gzip
 import json
 import mimetypes
 import os
@@ -752,6 +753,14 @@ def drop_device(app, k):
     app["hub"].kick(k)
 
 
+@routes.post("/api/me")
+async def name_me(req):
+    """An iPad's browser says it is a Mac. The page knows better; a name someone chose is left alone."""
+    if (await req.json()).get("name") == "iPad" and req["device"].get("name") == "Mac":
+        req.app["auth"].change(req["device"]["hash"], name="iPad")
+    return json_out({"ok": True})
+
+
 @routes.get("/api/devices")
 async def devices(req):
     """Paired phones and computers, the other computers this one looks at, and the link that carries both."""
@@ -918,9 +927,32 @@ def away(req):
     return req.host.split(":")[0] not in ("127.0.0.1", "localhost")
 
 
+ZIPPED = {}                                      # file -> (its version, its bytes compressed), for phones
+
+
+def zipped(req):
+    """Scripts and styles for a phone: a third of the size, and nothing at all when it has them already."""
+    root = {"js": WEB / "js", "css": WEB / "css", "vendor": VENDOR}[req.path.split("/")[1]]
+    p = (root / req.match_info["filename"]).resolve()
+    if not p.is_relative_to(root.resolve()) or p.suffix not in (".js", ".css", ".svg", ".json") or not p.is_file():
+        return None
+    v = p.stat().st_mtime_ns
+    if ZIPPED.get(p, (0,))[0] != v:
+        ZIPPED[p] = v, gzip.compress(p.read_bytes(), 6)
+    tag = f'"{v:x}"'
+    if req.headers.get("If-None-Match") == tag:
+        return web.Response(status=304, headers={"ETag": tag})
+    return web.Response(body=ZIPPED[p][1], headers={"ETag": tag, "Content-Encoding": "gzip", "Vary": "Accept-Encoding",
+                                                    "Content-Type": mimetypes.guess_type(p.name)[0] or "text/plain"})
+
+
 @web.middleware
 async def static_cache(req, handler):
-    res = await handler(req)
+    small = away(req) and "gzip" in req.headers.get("Accept-Encoding", "")
+    res = small and req.path.startswith(("/js/", "/css/", "/vendor/")) and await off(zipped, req) or await handler(req)
+    if small and req.path.startswith("/api/") and type(res) is web.Response and res.body and len(res.body) > 1400 \
+            and res.content_type == "application/json":
+        res.enable_compression()
     if req.path.startswith("/vendor/"):
         res.headers["Cache-Control"] = "public, max-age=604800"
     elif req.path.startswith(("/js/", "/css/")):
@@ -959,12 +991,18 @@ def make_app():
         await app["peers"].close()
         await m.close()
     app.cleanup_ctx.append(life)
+
+    async def hang_up(app):
+        for ws in list(app["hub"].clients):
+            asyncio.ensure_future(ws.close(code=1001, message=b"restarting"))
+    app.on_shutdown.append(hang_up)
     return app
 
 
 async def main():
     app = make_app()
-    runner = web.AppRunner(app, access_log=None)
+    # An open page never hangs up by itself, and a sleeping phone does not answer, so stopping must not wait for them.
+    runner = web.AppRunner(app, access_log=None, shutdown_timeout=2)
     await runner.setup()
     for n in range(40):                          # after a restart the old server may still hold the port for a moment
         try:
@@ -978,7 +1016,10 @@ async def main():
     try:
         await app["stop"].wait()
     finally:
-        await asyncio.wait_for(runner.cleanup(), 15)
+        try:
+            await asyncio.wait_for(runner.cleanup(), 15)
+        except asyncio.TimeoutError:
+            print("Stopped without waiting for everything to close", flush=True)
         if app["again"]:
             subprocess.Popen([sys.executable, "-m", "server.app", "--again"], cwd=ROOT, creationflags=NO_WINDOW)
 
