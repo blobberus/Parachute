@@ -38,6 +38,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Accounts.** Each keeps its own sign-in, so switching never signs you out. Each has its own chats, tabs, theme, chat defaults and usage counts. One button in the status line switches, and work on the other account carries on.
 - **Devices.** Use it from your phone or iPad, and see the chats on your other computers, copy them here, or work there in full if that computer allows it.
 - **Notifications.** When Claude has a question, finishes, or you asked to be pinged. Choose which in Settings.
+- **Queue.** Write on while Claude works: messages wait for the turn to end. `Ctrl+Enter` sends one at once.
 - **Autocontinue.** One button under the message box carries on by itself once a usage limit resets.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.
 - **Usage.** Plan limits always in the sidebar, with tokens and cost by day, model and chat.
@@ -46,14 +47,14 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.
 
 `Ctrl+H` shows them all. `Ctrl+N` new chat, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+W` close the whole pane, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
-`Ctrl+Shift+F` search text, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
+`Ctrl+Shift+F` search text, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `Ctrl+D` next device, `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
 
 ## iPhone, iPad and other computers
 
 Install Tailscale on the computer and the phone or iPad. Open **Settings, Devices** in Parachute, turn on the switch, press **Connect a phone or iPad**
 and scan the code. In Safari, choose Share, then Add to Home Screen. Only devices on your own Tailscale network can reach it, and each must be paired.
 
-Swipe from the left edge for chats and files. On a phone, swipe the title to move between open windows, or tap the number to list them.
+Swipe right for chats and files. On a phone, swipe the title to move between open windows, or tap the number to list them.
 Notifications and the microphone button need HTTPS: turn on HTTPS Certificates in the Tailscale admin console under DNS, turn the switch
 in Devices off and on, and pair again at the new address.
 
