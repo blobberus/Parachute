@@ -1,0 +1,56 @@
+// Ctrl+K finds files, chats, text and commands. Space, outside a text box, is the leader key.
+import { $, h, api, q, base, join, guard, toast, mobile } from './util.js';
+import { S, on, emit, saveSetting } from './store.js';
+import * as L from './layout.js';
+import { openFile, currentSession, switchAccount } from './chat.js';
+import { folder, newChat, newMenu, past, chooseFolder, setFolder } from './explorer.js';
+import { openGit } from './git.js';
+import { openPage } from './panels.js';
+import { newTerm } from './term.js';
+import { FX, pick, parse } from './theme.js';
+
+const cwd = () => folder || S.home;
+export const COMMANDS = [
+  ['f', 'Find a file', () => palette()], ['/', 'Search text in files', () => palette('>')], ['n', 'New chat', () => newChat()], ['p', 'Continue an earlier conversation', past], ['t', 'Terminal', () => newTerm(cwd())], ['g', 'Git and GitHub', () => openGit(cwd())],
+  ['v', 'Split right', () => L.splitActive('row')], ['s', 'Split down', () => L.splitActive('col')], ['q', 'Close tab', () => { const t = L.activeTab(); if (t) return L.close(t.id); }], ['e', 'Show or hide the sidebar', () => document.body.classList.toggle('side-off')],
+  ['h', 'Pane left', () => L.focusDir('h')], ['j', 'Pane below', () => L.focusDir('j')], ['k', 'Pane above', () => L.focusDir('k')], ['l', 'Pane right', () => L.focusDir('l')], [']', 'Next tab', () => L.cycle(1)], ['[', 'Previous tab', () => L.cycle(-1)],
+  ['o', 'Open a folder', async () => setFolder(await chooseFolder())], ['u', 'Usage', () => openPage('usage')], ['x', 'Skills', () => openPage('skills')], ['c', 'Settings', () => openPage('settings')], ['a', 'Accounts', () => openPage('settings', 'accounts')],
+  ['T', 'Next theme', () => { const i = S.themes.findIndex(t => t.id === S.settings.theme), n = S.themes[(i + 1) % S.themes.length]; toast(parse(n.text).name || n.id); return pick(n.id); }],
+];
+
+let open;
+export function palette(start = '') {
+  open?.close(); let items = [], at = 0, my = 0;
+  const input = h('input', { type: 'text', value: start, placeholder: 'File, chat or command.  > searches text', 'aria-label': 'Search', autocomplete: 'off', spellcheck: false }), list = h('div.plist', { role: 'listbox' });
+  const d = open = h('dialog.palette', input, list);
+  const draw = () => { list.replaceChildren(...items.map((x, i) => h('button', { class: i === at ? 'on' : '', role: 'option', 'aria-selected': String(i === at), tabIndex: -1, onclick: () => run(i), onpointermove: () => { if (at !== i) { at = i; [...list.children].forEach((c, j) => c.classList.toggle('on', j === i)); } } }, h('span', x.label), h('small', x.hint)))); list.children[at]?.scrollIntoView({ block: 'nearest' }); };
+  const run = i => { const x = items[i]; if (!x) return; d.close(); guard(x.run)(); };
+  const search = guard(async () => {
+    const t = input.value, n = ++my, w = t.toLowerCase().trim(), root = cwd();
+    if (t.startsWith('>')) { if (t.length < 3) { items = []; draw(); return; } const r = await api('grep?' + q({ root, q: t.slice(1).trim() })); if (n !== my) return; items = r.map(x => ({ label: x.text, hint: `${x.file}:${x.line}`, run: () => openFile(join(root, x.file), { line: x.line }) })); at = 0; draw(); return; }
+    const has = s => !w || w.split(/\s+/).every(p => s.toLowerCase().includes(p));
+    const cmds = [...COMMANDS.map(([k, l, r]) => ({ label: l, hint: 'Space ' + k, run: r })), ...S.themes.map(t => ({ label: 'Theme: ' + (parse(t.text).name || t.id), hint: '', run: () => pick(t.id) })), ...FX.map(([k, l]) => ({ label: 'Effect: ' + l, hint: S.settings.effects[k] ? 'on' : 'off', run: () => saveSetting('effects', { ...S.settings.effects, [k]: !S.settings.effects[k] }) })), ...S.settings.accounts.map(a => ({ label: 'Account: ' + a.name, hint: 'for this chat', run: () => { const s = currentSession(); return s ? switchAccount(s.id, a) : newChat({ account: a.id }); } }))].filter(c => has(c.label));
+    const chats = [...S.sessions.values()].filter(s => has(s.title + ' ' + s.cwd)).slice(0, 8).map(s => ({ label: s.title, hint: 'chat, ' + base(s.cwd), run: () => L.open({ kind: 'chat', key: s.id, title: s.title }) }));
+    items = w ? [...chats, ...cmds] : [...chats, ...cmds.slice(0, COMMANDS.length)]; at = 0; draw();
+    if (w) { const f = await api('find?' + q({ root, q: w })).catch(() => []); if (n !== my) return; const fi = f.slice(0, 40).map(p => ({ label: base(p), hint: p, run: () => openFile(join(root, p), { where: 'here' }) })); items = [...fi.slice(0, 6), ...chats, ...cmds, ...fi.slice(6)]; at = 0; draw(); }
+  });
+  let t; input.oninput = () => { clearTimeout(t); t = setTimeout(search, 60); };
+  input.onkeydown = e => { const k = e.ctrlKey && { n: 1, j: 1, p: -1, k: -1 }[e.key] || { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (k) { e.preventDefault(); e.stopPropagation(); at = (at + k + items.length) % (items.length || 1); draw(); } else if (e.key === 'Enter') { e.preventDefault(); run(at); } };
+  d.onclick = e => { if (e.target === d) d.close(); }; d.onclose = () => { d.remove(); if (open === d) open = null; }; document.body.append(d); d.showModal(); input.focus(); search();
+}
+on('palette', () => palette());
+
+let lead, leadT;
+const endLead = () => { clearTimeout(leadT); lead?.remove(); lead = null; };
+addEventListener('keydown', e => {
+  const typing = e.target.closest?.('input,textarea,select,[contenteditable],.monaco-editor,.xterm,dialog');
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === 'k') { e.preventDefault(); e.stopPropagation(); palette(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') { e.preventDefault(); L.cycle(e.shiftKey ? -1 : 1); return; }
+  if (e.altKey && !e.ctrlKey && 'hjkl'.includes(e.key)) { e.preventDefault(); L.focusDir(e.key); return; }
+  if (lead) { if (e.key === 'Shift') return; e.preventDefault(); e.stopPropagation(); const c = COMMANDS.find(c => c[0] === e.key); endLead(); if (c) guard(async () => c[2]())(); return; }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === ' ' && !e.target.closest?.('button,summary,a')) { e.preventDefault(); leader(); }
+  else if (e.key === 'i' || e.key === 'a') { const t = L.activeTab(); if (t?.kind === 'chat') { e.preventDefault(); L.viewOf(t.id).focus(); } }
+}, true);
+export function leader() { endLead(); lead = h('div.which', { role: 'menu', 'aria-label': 'Leader keys' }, COMMANDS.map(([k, l, r]) => h('button', { onclick: () => { endLead(); guard(async () => r())(); } }, h('kbd', k), l))); document.body.append(lead); leadT = setTimeout(endLead, 6000); }
+addEventListener('pointerdown', e => { if (lead && !lead.contains(e.target)) endLead(); }, true);
