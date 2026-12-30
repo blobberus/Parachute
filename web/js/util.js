@@ -67,7 +67,8 @@ const P = {
   phone: 'M5 1.5h6v13H5zM7 12.5h2', splitr: 'M2 3h12v10H2zM8 3v10', splitd: 'M2 3h12v10H2zM2 8h12', chat: 'M2 3h12v8H7l-3 3v-3H2z',
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01', up: 'M8 13V3M4 7l4-4 4 4', stop: 'M4.5 4.5h7v7h-7z', ext: 'M9 3h4v4M13 3L7 9M11 9v4H3V5h4',
   search: 'M7 12A5 5 0 107 2a5 5 0 000 10zM11 11l3 3', right: 'M6 3l5 5-5 5', edit: 'M3 13l.500-3L11 2.5 13.5 5 6 12.5zM2 14.5h12', sun: 'M8 11a3 3 0 100-6 3 3 0 000 6zM8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15',
-  reload: 'M13 8a5 5 0 11-1.5-3.6M13 2v3h-3', menu: 'M2 4h12M2 8h12M2 12h12', trash: 'M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.500 9h6l.500-9',
+  reload: 'M13 8a5 5 0 11-1.5-3.6M13 2v3h-3', menu: 'M2 4h12M2 8h12M2 12h12', mic: 'M8 10a2 2 0 002-2V4a2 2 0 10-4 0v4a2 2 0 002 2zM4 8a4 4 0 008 0M8 12v2.5',
+  reply: 'M6 4L2.5 7.5 6 11M3 7.5h6a4 4 0 014 4V13', trash: 'M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.500 9h6l.500-9',
 };
 export function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

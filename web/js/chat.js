@@ -2,6 +2,8 @@
 import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put } from './util.js';
 import { S, on, wsSend } from './store.js';
 import * as L from './layout.js';
+import { attach, fromBlob, markup } from './pictures.js';
+import { start as dictate } from './voice.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
 const abs = (cwd, p) => isAbs(p) ? p : join(cwd, p);
@@ -25,10 +27,12 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   const list = h('div.msgs', { data: { ask: 'this conversation', sid } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
   const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
   const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
+  const plusB = ib('plus', 'Add a picture or file', e => attach(e.currentTarget, addPic, [{ label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
+  const micB = ib('mic', 'Dictate (hold Ctrl+Space)', () => dictate(input, input._voice())), refbox = h('div.refs');
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
-  const box = h('div.composer', perms, sug, h('div.inwrap', h('span.prompt', '❯'), input, sendB), thumbs, chips);
+  const box = h('div.composer', perms, sug, refbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
   const scroller = h('div.scroll', older, list); el.append(scroller, down, box);
-  let tools = new Map(), stick = true, first = 0, live = null, images = [], hist = -1, dead = false;
+  let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], hist = -1, dead = false;
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
   scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60; down.hidden = stick; }, { passive: true });
@@ -37,8 +41,8 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   // ---- messages
   function node(ev) {
     const cwd = row().cwd || '';
-    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.text, ev.images ? h('small.muted', ` [${ev.images} image${ev.images > 1 ? 's' : ''}]`) : null));
-    if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text); linkPaths(m, cwd); return m; }
+    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = `/api/image/${sid}/${n}`; return h('button', { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null), replyB(ev.text, 'my message'));
+    if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text); linkPaths(m, cwd); m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
     if (ev.t === 'tool') {
       const d = h('details.msg.tool', { class: ev.parent ? 'sub' : '' }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
@@ -58,7 +62,11 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   }
   /** A tool with no result by the end of a turn was interrupted: its spinner must not run on. */
   const settle = () => tools.forEach(t => { if (!t.done) { t.done = {}; const s = t.d.querySelector('.st'); s.textContent = '–'; s.className = 'st'; } });
-  function add(ev) { dropLive(); const n = node(ev); if (n) list.append(n); bottom(); }
+  function add(ev) {
+    const n = node(ev);
+    if (ev.t === 'user' && live) { live.el.before(n); bottom(); return; }        // typed ahead: the reply being written goes on
+    if (ev.t !== 'done') dropLive(); if (n) list.append(n); bottom();
+  }
   const dropLive = () => { live?.el.remove(); live = null; };
 
   // Streaming text is re-rendered at most every 60ms, and only the message being written.
@@ -72,6 +80,18 @@ L.register('chat', { icon: 'chat', open(tab, el) {
     for (const a of m.querySelectorAll('a[href]')) { const u = a.getAttribute('href'); if (!/^[a-z][\w+.-]+:/i.test(u) && !u.startsWith('#')) a.onclick = e => { e.preventDefault(); const [, p, l] = decodeURI(u).match(/^(.*?)(?::|#L)?(\d+)?$/); openFile(abs(cwd, p), { line: +l || 0 }); }; }
     for (const c of m.querySelectorAll(':not(pre) > code')) { const x = c.textContent.match(/^([\w./\\: -]+\.[a-z]\w{0,7})(?::(\d+))?$/i); if (x && /[\\/]|\.\w+$/.test(x[1]) && !/\s/.test(x[1])) { c.classList.add('path'); c.title = 'Open file'; c.onclick = () => openFile(abs(cwd, x[1]), { line: +x[2] || 0 }); } }
   }
+
+  // ---- pictures and references
+  const addText = t => { input.value = (input.value ? input.value.trimEnd() + ' ' : '') + t; grow(); draw(); };
+  const mark = src => markup(src, (pics, note) => { pics.forEach(addPic); addText(note); input.focus(); });
+  function addPic(i) {
+    images.push(i); const drop = () => { images = images.filter(x => x !== i); t.remove(); draw(); };
+    const t = h('div.thumb', h('button', { title: 'Mark it up', onclick: guard(() => markup(i.url, (pics, note) => { drop(); pics.forEach(addPic); addText(note); })) }, h('img', { src: i.url, alt: 'Attached picture' })), ib('x', 'Remove picture', drop));
+    thumbs.append(t); bottom(); draw();
+  }
+  const replyB = (text, who) => ib('reply', 'Refer to this in your next message', () => addRef({ text, label: who + ': ' + text.replace(/[#*`>\s]+/g, ' ').trim().slice(0, 40) }), 'replyb');
+  function addRef(r) { refs.push(r); drawRefs(); if (!touch.matches) input.focus(); }
+  function drawRefs() { put(refbox, refs.map(r => h('span.ref', { title: r.text.slice(0, 600) }, h('span', '↩ ' + r.label), h('button', { 'aria-label': 'Remove reference', onclick: () => { refs = refs.filter(x => x !== r); drawRefs(); } }, '×')))); draw(); }
 
   // ---- permission requests and questions
   function permCard(p) {
@@ -102,7 +122,7 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
   function draw() {
     const r = row(), busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
-    put(sendB, icon(busy && !input.value.trim() ? 'stop' : 'up')); sendB.setAttribute('aria-label', busy && !input.value.trim() ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
+    const halt = busy && !input.value.trim() && !images.length && !refs.length; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
     const set = (k, v) => guard(() => api('sessions/' + sid, { [k]: v }, 'PATCH'))();
     put(chips, 
       h('button.chip', { title: 'Model. Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, S.catalog.models.length ? S.catalog.models.map(m => ({ label: m.displayName, hint: m.description, on: m.value === r.model, run: () => set('model', m.value) })) : ['default', 'opus', 'sonnet', 'haiku'].map(m => ({ label: m, on: m === r.model, run: () => set('model', m) }))) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
@@ -118,8 +138,8 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   }
   async function submit() {
     const text = input.value.trim(), busy = row().status && row().status !== 'idle';
-    if (!text && !images.length) { if (busy) wsSend({ do: 'interrupt', sid }); return; }
-    wsSend({ do: 'send', sid, text, images }); images = []; put(thumbs, ); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
+    if (!text && !images.length && !refs.length) { if (busy) wsSend({ do: 'interrupt', sid }); return; }
+    wsSend({ do: 'send', sid, text, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; put(thumbs); put(refbox); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
   }
   sendB.onclick = submit;
   input.value = localStorage.getItem('draft-' + sid) || '';
@@ -133,13 +153,14 @@ L.register('chat', { icon: 'chat', open(tab, el) {
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !(touch.matches && mobile.matches)) { e.preventDefault(); submit(); }
     else if (e.key === 'Escape' && row().status !== 'idle') wsSend({ do: 'interrupt', sid });
-    else if (e.key === 'ArrowUp' && (!input.value || hist >= 0)) { const u = [...list.querySelectorAll('.user > div')].reverse(); if (u[hist + 1]) { e.preventDefault(); input.value = u[++hist].firstChild.textContent; grow(); } }
-    else if (e.key === 'ArrowDown' && hist >= 0) { const u = [...list.querySelectorAll('.user > div')].reverse(); e.preventDefault(); input.value = --hist < 0 ? '' : u[hist].firstChild.textContent; grow(); }
+    else if (e.key === 'ArrowUp' && (!input.value || hist >= 0)) { const u = [...list.querySelectorAll('.user .ut')].reverse(); if (u[hist + 1]) { e.preventDefault(); input.value = u[++hist].textContent; grow(); } }
+    else if (e.key === 'ArrowDown' && hist >= 0) { const u = [...list.querySelectorAll('.user .ut')].reverse(); e.preventDefault(); input.value = --hist < 0 ? '' : u[hist].textContent; grow(); }
   };
-  const addImage = f => { if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) return toast('Use a PNG, JPEG, GIF or WebP image.', true); const r = new FileReader(); r.onload = () => { const i = { type: f.type, data: r.result.split(',')[1] }; images.push(i); const t = h('button.thumb', { title: 'Remove', onclick: () => { images = images.filter(x => x !== i); t.remove(); } }, h('img', { src: r.result, alt: 'Attached image' })); thumbs.append(t); }; r.readAsDataURL(f); };
-  input.onpaste = e => { for (const f of e.clipboardData.files) { e.preventDefault(); addImage(f); } };
+  const addFile = guard(async f => addPic(await fromBlob(f)));
+  input._voice = () => ({ cwd: row().cwd, account: row().account });
+  input.onpaste = e => { for (const f of e.clipboardData.files) { e.preventDefault(); addFile(f); } };
   box.ondragover = e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); };
-  box.ondrop = e => { if (e.dataTransfer.files.length) { e.preventDefault(); [...e.dataTransfer.files].forEach(addImage); } };
+  box.ondrop = e => { if (e.dataTransfer.files.length) { e.preventDefault(); [...e.dataTransfer.files].forEach(addFile); } };
   // Where the caret is on screen, for the cursor trail.
   input._mirror = () => { const c = getComputedStyle(input), m = h('div', { style: { position: 'absolute', visibility: 'hidden', 'white-space': 'pre-wrap', 'overflow-wrap': 'break-word', width: input.clientWidth + 'px', font: c.font, 'line-height': c.lineHeight, padding: c.padding } }, input.value.slice(0, input.selectionEnd)), s = h('span', '\u200b'); m.append(s); document.body.append(m); const b = input.getBoundingClientRect(), r = { left: b.left + s.offsetLeft, top: b.top + s.offsetTop - input.scrollTop, width: 2, height: s.offsetHeight }; m.remove(); return { ...r, right: r.left + 2, bottom: r.top + r.height }; };
 
@@ -168,7 +189,8 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); add(m.ev); } }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) permCard(m.perm); }),
     on('perm_done', m => { if (m.sid === sid) [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
     on('catalog', draw), on('settings', draw), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
-    on('quote', m => { if (lastChat() === tab.id) { input.value = (input.value ? input.value.trimEnd() + '\n\n' : '') + m.text; L.show(tab.id); grow(); draw(); } })];
+    on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
+    on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
   reload().catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
   return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => bottom(), close() { dead = true; offs.forEach(f => f()); } };
 } });
