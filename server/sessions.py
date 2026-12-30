@@ -59,6 +59,7 @@ class Session:
         self.ran_as = ""                # the account that process is signed in with
         self.reader = None
         self.status = "idle"            # idle | starting | working | waiting
+        self.turn = False               # the chat itself is working; its background agents may outlast that
         self.perms = {}                 # request id -> request shown to the user
         self.agents = {}                # task id -> running subagent
         self.waiters = {}               # control request id -> future
@@ -85,6 +86,10 @@ class Session:
         if s != self.status:
             self.status = s
             self.m.hub.send(ch="status", sid=self.id, status=s, output=self.out_live)
+
+    def settle(self):
+        """The status that follows from what is open: a request, the chat's own turn, or neither."""
+        self.set_status("waiting" if self.perms else "working" if self.turn else "idle")
 
     def write(self, obj):
         self.proc.stdin.write((json.dumps(obj, ensure_ascii=False) + "\n").encode())
@@ -175,7 +180,7 @@ class Session:
                 if not f.done():
                     f.set_exception(ConnectionError("Claude exited"))
             if self.proc is proc:
-                was = self.status
+                was, self.turn = self.status, False
                 self.clear_perms()
                 self.live = {}
                 self.agents = {}                             # they lived in that process
@@ -214,6 +219,8 @@ class Session:
         elif t == "control_cancel_request":
             if self.perms.pop(m.get("request_id"), None):
                 self.m.hub.send(ch="perm_done", sid=self.id, rid=m["request_id"])
+                if self.status == "waiting":
+                    self.settle()
         elif t == "control_response":
             r = m["response"]
             f = self.waiters.get(r["request_id"])
@@ -223,6 +230,7 @@ class Session:
                 else:
                     f.set_exception(RuntimeError(r.get("error", "request failed")))
         elif t == "system" and m.get("subtype") == "init":
+            self.turn = True
             if self.status == "idle":               # a queued message or finished background task
                 self.set_status("working")
             if not self.row["started"]:
@@ -237,7 +245,7 @@ class Session:
         """Subagents starting, working and finishing. Background shell commands are tasks too, and are skipped."""
         tid, sub, u = m.get("task_id"), m["subtype"], m.get("usage") or {}
         if sub == "task_started" and m.get("task_type") == "local_agent" and m.get("tool_use_id"):
-            self.agents[tid] = {"id": m["tool_use_id"], "task": tid}
+            self.agents[tid] = {"id": m["tool_use_id"], "task": tid, "name": m.get("description") or ""}
             self.record(t="agent", id=m["tool_use_id"], task=tid, status="running", background=bool(m.get("is_backgrounded")))
         elif tid not in self.agents:
             return
@@ -248,6 +256,9 @@ class Session:
             return
         elif sub == "task_notification":
             a = self.agents.pop(tid)
+            self.clear_perms(lambda p: p["agent"] == tid)
+            if self.status == "waiting":
+                self.settle()
             self.record(t="agent", id=a["id"], task=tid, status=m.get("status", "completed"), tokens=u.get("total_tokens") or a.get("tokens", 0),
                         tools=u.get("tool_uses") or a.get("tools", 0), summary=(m.get("summary") or "")[:MAX_RESULT])
         else:
@@ -307,13 +318,14 @@ class Session:
         win = max([u.get("contextWindow") or 0 for u in usage.values()] or [0])
         self.m.db.update(self.id, updated=time.time(), **({"window": win} if win else {}))
         self.live, self.out_live, self.opened = {}, 0, 0
-        self.clear_perms()
+        # A background agent's request outlives the turn. Dropping it would leave that agent waiting for ever.
+        self.clear_perms(lambda p: not p["agent"])
         self.record(t="result", ms=m.get("duration_ms"), error=bool(m.get("is_error")),
                     text=str(m.get("result") or "") if m.get("is_error") else "",
                     output=sum(u.get("outputTokens", 0) for u in usage.values()),
                     cost=sum(u.get("costUSD", 0) for u in usage.values()))
-        if not m.get("queued_turn_count"):
-            self.set_status("idle")
+        self.turn = bool(m.get("queued_turn_count"))
+        self.settle()
         self.m.push_session(self.id)
 
     def respond(self, rid, body):
@@ -347,12 +359,14 @@ class Session:
         self.perms[rid] = {"rid": rid, "tool": r["tool_name"], "input": r["input"],
                            "description": r.get("description", ""),
                            "reason": r.get("decision_reason", ""),
+                           "agent": r.get("agent_id") or "",           # the subagent that asks, by its task id
+                           "agent_name": self.agents.get(r.get("agent_id"), {}).get("name", ""),
                            "suggestions": r.get("permission_suggestions") or []}
+        self.m.hub.send(ch="perm", sid=self.id, perm=self.perms[rid])       # first, so the notice knows who asks
         self.set_status("waiting")
-        self.m.hub.send(ch="perm", sid=self.id, perm=self.perms[rid])
 
-    def clear_perms(self):
-        for rid in list(self.perms):
+    def clear_perms(self, which=lambda p: True):
+        for rid in [k for k, p in self.perms.items() if which(p)]:
             self.perms.pop(rid)
             self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
 
@@ -385,6 +399,7 @@ class Session:
             content = full if not images else [
                 *({"type": "image", "source": {"type": "base64", "media_type": i["type"], "data": i["data"]}}
                   for i in images), {"type": "text", "text": full}]
+            self.turn = True
             if self.status != "waiting":
                 self.set_status("working")
             self.write({"type": "user", "message": {"role": "user", "content": content}})
@@ -393,7 +408,8 @@ class Session:
                 self.m.db.update(self.id, seed="")
         except Exception as e:
             self.record(t="notice", level="error", text=str(e) or repr(e))
-            self.set_status("idle")
+            self.turn = False
+            self.settle()
 
     def answer(self, rid, allow, message="", updated=None, always=False):
         p = self.perms.pop(rid, None)
@@ -408,14 +424,18 @@ class Session:
         self.write({"type": "control_response", "response": {
             "subtype": "success", "request_id": rid, "response": resp}})
         self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
-        if not self.perms:
-            self.set_status("working")
+        self.settle()
 
     async def interrupt(self):
         if self.proc and self.proc.returncode is None and self.status != "idle":
-            self.clear_perms()
+            asking = {p["agent"] for p in self.perms.values() if p["agent"]}
+            self.clear_perms(lambda p: not p["agent"])
             try:
-                await self.control("interrupt", timeout=8)
+                if self.turn:
+                    await self.control("interrupt", timeout=8)
+                else:                                   # only agents are left, held up by their requests
+                    for tid in asking:
+                        await self.control("stop_task", timeout=8, task_id=tid)
             except (asyncio.TimeoutError, RuntimeError, ConnectionError):
                 await self.stop()
 

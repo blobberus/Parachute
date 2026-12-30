@@ -347,7 +347,8 @@ async def agent_map(req):
     m, sid = req.app["mgr"], req.match_info["id"]
     s = m.get(sid)
     evs = m.db.events(sid, limit=20000, kinds=("user", "tool", "done", "agent"))
-    return json_out({"turns": agents.graph(evs, {a["id"] for a in s.agents.values()}), "live": list(s.agents.values())})
+    return json_out({"turns": agents.graph(evs, {a["id"] for a in s.agents.values()}), "live": list(s.agents.values()),
+                     "asking": [p["agent"] for p in s.perms.values() if p["agent"]]})
 
 
 @routes.post("/api/sessions/{id}/agents")
