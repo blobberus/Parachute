@@ -70,6 +70,19 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 21. Title bar in the theme's colours (2026-12-30)
+Windows' title bar takes the colour of the frame and changes with the theme. The panes sit right under it, and the icon and name
+show once, in the sidebar. Colours need Windows 11.
+- Files: `desktop.py`, `web/js/theme.js`, `web/css/app.css`
+- Check: `class TitleBar` in `desktop.py`; `titleBar` in `web/js/theme.js`
+- Commit: `68f936f`
+
+### 20. Enter chooses the folder (2026-12-30)
+In "Choose a folder", Enter presses "Use this folder". A typed path is checked first.
+- Files: `web/js/explorer.js`
+- Check: `const use` in `web/js/explorer.js`
+- Commit: `0508ac6`
+
 ### 19. Update log (2026-12-30)
 This file, so another copy can be brought up to date.
 - Files: `.update`, `tests/test_update.py`, the rule in `CLAUDE.md`
