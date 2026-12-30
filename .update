@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 51. Dictation types every time, hands-free tap (2026-12-30)
+Tapping Ctrl+Space listens hands-free until the next tap (it used to cancel silently); holding works as before. The window
+grants the microphone and camera to the app. Whisper uses beam 5, and um, uh and similar sounds are dropped. Restart the app
+(not just the server) for the microphone change.
+- Files: `web/js/voice.js`, `server/voice.py`, `desktop.py`, `web/js/help.js`, `web/js/chat.js`, `tests/test_files.py`
+- Check: `handsFree` in `web/js/voice.js`
+- Commits: `04f5a9c`
+
 ### 50. Thoughts and all steps fold into one line (2026-12-30)
 Everything between Claude's messages (thinking, commands, reads, edits, agents) collapses into one line such as
 "Thought, 3 commands, 1 edit, 2 steps", opened by clicking it. Questions and plans keep their own line.
