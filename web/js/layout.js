@@ -110,7 +110,7 @@ export function render() {
     const { x, y, w, h: hh } = o.rect, st = { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px' };
     if (o.grip) { a.append(h('div.grip', { class: o.row ? 'v' : 'h', style: st, onpointerdown: e => drag(e, o) })); continue; }
     const many = mobile.matches ? allTabs() : o.tabs;
-    a.prepend(h('section.pane', { class: o === active ? 'on' : '', style: st, onpointerdown: () => { if (active !== o) { active = o; render(); } }, data: { id: o.id } },
+    a.prepend(h('section.pane', { class: o === active ? 'on' : '', style: st, onpointerdown: () => activate(o), data: { id: o.id } },
       h('div.tabs', { role: 'tablist' }, h('div.tabrow', many.map(t => tabEl(t, o))),
         h('div.tabacts', !mobile.matches && ib('splitr', 'Split right (Space v)', () => { active = o; splitActive('row'); }),
           !mobile.matches && ib('splitd', 'Split down (Space s)', () => { active = o; splitActive('col'); }),
@@ -120,7 +120,7 @@ export function render() {
     if (!v) {
       const el = h('div.view', { class: 'k-' + t.kind, data: { tab: t.id } });
       a.append(el); views.set(t.id, v = { el });
-      el.addEventListener('pointerdown', () => { const p = paneOf(t.id); if (active !== p) { active = p; render(); } }, true);
+      el.addEventListener('pointerdown', () => activate(paneOf(t.id)), true);
       setBox(v.el, o.rect); v.api = kinds[t.kind].open(t, el) || {};
     }
     setBox(v.el, o.rect); v.el.hidden = false; visible.add(t.id); v.api.show?.();
@@ -128,6 +128,13 @@ export function render() {
   for (const [id, v] of views) if (!visible.has(id)) v.el.hidden = true;
   $('#empty').hidden = !!root;
   a.querySelectorAll('.tab.on').forEach(e => e.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  save(); emit('active', activeTab());
+}
+/** Focus without redrawing: rebuilding the tabs mid-press would swallow the click. */
+function activate(p) {
+  if (!p || p === active) return;
+  active = p;
+  for (const e of area().querySelectorAll(':scope > .pane')) e.classList.toggle('on', e.dataset.id === p.id);
   save(); emit('active', activeTab());
 }
 const setBox = (el, r) => Object.assign(el.style, { left: r.x + 1 + 'px', top: r.y + BAR + 'px', width: r.w - 2 + 'px', height: r.h - BAR - 1 + 'px' });
