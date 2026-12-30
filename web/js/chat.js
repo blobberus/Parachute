@@ -16,19 +16,23 @@ const SHORT = { Bash: i => i.command, PowerShell: i => i.command, Read: i => i.f
   Glob: i => i.pattern, Grep: i => i.pattern + (i.path ? ' in ' + i.path : ''), WebFetch: i => i.url, WebSearch: i => i.query, Skill: i => i.skill || i.command, Agent: i => i.description, Task: i => i.description, AskUserQuestion: i => (i.questions || []).map(q => q.question).join('  ') };
 const brief = (t, cwd) => { let s = SHORT[t.name]?.(t.input) ?? Object.values(t.input || {}).find(v => typeof v === 'string') ?? ''; s = String(s).split('\n')[0]; const c = cwd + '\\'; return s.toLowerCase().startsWith(c.toLowerCase()) ? s.slice(c.length) : s; };
 
-// Commands, reads and searches in a row fold into one line. Changes to files, agents and questions keep their own.
-const quiet = e => e?.classList.contains('quiet'), isRun = e => e?.classList.contains('run');
+// Thinking and steps between Claude's messages fold into one line, opened by clicking it. Questions and plans keep their own.
+const quiet = e => e?.classList.contains('quiet'), isRun = e => e?.classList.contains('run'), foldable = e => quiet(e) || isRun(e) || !!e?.matches('.think');
+const EDITS = /^(Edit|Write|NotebookEdit)$/, AGENTS = /^(Agent|Task)$/;
+const many = (n, one, more = one + 's') => n && `${n} ${n > 1 ? more : one}`;
 function tally(run) {
-  const all = [...run.querySelectorAll(':scope > .steps > .tool')], cmd = all.every(d => d.dataset.cmd), bad = all.filter(d => d.querySelector('.st.bad')).length, last = all.at(-1), busy = all.some(d => d.querySelector(':scope > summary .st .spin')), st = run.querySelector('.st');
-  put(st, busy ? h('span.spin') : bad ? '✗' : '✓'); st.className = 'st ' + (busy ? '' : bad ? 'bad' : 'ok');
-  run.querySelector('b').textContent = `${all.length} ${cmd ? 'commands' : 'steps'}`; run.querySelector('.arg').textContent = (bad ? `${bad} failed, last: ` : '') + last.querySelector('.arg').textContent;
+  const all = [...run.querySelectorAll(':scope > .steps > .tool')], thought = run.querySelector(':scope > .steps > .think'), kind = k => all.filter(d => d.dataset.kind === k).length;
+  const bad = all.filter(d => d.querySelector(':scope > summary .st.bad')).length, last = all.at(-1), busy = all.some(d => d.querySelector(':scope > summary .st .spin')), st = run.querySelector('.st');
+  put(st, busy ? h('span.spin') : bad ? '✗' : all.length ? '✓' : ''); st.className = 'st ' + (busy ? '' : bad ? 'bad' : 'ok');
+  run.querySelector('b').textContent = [thought && 'Thought', many(kind('cmd'), 'command'), many(kind('edit'), 'edit'), many(kind('agent'), 'agent'), many(kind(''), 'step')].filter(Boolean).join(', ');
+  run.querySelector('.arg').textContent = (bad ? `${bad} failed, last: ` : '') + (last?.querySelector('.arg').textContent || '');
 }
 /** Adds a message to a list, folding it into the run of steps before it if it belongs there. */
 function fold(list, n) {
-  let at = list.lastElementChild; const thought = at?.matches('.think') ? at : null; if (thought && quiet(n)) at = at.previousElementSibling;
-  if (!quiet(n) || !(isRun(at) || quiet(at))) return list.append(n);
+  let at = list.lastElementChild;
+  if (!foldable(n) || !foldable(at)) return list.append(n);
   if (!isRun(at)) { const run = h('details.msg.tool.run', h('summary', h('span.st'), h('b'), h('span.arg')), h('div.steps')); at.replaceWith(run); run.lastChild.append(at); at = run; }
-  at.lastChild.append(...[thought, n].filter(Boolean)); tally(at);
+  at.lastChild.append(n); tally(at);
 }
 
 function toolBody(t, done, cwd, away) {
@@ -79,7 +83,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
     if (ev.t === 'tool') {
-      const d = h('details.msg.tool', { class: (ev.parent ? 'sub' : '') + (/^(Edit|Write|NotebookEdit|Agent|Task|AskUserQuestion|ExitPlanMode)$/.test(ev.name) || ev.parent ? '' : ' quiet'), data: { cmd: ev.input?.command ? 1 : '' } }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
+      const d = h('details.msg.tool', { class: (ev.parent ? 'sub' : '') + (/^(AskUserQuestion|ExitPlanMode)$/.test(ev.name) || ev.parent ? '' : ' quiet'), data: { kind: ev.input?.command ? 'cmd' : EDITS.test(ev.name) ? 'edit' : AGENTS.test(ev.name) ? 'agent' : '' } }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
       const t = { ev, d }; tools.set(ev.id, t);
       d.addEventListener('toggle', () => { if (d.open && !t.drawn) { t.drawn = true; d.append(h('div.tbody', toolBody(ev, t.done, cwd, away))); } });
       const up = ev.parent && tools.get(ev.parent);                       // an agent's steps go inside its own line
@@ -87,7 +91,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       if (['Agent', 'Task'].includes(ev.name)) d.firstChild.append(h('small.muted.count'), away ? '' : h('button.link', { onclick: e => { e.preventDefault(); openAgents(sid); } }, 'map'));
       return d;
     }
-    if (ev.t === 'agent') { const t = tools.get(ev.id); if (t) { t.state = ev.status; const st = t.d.querySelector('.st'); if (ev.status === 'running') put(st, h('span.spin')); else { st.textContent = ev.status === 'completed' ? '✓' : ev.status === 'failed' ? '✗' : '–'; st.className = 'st ' + (ev.status === 'completed' ? 'ok' : ev.status === 'failed' ? 'bad' : ''); } } return null; }
+    if (ev.t === 'agent') { const t = tools.get(ev.id); if (t) { t.state = ev.status; const st = t.d.querySelector('.st'); if (ev.status === 'running') put(st, h('span.spin')); else { st.textContent = ev.status === 'completed' ? '✓' : ev.status === 'failed' ? '✗' : '–'; st.className = 'st ' + (ev.status === 'completed' ? 'ok' : ev.status === 'failed' ? 'bad' : ''); } const run = t.d.closest('.run'); if (run) tally(run); } return null; }
     if (ev.t === 'done') {
       const t = tools.get(ev.id); if (!t) return null; t.done = ev;
       if (t.state === 'running' && !ev.error) return null;                 // launched in the background: its own end marks it
