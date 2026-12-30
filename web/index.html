@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0c1110">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Parachute">
+<title>Parachute</title>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="modulepreload" href="/js/util.js"><link rel="modulepreload" href="/js/store.js"><link rel="modulepreload" href="/js/layout.js"><link rel="modulepreload" href="/js/chat.js">
+<script src="/vendor/marked.js" defer></script>
+<script src="/vendor/purify.js" defer></script>
+<script src="/vendor/highlight.js" defer></script>
+<script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<div id="app">
+  <aside id="side" aria-label="Chats and files"></aside>
+  <main id="panes"><div id="empty" hidden></div></main>
+  <footer id="status" aria-label="Status"></footer>
+  <nav id="tabbar" aria-label="Main"></nav>
+</div>
+<div id="toasts"></div>
+</body>
+</html>
