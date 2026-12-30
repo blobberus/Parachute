@@ -482,6 +482,11 @@ async def read_file(req):
     return json_out(await off(files.read, req.query["path"]))
 
 
+@routes.get("/api/locate")
+async def locate(req):
+    return json_out(await off(files.locate, req.query["target"], req.query["base"]))
+
+
 @routes.put("/api/file")
 async def write_file(req):
     b = await req.json()

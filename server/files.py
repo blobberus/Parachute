@@ -8,6 +8,7 @@ import re
 import secrets
 import subprocess
 from pathlib import Path
+from urllib.parse import unquote
 
 from .config import NO_WINDOW
 
@@ -114,6 +115,52 @@ def walk(root, limit=60000):
             n += 1
             if n >= limit:
                 return
+
+
+# After a path: "#L10", "#L10-L20", ":10", ":10:5", ":10-20", or the heading of a page.
+PLACE = re.compile(r"(?:#L(\d+)(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:(\d+)(?::\d+)?(?:-\d+(?::\d+)?)?|#[^\\/#]*)$", re.I)
+
+
+def locate(target, base):
+    """The file or folder a link in a chat or document means, as {path, dir, line}, or {choices} when several fit.
+
+    Claude writes links in many ways, so the text is tried as it stands before anything is taken off it.
+    """
+    base, tries = norm(base), []
+    for t in dict.fromkeys((target.strip(), unquote(target.strip()))):
+        t = re.sub(r"^file:(//(localhost)?(?=/))?/*(?=/|[a-z]:)", "", t, flags=re.I)
+        t = re.sub(r"^/+(?=[a-z]:)", "", t, flags=re.I)
+        t = re.sub(r"^/([a-z])/", r"\1:/", t, flags=re.I)                    # Git Bash
+        tries.append((t, 0))
+        if (m := PLACE.search(t)) and m.start():
+            tries.append((t[:m.start()], int(m[1] or m[2] or 0)))
+
+    def there(p, line):
+        # Opening \\\\server\\share would send this computer's sign-in to a server the text names.
+        if str(p).startswith("\\\\") and not str(p).lower().startswith(base.anchor.lower()):
+            raise ValueError("Parachute does not open links to other computers on the network.")
+        return {"path": str(p.resolve()), "dir": p.is_dir(), "line": line} if p.exists() else None
+
+    for t, line in tries:
+        p = Path(os.path.expandvars(os.path.expanduser(t)))
+        if hit := there(norm(base / p), line):
+            return hit
+    for t, line in tries:                                                  # written from a folder above, or from its top
+        rel = t.replace("\\", "/").strip("/")
+        if "/" in rel and ":" not in rel and ".." not in rel.split("/"):
+            for up in (base, *base.parents):
+                if hit := there(norm(up / rel), line):
+                    return hit
+    t, line = tries[-1]
+    if name := t.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]:
+        rel = "/" + re.sub(r"^(\.*/)+", "", t.replace("\\", "/")).lower()
+        found = [f for f in walk(base) if f.lower().endswith("/" + name.lower()) or f.lower() == name.lower()]
+        found = [f for f in found if ("/" + f.lower()).endswith(rel)] or found
+        if len(found) == 1:
+            return there(norm(base / found[0]), line) or {"choices": []}
+        if found:
+            return {"choices": [{"name": f, "path": str(norm(base / f)), "line": line} for f in sorted(found, key=len)[:12]]}
+    raise FileNotFoundError(f"{t}. It may have been moved, renamed or deleted.")
 
 
 def score(q, s):
