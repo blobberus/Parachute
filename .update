@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 58. Queued messages always show, none lost on a sleeping phone (2026-12-30)
+The page tests its link when it is looked at again and replaces a dead one. A message shows as sending until the server confirms it,
+and is sent again on a new link; the server counts it once. Queued messages take up to three lines. Restart the server for this.
+- Files: `web/js/store.js`, `web/js/chat.js`, `web/css/app.css`, `server/app.py`, `tests/test_queue.py`
+- Check: `unsent` in `web/js/store.js`
+- Commits: `63e3a0c`
+
 ### 57. Menus stay on their button (2026-12-30)
 A menu follows its button while open, scrolls when long, and closes on a second tap. A held finger opens it under its row.
 On a phone the list of open windows drops from its button.
