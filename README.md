@@ -34,7 +34,7 @@ In a Git clone it runs from the clone instead, and `git pull` then the installer
 - **Pins.** Keep chats and projects at the top of the sidebar.
 - **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
 - **Git and GitHub.** Stage, commit, publish, read and open pull requests.
-- **Accounts.** Each keeps its own sign-in, so switching never signs you out. One button in the status line moves every chat to the other account; chats and tabs stay open.
+- **Accounts.** Each keeps its own sign-in, so switching never signs you out. One button in the status line moves every chat to the other account; chats and tabs stay open. Each account has its own theme, chat defaults and usage counts.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.
 - **Usage.** Plan limits always in the sidebar, with tokens and cost by day, model and chat.
 - **Themes.** kitty theme files, live accent colours, background patterns you can adjust, and effects such as a cursor trail.
