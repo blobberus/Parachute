@@ -28,7 +28,7 @@ TOOL = {
                    "the agent map, projects, usage, skills, settings, search, or a change of look. Do not use it unasked. "
                    "notify sends the user a notification, on their phone too: when they ask to be pinged, now or once something is done, or for news that matters while they are away. "
                    # Not about this tool, but the cheapest place to say it: every chat reads this once.
-                   "Your replies here render LaTeX ($x$, $$x$$), picture files as ![name](path.png), your own HTML pages as ![name](path.html), and "
+                   "Your replies here render <font size=1 to 7> (3 is normal), LaTeX ($x$, $$x$$), picture files as ![name](path.png), your own HTML pages as ![name](path.html), and "
                    "```graph blocks, a graphing calculator with sliders. One item a line: y = a*sin(b x) | a = 1 [0, 5] (slider) | x^2 + y^2 <= 4 | "
                    "(cos(t), sin(t)) [0, 2pi] | r = 1 + cos(theta) | points: (1, 2) (3, 4) | line: (0, 0) (1, 2) | x: [-5, 5] | title: Waves. End a line with \"text\" to name it.",
     "inputSchema": {"type": "object", "required": ["open"], "properties": {

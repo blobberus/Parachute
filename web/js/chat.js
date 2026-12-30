@@ -135,7 +135,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     const t = h('div.thumb', h('button', { title: 'Mark it up', onclick: guard(() => markup(i.url, (pics, note) => { drop(); pics.forEach(addPic); addText(note); })) }, h('img', { src: i.url, alt: 'Attached picture' })), ib('x', 'Remove picture', drop));
     thumbs.append(t); bottom(); draw();
   }
-  const replyB = (text, who) => ib('reply', 'Refer to this in your next message', () => addRef({ text, label: who + ': ' + text.replace(/[#*`>\s]+/g, ' ').trim().slice(0, 40) }), 'replyb');
+  const replyB = (text, who) => ib('reply', 'Refer to this in your next message', () => addRef({ text, label: who + ': ' + text.replace(/<\/?(font|big|small)\b[^>]*>|[#*`>\s]+/g, ' ').trim().slice(0, 40) }), 'replyb');
   // ---- files: Claude reads them from disk by path, so their size and type do not matter
   function addPath(f) { paths.push(f); drawPaths(); if (!touch.matches) input.focus(); return f; }
   function drawPaths() { put(fbox, paths.map(f => h('span.ref', { title: f.path || 'Uploading' }, h('span', '📎 ' + f.name + (f.path ? '' : ` ${f.pct || 0}%`)), h('button', { 'aria-label': 'Remove file', onclick: () => { f.xhr?.abort(); paths = paths.filter(x => x !== f); drawPaths(); } }, '×')))); draw(); }

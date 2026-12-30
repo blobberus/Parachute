@@ -148,7 +148,7 @@ export function highlight(code, lang) {
 /** Renders Markdown into `el`. All HTML passes through DOMPurify. `fix` maps relative image links. `paths` is given for Claude's words:
  *  true links the file names in them, false is a chat on another computer. */
 export function md(el, text, { fix, live, cwd, paths } = {}) {
-  claude(paths != null);
+  claude(paths != null); if (live) text = text.replace(/<\/?(?:[a-z][^<>\n]{0,24})?$/i, '');          // a tag still being written
   el.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['style', 'form', 'iframe'], FORBID_ATTR: ['style'] });
   fileLinks(el, { cwd, paths });
   enrich(el, { fix, live, cwd, far: paths === false });

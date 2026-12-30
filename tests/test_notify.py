@@ -168,3 +168,9 @@ def test_what_counts_as_a_limit(m, chat):
     chat.handle({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}})
     chat.handle({"type": "result", "is_error": True, "result": "API Error", "modelUsage": {}})
     assert until(m, chat) == 0
+
+
+def test_text_sizes_do_not_show_in_a_notification():
+    from server.notify import flat
+    assert flat("<font size=6>All **done**</font> <small>really</small>") == "All done really"
+    assert flat("cat <b.txt > c") == "cat <b.txt > c"

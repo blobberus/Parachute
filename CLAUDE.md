@@ -56,6 +56,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Highlight questions, commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` |
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
 | LaTeX, pictures and HTML pages named in a reply | `web/js/rich.js` (`enrich`, called by `md` in `util.js`); KaTeX comes from `bootstrap.py` and loads with the first formula |
+| Text sizes in replies (`<font size=1>` to 7) | `.md font` in `app.css`; `flat` in `notify.py` takes the tags out |
 | Graphs with sliders (```` ```graph ````) | `web/js/graph.js` (`read` parses, `graph` draws); Claude learns the format in `TOOL` in `server/window.py` |
 | Opening a picture large, pictures a tool returned | `showPic` in `pictures.js`, `keep` in `server/images.py`, `pics` in `chat.js` |
 | Files attached in the chat bar (sent as paths, copies in `DATA/uploads`) | `upload` in `server/app.py`, `upload` and `paths` in `chat.js`, `chooseFile` in `explorer.js` |

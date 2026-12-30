@@ -24,7 +24,7 @@ def flat(text, n=160):
     """The start of a message as plain words, for a line or two."""
     text = re.sub(r"```.*?(```|$)", " ", text or "", flags=re.S)
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", re.sub(r"^\s*[#>*-]+\s*|[*`]+", "", text, flags=re.M))
-    text = " ".join(text.split())
+    text = " ".join(re.sub(r"</?(font|big|small)\b[^>]*>", "", text).split())
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
 
 
