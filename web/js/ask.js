@@ -1,6 +1,7 @@
 // Highlight anything, ask about it, or have it rewritten, without spending the main conversation.
 import { $, h, api, toast, guard, md, ib, usd, num, copy, change, diffView, touch } from './util.js';
 import { S, emit } from './store.js';
+import { parallel, currentSession } from './chat.js';
 
 let bar, card, sel = null;
 const mark = r => { if (window.Highlight && CSS.highlights) r ? CSS.highlights.set('asked', new Highlight(r)) : CSS.highlights.delete('asked'); };
@@ -42,7 +43,8 @@ export function quote(ctx) {
 export function openCard(ctx, first, kind = 'explain') {
   dismiss(); card?.remove(); mark(ctx.range);
   const log = h('div.asklog'), history = [];
-  let useChat = false, busy = false;
+  let useChat = false, busy = false; const thread = [];
+  const sid = ctx.sid || currentSession()?.id || 'new';
   const input = h('textarea', { rows: 1, 'aria-label': kind === 'edit' ? 'What to change' : 'Your question', placeholder: kind === 'edit' ? 'What should change?' : 'Ask about this passage',
     oninput: () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; },
     onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(input.value); } e.stopPropagation(); if (e.key === 'Escape') shut(); } });
@@ -51,7 +53,7 @@ export function openCard(ctx, first, kind = 'explain') {
   const shut = () => { card?.remove(); card = null; mark(null); };
   const el = card = h('div.askcard', { role: 'dialog', 'aria-label': 'Ask about the highlight' },
     h('div.row', h('strong', kind === 'edit' ? 'Rewrite' : 'Ask'), h('span.grow.src', ctx.lines ? `${ctx.source}, line${/-/.test(ctx.lines) ? 's' : ''} ${ctx.lines}` : ctx.source || ''), ib('x', 'Close', shut)),
-    h('blockquote', ctx.text.length > 280 ? ctx.text.slice(0, 280) + '…' : ctx.text), log, h('div.askin', input, ib('up', 'Send', () => go(input.value))), deep, foot);
+    h('blockquote', ctx.text.length > 280 ? ctx.text.slice(0, 280) + '…' : ctx.text), log, h('div.askin', input, ib('up', 'Send', () => go(input.value))), deep, h('div.row', foot, h('span.grow'), h('button', { title: 'Carry on in a full chat beside this one', onclick: guard(async () => { if (busy) return toast('Wait for this answer first.'); const draft = input.value.trim(); shut(); await parallel(sid, { cwd: sid === 'new' ? localStorage.getItem('folder') || S.home : undefined, keep: useChat, passage: ctx.text, source: ctx.lines ? `${ctx.source}, lines ${ctx.lines}` : ctx.source || '', thread, draft }); }) }, 'Open as parallel chat')));
   document.body.append(el);
   if (!touch.matches) {
     const r = ctx.rect; el.style.left = Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + 'px';
@@ -67,6 +69,7 @@ export function openCard(ctx, first, kind = 'explain') {
       if (!el.isConnected) return;
       out.classList.remove('live');
       if (cost) foot.textContent = `${num(cost.output)} tokens out, ${usd(cost.cost)}`;
+      thread.push({ q: question, a: text });
       if (kind === 'edit') {
         const next = text.replace(/^```[\w-]*\n([\s\S]*?)\n?```\s*$/, '$1');
         out.replaceWith(h('div', diffView(change(ctx.text, next)), h('div.row.end', h('button', { onclick: () => input.focus() }, 'Try again'),
