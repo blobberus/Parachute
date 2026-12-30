@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 67. Claude can write in different text sizes (2026-12-30)
+Seven sizes with `<font size=1>` to 7, plus `<big>` and `<small>`. They follow the text size in Settings and shrink to fit a phone.
+Claude learns of them from the window tool's description, so restart the server. Notifications leave the tags out.
+- Files: `web/css/app.css`, `web/js/util.js`, `web/js/chat.js`, `server/window.py`, `server/notify.py`, `tests/test_notify.py`
+- Check: `.md font[size="7"]` in `web/css/app.css`
+- Commits: `f633fea`
+
 ### 66. Own colours over any theme, fonts, borders and spacing (2026-12-30)
 Settings, Look: change the background, sidebar, frame, boxes, borders, text and highlight colours of any theme. Each theme keeps its own changes
 and its file is never written to. Also text and code fonts, line spacing, chat width, border type and thickness, corners, space between panes.
