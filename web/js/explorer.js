@@ -1,0 +1,82 @@
+// The sidebar: chats grouped by folder, and the file tree of the folder in view.
+import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, samePath, isAbs, mobile, size } from './util.js';
+import { S, on, emit, saveSetting } from './store.js';
+import * as L from './layout.js';
+import { openFile, currentSession } from './chat.js';
+import { openGit } from './git.js';
+import { openPage } from './panels.js';
+import { newTerm } from './term.js';
+
+export let folder = localStorage.getItem('folder') || '';
+const openDirs = new Set(JSON.parse(localStorage.getItem('open-dirs') || '[]'));
+export function setFolder(p) { if (!p || (folder && samePath(folder, p))) return; folder = p; localStorage.setItem('folder', p); drawTree(); emit('folderchange', p); }
+on('folder', p => { setFolder(p); });
+
+export async function newChat(o = {}) {
+  const cwd = o.cwd || folder || S.settings.recent_folders[0] || await chooseFolder(); if (!cwd) return;
+  const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); emit('rows'); closeSide();
+  return L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here');
+}
+export const closeSide = () => document.body.classList.remove('side-open');
+
+/** A folder browser that works the same on the desktop and the phone. */
+export function chooseFolder(start) {
+  return new Promise(res => {
+    let at = start || folder || S.home, picked = null;
+    const list = h('div.flist'), path = h('input', { type: 'text', 'aria-label': 'Folder', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); go(path.value); } } });
+    const go = guard(async p => { const t = await api('tree?' + q({ path: p })); at = t.path; path.value = at; list.replaceChildren(t.parent ? h('button', { type: 'button', onclick: () => go(t.parent) }, icon('up'), 'Up') : '', ...t.entries.filter(e => e.dir && !e.dim).map(e => h('button', { type: 'button', onclick: () => go(join(at, e.name)) }, icon('folder'), e.name))); list.scrollTop = 0; });
+    const d = h('dialog.wide', h('h2', 'Choose a folder'), S.settings.recent_folders.length ? h('div.row.wrap', S.settings.recent_folders.slice(0, 6).map(f => h('button.chip', { title: f, onclick: () => { picked = f; d.close(); } }, base(f)))) : null, path, list,
+      h('div.row', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('span.grow'), h('button', { onclick: () => d.close() }, 'Cancel'), h('button.primary', { onclick: () => { picked = at; d.close(); } }, 'Use this folder')));
+    d.onclose = () => { d.remove(); res(picked); }; document.body.append(d); d.showModal(); go(at);
+  });
+}
+
+export function newMenu(at) {
+  const cwd = folder || S.home;
+  menu(at, [{ label: 'New chat', hint: 'n', run: () => newChat() }, { label: 'New chat in another folder', run: async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } } }, S.settings.accounts.length > 1 && { head: 'New chat as' }, ...(S.settings.accounts.length > 1 ? S.settings.accounts.map(a => ({ label: a.name, run: () => newChat({ account: a.id }) })) : []), null,
+    { label: 'Terminal', hint: 't', run: () => newTerm(cwd, 'here') }, { label: 'Claude Code in a terminal', run: () => newTerm(cwd, 'here', 'claude') }, { label: 'Git and GitHub', hint: 'g', run: () => openGit(cwd, 'here') }, null, { label: 'Continue an earlier conversation', hint: 'from the terminal', run: past }].filter(x => x !== false));
+}
+export async function past() {
+  toast('Looking for conversations'); const all = await api('history'), list = h('div.flist'), f = h('input', { type: 'search', placeholder: 'Filter', 'aria-label': 'Filter', oninput: () => draw() });
+  const d = h('dialog.wide', h('h2', 'Earlier conversations'), f, list, h('div.row.end', h('button', { onclick: () => d.close() }, 'Close')));
+  const draw = () => { const w = f.value.toLowerCase(); const m = all.filter(c => (c.title + c.cwd).toLowerCase().includes(w)); list.replaceChildren(...(m.length ? m.map(c => h('button.two', { onclick: guard(async () => { const s = await api('history/open', c); S.sessions.set(s.id, s); d.close(); closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }); }) }, h('span', c.title), h('small.muted', `${base(c.cwd)}, ${ago(c.updated)}`))) : [h('p.muted', 'None found.')])); };
+  d.onclose = () => d.remove(); document.body.append(d); draw(); d.showModal();
+}
+
+// ---- drawing ---------------------------------------------------------------
+const chats = h('div.chats'), tree = h('div.tree', { role: 'tree', 'aria-label': 'Files' }), fhead = h('div.fhead');
+export function mount() {
+  $('#side').append(h('header', h('img', { src: '/icon.svg', alt: '' }), h('b', 'parachute'), h('span.grow'), ib('search', 'Search everything (Ctrl+K)', () => emit('palette')), ib('plus', 'New', e => newMenu(e.currentTarget))),
+    h('div.half', chats), h('div.half.files', fhead, tree), h('footer', ib('git', 'Git and GitHub (Space g)', () => { closeSide(); openGit(folder || S.home); }), ib('term', 'Terminal (Space t)', () => { closeSide(); guard(newTerm)(folder || S.home); }), ib('usage', 'Usage (Space u)', () => { closeSide(); openPage('usage'); }), ib('skill', 'Skills', () => { closeSide(); openPage('skills'); }), h('span.grow'), ib('phone', 'Phone', () => { closeSide(); openPage('settings', 'phone'); }), ib('gear', 'Settings', () => { closeSide(); openPage('settings', 'look'); })));
+  on('rows', drawChats); on('status', drawChats); on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
+  on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(drawTree, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
+  drawChats(); drawTree();
+}
+let tm, cq = 0;
+function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() => {
+  const act = L.activeTab(), by = new Map(); for (const s of [...S.sessions.values()].sort((a, b) => b.updated - a.updated)) { const k = s.cwd.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
+  chats.replaceChildren(...(by.size ? [...by.values()].map(list => { const cwd = list[0].cwd; return h('section', h('button.dir', { title: cwd, onclick: () => setFolder(cwd) }, base(cwd)), list.slice(0, 12).map(s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, draggable: false }, h('button', { title: s.title, onclick: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }); }, onauxclick: e => { if (e.button === 1) L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, h('span.st', s.status === 'waiting' ? '!' : s.status === 'idle' ? '' : h('span.spin')), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'needs you' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, [
+    { label: 'Open beside', run: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: s.title }], ok: 'Rename' }); if (x) await api('sessions/' + s.id, { title: x.t }, 'PATCH'); } },
+    { label: 'Archive', hint: 'hide, keep the record', run: async () => { const t = L.allTabs().find(t => t.key === s.id); if (t) await L.close(t.id); await api('sessions/' + s.id, { archived: true }, 'PATCH'); } }, { label: 'Delete', bad: true, run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. Claude Code’s own transcript stays until it expires.', ok: 'Delete', bad: true })) await api('sessions/' + s.id, undefined, 'DELETE'); } }]))))); }) : [h('p.muted', 'No chats yet.')]));
+}); }
+
+async function drawTree() {
+  if (!folder) { fhead.replaceChildren(h('button.dir', { onclick: guard(async () => setFolder(await chooseFolder())) }, 'Open a folder')); tree.replaceChildren(); return; }
+  fhead.replaceChildren(h('button.dir', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, on: samePath(f, folder), run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)), h('span.grow'), ib('plus', 'New file or folder', e => create(e.currentTarget, folder)), ib('reload', 'Refresh', drawTree));
+  const y = tree.scrollTop, kids = await branch(folder, 0).catch(e => [h('p.muted', e.message)]); tree.replaceChildren(...kids); tree.scrollTop = y;
+}
+async function branch(dir, depth) {
+  const t = await api('tree?' + q({ path: dir }));
+  return (await Promise.all(t.entries.map(async e => {
+    const p = join(dir, e.name), open = e.dir && openDirs.has(p.toLowerCase());
+    const b = h('button.node', { class: (e.dir ? 'd ' : '') + (e.dim ? 'dim' : ''), role: 'treeitem', 'aria-expanded': e.dir ? String(open) : null, title: e.dir ? p : `${p}\n${size(e.size)}`, style: { '--d': depth }, onclick: guard(async () => { if (e.dir) { openDirs[open ? 'delete' : 'add'](p.toLowerCase()); localStorage.setItem('open-dirs', JSON.stringify([...openDirs].slice(-300))); await drawTree(); } else { closeSide(); openFile(p, { where: L.activeTab()?.kind === 'file' ? 'here' : 'side' }); } }),
+      oncontextmenu: x => { x.preventDefault(); nodeMenu(x, p, e); } }, h('i', e.dir ? (open ? '▾' : '▸') : ''), e.name);
+    return [b, ...(open ? await branch(p, depth + 1).catch(() => []) : [])];
+  }))).flat();
+}
+const create = (at, dir) => menu(at, [['touch', 'New file'], ['mkdir', 'New folder']].map(([op, label]) => ({ label, run: async () => { const r = await dialog({ title: label, fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (!r?.n) return; const x = await api('fs', { op, path: join(dir, r.n) }); await drawTree(); if (op === 'touch') openFile(x.path); } })));
+function nodeMenu(at, p, e) {
+  menu(at, [!e.dir && { label: 'Open here', run: () => openFile(p, { where: 'here' }) }, !e.dir && { label: 'Open beside', run: () => openFile(p, { where: 'right' }) }, { label: 'Mention in chat', run: () => { const c = currentSession()?.cwd; emit('mention', c && p.toLowerCase().startsWith(c.toLowerCase() + '\\') ? p.slice(c.length + 1).replace(/\\/g, '/') : p); } }, e.dir && { label: 'New chat here', run: () => newChat({ cwd: p }) }, e.dir && { label: 'New file or folder', run: () => create(at, p) }, null,
+    S.vscode && { label: 'Open in VS Code', run: () => api('open', { path: p, how: 'vscode' }) }, !e.dir && { label: 'Open in browser', run: () => api('open', { path: p, how: 'browser' }) }, { label: 'Show in File Explorer', run: () => api('open', { path: p, how: 'reveal' }) }, null,
+    { label: 'Rename', run: async () => { const r = await dialog({ title: 'Rename', fields: [{ name: 'n', label: 'Name', value: e.name }], ok: 'Rename' }); if (r?.n && r.n !== e.name) { await api('fs', { op: 'rename', path: p, name: r.n }); drawTree(); } } }, { label: 'Move to Recycle Bin', bad: true, run: async () => { if (await dialog({ title: `Move ${e.name} to the Recycle Bin?`, ok: 'Move', bad: true })) { await api('fs', { op: 'trash', path: p }); drawTree(); } } }].filter(x => x !== false && x !== undefined));
+}
