@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refuses a commit whose staged content holds personal details or secrets.
+# Private patterns (one extended regex per line) live outside the repo.
+P="${PARACHUTE_DATA:-$LOCALAPPDATA/Parachute}/private-patterns.txt"
+added=$(git diff --cached -U0 --no-color | grep '^+' | grep -v '^+++')
+bad=$(printf '%s\n' "$added" | grep -nE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY' )
+[ -f "$P" ] && bad="$bad$(printf '%s\n' "$added" | grep -niE -f "$P")"
+if [ -n "$bad" ]; then echo "Blocked: staged lines look personal or secret:"; printf '%s\n' "$bad" | cut -c1-160; exit 1; fi
