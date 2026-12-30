@@ -38,6 +38,11 @@ def path(sid, name):
     return p
 
 
+def copy(sid, to):
+    if (BASE / sid).is_dir():
+        shutil.copytree(BASE / sid, BASE / to, dirs_exist_ok=True)
+
+
 def forget(sid):
     if re.fullmatch(r"[0-9a-f-]{36}", sid):
         shutil.rmtree(BASE / sid, ignore_errors=True)
