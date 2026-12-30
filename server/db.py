@@ -1,0 +1,84 @@
+"""SQLite store: settings, sessions, recorded events, per-turn usage, paired devices."""
+import json
+import sqlite3
+import time
+
+from .config import DB, DEFAULTS
+
+SCHEMA = """
+create table if not exists kv(k text primary key, v text);
+create table if not exists sessions(
+  id text primary key, title text, cwd text, account text, model text, effort text,
+  mode text, lean integer, created real, updated real, archived integer default 0,
+  started integer default 0, context integer default 0, window integer default 0,
+  resume_path text default '');
+create table if not exists events(
+  sid text, seq integer, ts real, body text, primary key(sid, seq)) without rowid;
+create table if not exists turns(
+  sid text, ts real, account text, kind text, model text, input integer, output integer,
+  cache_read integer, cache_write integer, cost real);
+create index if not exists turns_ts on turns(ts);
+create index if not exists turns_sid on turns(sid);
+create table if not exists devices(hash text primary key, name text, created real, seen real);
+"""
+
+
+class Store:
+    def __init__(self, path=DB):
+        self.c = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        self.c.row_factory = sqlite3.Row
+        self.c.execute("pragma journal_mode=wal")
+        self.c.execute("pragma synchronous=normal")
+        self.c.executescript(SCHEMA)
+
+    def all(self, q, *a):
+        return [dict(r) for r in self.c.execute(q, a)]
+
+    def one(self, q, *a):
+        r = self.c.execute(q, a).fetchone()
+        return dict(r) if r else None
+
+    def run(self, q, *a):
+        self.c.execute(q, a)
+
+    # settings
+    def get(self, k):
+        r = self.one("select v from kv where k=?", k)
+        return json.loads(r["v"]) if r else DEFAULTS.get(k)
+
+    def set(self, k, v):
+        self.run("insert or replace into kv values(?,?)", k, json.dumps(v))
+
+    def settings(self):
+        return {k: self.get(k) for k in DEFAULTS}
+
+    # sessions
+    def update(self, sid, **f):
+        cols = ",".join(f"{k}=?" for k in f)
+        self.run(f"update sessions set {cols} where id=?", *f.values(), sid)
+
+    def add_event(self, sid, body):
+        seq = self.one("select coalesce(max(seq),0)+1 n from events where sid=?", sid)["n"]
+        self.run("insert into events values(?,?,?,?)", sid, seq, time.time(),
+                 json.dumps(body, ensure_ascii=False))
+        return seq
+
+    def events(self, sid, before=0, limit=400):
+        """The newest `limit` events, oldest first; pass `before` to page back."""
+        rows = self.all("select seq,ts,body from events where sid=? and (?=0 or seq<?) "
+                        "order by seq desc limit ?", sid, before, before, limit)
+        return [{"seq": r["seq"], "ts": r["ts"], **json.loads(r["body"])} for r in reversed(rows)]
+
+    # usage
+    def add_turn(self, sid, account, kind, model_usage):
+        for model, u in (model_usage or {}).items():
+            self.run("insert into turns values(?,?,?,?,?,?,?,?,?,?)", sid, time.time(), account,
+                     kind, model, u.get("inputTokens", 0), u.get("outputTokens", 0),
+                     u.get("cacheReadInputTokens", 0), u.get("cacheCreationInputTokens", 0),
+                     u.get("costUSD", 0))
+
+    def totals(self, sid=None):
+        q = ("select coalesce(sum(input),0) input, coalesce(sum(output),0) output, "
+             "coalesce(sum(cache_read),0) cache_read, coalesce(sum(cache_write),0) cache_write, "
+             "coalesce(sum(cost),0) cost from turns ")
+        return self.one(q + "where sid=?", sid) if sid else self.one(q)
