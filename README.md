@@ -23,6 +23,7 @@ In a Git clone it runs from the clone instead, and `git pull` then the installer
 - **Chats.** Several at once. Keep typing while Claude works, point back at an earlier message, and approve each change from a diff.
 - **Highlight to ask.** Select text anywhere and ask, explain or rewrite it. These quick asks use a small model and stay out of the main chat.
 - **Files.** Code, Markdown, HTML, PDF, images, notebooks, Word, Excel and PowerPoint open beside the chat, in VS Code or in the browser.
+- **Web pages.** Right-click a link to open it beside the chat. The address bar also searches Google.
 - **Slides.** Click text on a slide to edit it. Formatting is kept.
 - **Pictures.** Paste, take or attach one, circle the part that matters, and send it.
 - **Dictation.** Speech is turned into text on your computer. The first use downloads a 480 MB model.

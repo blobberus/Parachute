@@ -47,6 +47,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Slides, Word, Excel | `server/slides.py`, `server/office.py`, `web/js/slides.js` |
 | Git and GitHub | `server/gitops.py`, `web/js/git.js` |
 | Terminals | `server/terminal.py`, `web/js/term.js` |
+| Web pages in a tab, link menu | `webpane.py` (desktop window), `web/js/web.js` |
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
 | Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` in `panels.js` |
@@ -87,6 +88,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Server to client: one WebSocket (`/ws`) with a `ch` field. `store.js` turns messages into events.
 - Accounts are separate `CLAUDE_CONFIG_DIR` folders. Changing a chat's account resumes the same transcript with `--allow-account-switch`.
 - One account is in use (`kv.account`). `Manager.use` moves every chat with `own=0` to it and stops nothing: `Session.start` restarts a chat's process on the new account at its next message, once it is idle. `own=1` is a chat whose account was picked for it alone. Usage is booked to `ran_as`, the account that really answered.
+- A web page tab is a second WebView2 control laid over its tab, in the window's own browser process with a separate profile (`web`), so sites never get Parachute's cookie. It covers anything HTML draws, so it hides while a menu or dialog overlaps it: add new overlays to `OVER` in `web.js`. Hidden tabs are suspended. Claude's window tool cannot open pages on purpose: an address can carry data out without a permission prompt.
 - Skills live in one private plugin folder passed with `--plugin-dir`, so every account has them.
 - Every request needs a device cookie from a single-use code, a known Host, and a matching Origin. Previews run in a sandbox with an opaque origin.
 - Plan limits come from the `get_usage` control request on a short-lived `claude` process. No message is sent, so it costs no tokens.
