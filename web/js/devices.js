@@ -50,7 +50,15 @@ export function deviceMenu(at) {
   if (!S.peers.length) return openPage('devices');
   menu(at, [{ head: 'Show the chats of' }, { label: HOME, hint: 'this computer', on: !S.device && !remote, run: () => useDevice() }, ...S.peers.map(p => ({ label: p.name, hint: p.id in roles ? roles[p.id] ? 'full control' : 'view only' : '', on: p.id === (remote || S.device), run: () => useDevice(p.id) })), null, { label: 'Manage devices', run: () => openPage('devices') }]);
 }
-export const deviceSwitch = () => h('button.dev', { class: S.device || remote ? 'far' : '', title: remote ? `Working on ${deviceName()}, with full control. Click to switch.` : S.device ? `Looking at ${deviceName()}. Click to switch.` : 'On this computer. Click to look at another device (Space d).', 'aria-label': `Device: ${deviceName()}. Switch`, 'aria-haspopup': 'menu', onclick: e => deviceMenu(e.currentTarget) }, icon('screen'), h('span', deviceName()));
+/** The next computer in the list, then back to this one (Ctrl+D). */
+let going = false;
+export async function nextDevice() {
+  if (!S.peers.length) return openPage('devices'); if (going) return;
+  const all = ['', ...S.peers.map(p => p.id)], id = all[(all.indexOf(remote || S.device || '') + 1) % all.length];
+  going = true; toast('Now on ' + (S.peers.find(p => p.id === id)?.name || HOME));
+  try { await useDevice(id); } finally { going = false; }
+}
+export const deviceSwitch = () => h('button.dev', { class: S.device || remote ? 'far' : '', title: remote ? `Working on ${deviceName()}, with full control. Click to switch.` : S.device ? `Looking at ${deviceName()}. Click to switch.` : 'On this computer. Click to look at another device (Space d), or press Ctrl+D for the next one.', 'aria-label': `Device: ${deviceName()}. Switch`, 'aria-haspopup': 'menu', onclick: e => deviceMenu(e.currentTarget) }, icon('screen'), h('span', deviceName()));
 
 // ---- following another computer ------------------------------------------------
 // One question is kept open and is answered when something changes there. None while this window is hidden.

@@ -15,7 +15,7 @@ from System.Windows.Forms import Keys
 
 WEB = re.compile(r"https?://[^\s]+", re.I)
 # With Ctrl, while a page has the keyboard. The names are those of web/js/keys.js.
-KEYS = {Keys.L: "address", Keys.W: "w", Keys.T: "t", Keys.N: "n", Keys.Tab: "tab", Keys.O: "o", Keys.B: "b", Keys.K: "p", Keys.H: "h", Keys.Oemcomma: ",",
+KEYS = {Keys.L: "address", Keys.W: "w", Keys.T: "t", Keys.N: "n", Keys.Tab: "tab", Keys.O: "o", Keys.B: "b", Keys.K: "p", Keys.H: "h", Keys.D: "d", Keys.Oemcomma: ",",
         Keys.Oemtilde: "`", Keys.PageDown: "pagedown", Keys.PageUp: "pageup", **{getattr(Keys, f"D{n}"): str(n) for n in range(1, 10)}}
 SHIFTED = {Keys.T: "shift+t", Keys.W: "shift+w", Keys.N: "shift+n", Keys.Tab: "shift+tab"}
 
