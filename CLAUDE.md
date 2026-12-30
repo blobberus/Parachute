@@ -69,7 +69,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` and `setPace` (the even-pace mark) in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py`; the logo inside the app is `logo` in `util.js` and follows the theme |
 | Parallel chats | `Manager.parallel`, `snapshot`, `seed` in `sessions.py`; `parallel`, `chatMenu` in `chat.js`; the card in `ask.js` |
-| Projects, their folder limits | `server/projects.py` (`limit`), `folders()` in `sessions.py`, `web/js/projects.js` |
+| Projects, their folder limits, deleting one | `server/projects.py` (`limit`), `delete_project` in `app.py`, `folders()` in `sessions.py`, `web/js/projects.js` |
 | What Claude can open in the window | `server/window.py`, `web/js/remote.js` |
 | Pins | `pinned` in `sessions`, the `pinned_projects` setting, `drawChats` in `explorer.js` |
 | Importing earlier conversations | `server/history.py` |

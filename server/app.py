@@ -560,7 +560,29 @@ async def project_act(req):
     if b["op"] == "add":
         await off(projects.add_file, b["path"], b["name"], b["data"])
         return json_out(await off(projects.view, b["path"]))
+    if b["op"] == "delete":
+        return json_out(await delete_project(req.app, b["path"]))
     raise ValueError("Unknown operation")
+
+
+async def delete_project(app, path):
+    """The project folder (instructions, reference files) goes to the Recycle Bin; linked folders are not touched.
+    Its chats are archived, so their record stays. Refused while one of them is working, so nothing is cut off."""
+    m, p = app["mgr"], projects.check(path)
+    root, norm = os.path.normcase(str(p)), lambda c: os.path.normcase(os.path.normpath(c or "."))
+    chats = [r["id"] for r in m.db.all("select id, cwd from sessions") if (c := norm(r["cwd"])) == root or c.startswith(root + os.sep)]
+    busy = [sid for sid in chats if sid in m.open and (m.open[sid].status != "idle" or m.open[sid].agents)]
+    if busy:
+        raise ValueError("A chat in this project is still working. Let it finish or stop it, then delete the project.")
+    for sid in chats:
+        if sid in m.open:
+            await m.open[sid].stop()                     # an idle process there holds the folder open
+        m.db.update(sid, archived=1)
+        m.push_session(sid)
+    from send2trash import send2trash
+    await off(send2trash, str(p))
+    app["hub"].send(ch="projects", projects=await off(projects.listing))
+    return {"archived": len(chats)}
 
 
 # ---- files ------------------------------------------------------------------

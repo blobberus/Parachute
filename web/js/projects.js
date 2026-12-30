@@ -1,9 +1,9 @@
 // Projects: shared instructions and reference files for a set of chats.
 import { h, put, api, q, ib, dialog, toast, guard, size, base, ago, touch, samePath, remote } from './util.js';
-import { S, on, myChats, saveSetting } from './store.js';
+import { S, on, emit, myChats, saveSetting } from './store.js';
 import * as L from './layout.js';
 import { openFile } from './chat.js';
-import { newChat, chooseFolder, setFolder } from './explorer.js';
+import { newChat, chooseFolder, setFolder, folder } from './explorer.js';
 
 export const openProjects = () => L.open({ kind: 'projects', key: 'projects', title: 'Projects' }, 'here');
 on('openprojects', openProjects);
@@ -16,14 +16,25 @@ export const createProject = guard(async (folders = []) => {
 export const projectMenu = p => [{ label: 'Open', run: () => openProject(p) }, { label: 'New chat', run: () => newChat({ cwd: p.path }) },
   { label: pinnedProject(p.path) ? 'Unpin' : 'Pin to the top', run: () => saveSetting('pinned_projects', pinnedProject(p.path) ? S.settings.pinned_projects.filter(x => !samePath(x, p.path)) : [...S.settings.pinned_projects, p.path]) },
   { label: 'Link a folder', run: async () => { const f = await chooseFolder(); if (!f) return; const v = await api('projects?' + q({ path: p.path })); if (!v.folders.some(x => samePath(x.path, f))) await api('projects', { op: 'update', path: p.path, folders: [...v.folders, { path: f, access: 'edit' }] }); openProject(p); } },
-  !remote && null, !remote && { label: 'Show in File Explorer', run: () => api('open', { path: p.path, how: 'reveal' }) }].filter(x => x !== false);
+  !remote && null, !remote && { label: 'Show in File Explorer', run: () => api('open', { path: p.path, how: 'reveal' }) }, null, { label: 'Delete project', bad: true, run: () => deleteProject(p) }].filter(x => x !== false);
+const within = (c, root) => samePath(c, root) || c.toLowerCase().replace(/\//g, '\\').startsWith(root.toLowerCase().replace(/\//g, '\\').replace(/\\$/, '') + '\\');
+/** The project's own folder goes to the Recycle Bin; linked folders stay, and its chats are archived, not deleted. */
+export const deleteProject = guard(async p => {
+  const n = [...S.sessions.values()].filter(s => !s.archived && within(s.cwd, p.path)).length;
+  if (!await dialog({ title: `Delete the project ${p.name}?`, text: `Its instructions and reference files go to the Recycle Bin. Linked folders are not touched.${n ? ` Its ${n} chat${n > 1 ? 's are' : ' is'} archived: hidden, with the record kept.` : ''}`, ok: 'Delete', bad: true })) return;
+  await api('projects', { op: 'delete', path: p.path });
+  if (pinnedProject(p.path)) await saveSetting('pinned_projects', S.settings.pinned_projects.filter(x => !samePath(x, p.path)));
+  for (const t of L.allTabs().filter(t => t.kind === 'project' && samePath(t.key, p.path))) await L.close(t.id);
+  if (folder && within(folder, p.path)) setFolder(S.home);
+  S.projects = S.projects.filter(x => !samePath(x.path, p.path)); emit('projectsgone'); toast(`Deleted ${p.name}`);
+});
 export const openProject = p => { setFolder(p.path); return L.open({ kind: 'project', key: p.path, title: p.name }, 'here'); };
 
 L.register('projects', { icon: 'folder', open(tab, el) {
   const b = h('div.page'); el.append(b);
   const load = guard(async () => { const list = await api('projects'); put(b, h('div.row', h('h1', 'Projects'), h('span.grow'), h('button.primary', { onclick: () => createProject() }, 'New project')), h('p.muted', 'Give a set of chats the same instructions, reference files and folders.'),
     h('section', list.sort((x, y) => pinnedProject(y.path) - pinnedProject(x.path)).map(p => { const n = myChats().filter(s => s.cwd.toLowerCase() === p.path.toLowerCase()); return h('div.srow', h('button.pname', { onclick: () => openProject(p) }, h('b', p.name), h('p.muted', n.length ? `${n.length} chat${n.length > 1 ? 's' : ''}, last ${ago(Math.max(...n.map(s => s.updated)))}` : 'No chats yet')), ib('pin', pinnedProject(p.path) ? 'Unpin' : 'Pin to the top', () => projectMenu(p)[2].run(), pinnedProject(p.path) ? 'on' : ''), h('button', { onclick: () => newChat({ cwd: p.path }) }, 'New chat')); }), !list.length && h('p.muted', 'None yet. They are kept in Documents, Parachute Projects.'))); });
-  const off = on('settings', () => { if (!el.hidden) load(); }); load(); return { show: load, close: off };
+  const offs = ['settings', 'projectsgone'].map(k => on(k, () => { if (!el.hidden) load(); })); load(); return { show: load, close: () => offs.forEach(f => f()) };
 } });
 
 L.register('project', { icon: 'folder', open(tab, el) {
@@ -46,7 +57,7 @@ L.register('project', { icon: 'folder', open(tab, el) {
           h('button', { onclick: guard(async () => { await up({ folders: p.folders.filter(x => x !== f) }); draw(); }) }, 'Unlink'))),
         h('div.srow', h('div', h('b', 'Only these folders'), h('p.muted', p.only ? 'Claude’s file tools are blocked everywhere else.' : 'Off: Claude may ask to use other folders.')), h('label.switch', h('input', { type: 'checkbox', checked: p.only, 'aria-label': 'Only these folders', onchange: guard(async e => { await up({ only: e.target.checked }); draw(); }) }))),
         p.only || p.folders.some(f => f.access === 'read') ? h('p.muted', 'Terminal commands can reach any folder, so in this project each one asks you first.') : null),
-      h('section', h('h2', 'Chats'), chats.map(s => h('button.lrow', { onclick: () => L.open({ kind: 'chat', key: s.id, title: s.title }) }, h('span', s.title), h('small.muted', ago(s.updated)))), !chats.length && h('p.muted', 'None yet.')));
+      h('section', h('h2', 'Chats'), chats.map(s => h('button.lrow', { onclick: () => L.open({ kind: 'chat', key: s.id, title: s.title }) }, h('span', s.title), h('small.muted', ago(s.updated)))), !chats.length && h('p.muted', 'None yet.')), h('section', h('div.row', h('span.grow'), h('button.bad', { onclick: () => deleteProject(p) }, 'Delete project'))));
   }
   el.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); el.classList.add('dropping'); } }; el.ondragleave = () => el.classList.remove('dropping'); el.ondrop = e => { el.classList.remove('dropping'); if (e.dataTransfer.files.length) { e.preventDefault(); add([...e.dataTransfer.files]); } };
   const load = guard(async () => { p = await api('projects?' + q({ path })); if (document.activeElement !== ins) ins.value = p.instructions; draw(); }), off = on('rows', () => { if (p && !el.hidden && !b.contains(document.activeElement)) draw(); });

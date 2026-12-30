@@ -67,3 +67,11 @@ def test_pins_and_project_list_over_http(api, tmp_path):
     b = api("GET", "/api/boot").json
     assert b["sessions"][0]["id"] == s["id"] and b["sessions"][0]["pinned"] == 1
     assert v["path"] in [p["path"] for p in b["projects"]]
+
+
+def test_delete_refuses_anything_but_a_project(api, tmp_path):
+    (tmp_path / "keep.txt").write_text("x")
+    for path in (str(tmp_path), str(projects.HOME)):
+        r = api("POST", "/api/projects", {"op": "delete", "path": path})
+        assert r.status >= 400 and "Not a Parachute project" in r.text
+    assert (tmp_path / "keep.txt").exists()
