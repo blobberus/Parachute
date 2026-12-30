@@ -11,6 +11,8 @@ import './remote.js';
 import './web.js';
 import './links.js';
 import './asks.js';
+import './touch.js';
+import { openFromLink } from './notify.js';
 import './keys.js';
 import { far, deviceSwitch, deviceMenu, useDevice, deviceName } from './devices.js';
 import { openAgents } from './agents.js';
@@ -90,6 +92,7 @@ function drawStart(el) {
   const onScreen = () => watch(L.seen().filter(t => t.kind === 'chat').map(t => t.key)); on('active', onScreen); onScreen();
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active', 'far', 'device']) on(c, drawStatus);
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result') getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
+  openFromLink();
   mobile.addEventListener('change', () => { refresh(); L.render(); drawStatus(); }); on('side', drawStatus);
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
   on('active', () => window.pywebview?.api?.dirty?.(L.dirtyTabs()));
