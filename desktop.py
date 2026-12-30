@@ -1,0 +1,137 @@
+"""The Parachute window. Starts the server if it is not running, opens the app, and stops it on close.
+
+Run with the installed Python:  pythonw desktop.py     (install.ps1 makes a Start Menu shortcut)
+"""
+import ctypes
+import json
+import subprocess
+import sys
+import time
+import urllib.request
+
+import webview
+import win32api
+import win32con
+import win32event
+import win32gui
+import winerror
+
+from server.config import DATA, LAUNCH_KEY, NO_WINDOW, PORT, ROOT, WEB, child_env
+
+URL = f"http://127.0.0.1:{PORT}"
+LOG = DATA / "server.log"
+PLACE = DATA / "window.json"
+TITLE = "Parachute"
+
+
+def say(text, flags=win32con.MB_ICONERROR):
+    return ctypes.windll.user32.MessageBoxW(0, text, TITLE, flags)
+
+
+def alive():
+    try:
+        with urllib.request.urlopen(URL + "/api/health", timeout=1) as r:
+            return json.load(r).get("parachute") is True
+    except (OSError, ValueError):
+        return False
+
+
+def shell_call(**body):
+    body["key"] = LAUNCH_KEY.read_text().strip()
+    req = urllib.request.Request(URL + "/api/launch", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.load(r)
+
+
+def start_server():
+    if alive():
+        return
+    with open(LOG, "w", encoding="utf-8") as log:
+        p = subprocess.Popen([sys.executable, "-m", "server.app"], cwd=ROOT, env=child_env(), stdout=log,
+                             stderr=log, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    end = time.time() + 30
+    while time.time() < end:
+        if alive():
+            return
+        if p.poll() is not None:
+            break
+        time.sleep(0.1)
+    raise RuntimeError(f"The Parachute server did not start.\n\n{LOG.read_text('utf-8', 'replace')[-900:]}")
+
+
+class Bridge:
+    """The page tells the window when a file has unsaved changes."""
+    def __init__(self):
+        self._dirty = 0
+
+    def dirty(self, n):
+        self._dirty = int(n)
+
+
+def place():
+    """Last window position, if it is still on a screen."""
+    try:
+        p = json.loads(PLACE.read_text())
+        if any(s.x <= p["x"] + 60 < s.x + s.width and s.y <= p["y"] + 20 < s.y + s.height for s in webview.screens):
+            return p
+    except (OSError, ValueError, KeyError):
+        pass
+    return {"width": 1440, "height": 900}
+
+
+def open_window():
+    """The other instance's window. Title alone is not enough: a folder tab can be called Parachute too."""
+    found = []
+
+    def look(hwnd, _):
+        if win32gui.GetWindowText(hwnd) == TITLE and win32gui.GetClassName(hwnd).startswith("WindowsForms10."):
+            found.append(hwnd)
+    win32gui.EnumWindows(look, None)
+    return found[0] if found else None
+
+
+def set_icon(win):
+    hwnd = win.native.Handle.ToInt32()
+    for which, size in ((win32con.ICON_SMALL, 16), (win32con.ICON_BIG, 48)):
+        ico = win32gui.LoadImage(0, str(WEB / "icon.ico"), win32con.IMAGE_ICON, size, size, win32con.LR_LOADFROMFILE)
+        win32gui.SendMessage(hwnd, win32con.WM_SETICON, which, ico)
+
+
+def main():
+    mutex = win32event.CreateMutex(None, False, f"Parachute-{PORT}")
+    if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
+        if hwnd := open_window():                             # already open: bring it forward
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE if win32gui.IsIconic(hwnd) else win32con.SW_SHOW)
+            ctypes.windll.user32.SetForegroundWindow(hwnd)    # Windows may refuse; then it only flashes
+        return
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Parachute.App")
+    start_server()
+    bridge = Bridge()
+    win = webview.create_window(TITLE, f"{URL}/pair?code={shell_call(window=True)['code']}", js_api=bridge, text_select=True,
+                                min_size=(420, 480), background_color="#101413", **place())
+
+    def closing():
+        if bridge._dirty and say("A file has unsaved changes. Close anyway?",
+                                 win32con.MB_YESNO | win32con.MB_ICONWARNING) != 6:
+            return False
+        hwnd = win.native.Handle.ToInt32()                    # win.width here would deadlock
+        if win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWNORMAL:
+            x, y, x2, y2 = win32gui.GetWindowRect(hwnd)
+            k = ctypes.windll.user32.GetDpiForWindow(hwnd) / 96
+            PLACE.write_text(json.dumps({"x": round(x / k), "y": round(y / k), "width": round((x2 - x) / k),
+                                         "height": round((y2 - y) / k)}))
+
+    win.events.closing += closing
+    win.events.shown += lambda: set_icon(win)
+    webview.start(private_mode=False, storage_path=str(DATA / "webview"))
+    if not shell_call()["keep"]:
+        shell_call(stop=True)
+    mutex.Close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:                                    # pythonw has no console to show it in
+        say(str(e))
+        raise
