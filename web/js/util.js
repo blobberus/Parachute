@@ -22,6 +22,9 @@ export function h(sel, props, ...kids) {
   return e;
 }
 
+/** Replaces an element's children, skipping null and false so optional parts can be written inline. */
+export const put = (e, ...kids) => e.replaceChildren(...kids.flat(3).filter(k => k != null && k !== false));
+
 export async function api(path, body, method) {
   const r = await fetch('/api/' + path, body === undefined && !method ? {} : {
     method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),

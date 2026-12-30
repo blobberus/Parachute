@@ -1,5 +1,5 @@
 // Monaco, loaded the first time code is opened. Phones get a light reader with a plain editor.
-import { h, highlight, touch } from './util.js';
+import { h, highlight, touch, put } from './util.js';
 import { onTheme, T, mix } from './theme.js';
 import { S, on } from './store.js';
 
@@ -54,7 +54,7 @@ function lite(el, { text, path, line }) {
   const draw = () => {
     const ext = path.split('.').pop().toLowerCase(), html = cur.length < 200000 ? highlight(cur, LANG[ext] || ext) : null;
     const pre = h('pre'), nums = h('pre.nums', { 'aria-hidden': 'true' }, cur.split('\n').map((_, i) => i + 1).join('\n'));
-    if (html) pre.innerHTML = html; else pre.textContent = cur; code.replaceChildren(nums, pre);
+    if (html) pre.innerHTML = html; else pre.textContent = cur; put(code, nums, pre);
   };
   el.append(code, ta); draw();
   const lineAt = (n, o) => { const r = document.createRange(); r.selectNodeContents(code.lastChild); r.setEnd(n, o); return r.toString(); };

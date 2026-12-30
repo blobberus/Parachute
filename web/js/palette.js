@@ -1,5 +1,5 @@
 // Ctrl+K finds files, chats, text and commands. Space, outside a text box, is the leader key.
-import { $, h, api, q, base, join, guard, toast, mobile } from './util.js';
+import { $, h, api, q, base, join, guard, toast, mobile, put } from './util.js';
 import { S, on, emit, saveSetting } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession, switchAccount } from './chat.js';
@@ -23,7 +23,7 @@ export function palette(start = '') {
   open?.close(); let items = [], at = 0, my = 0;
   const input = h('input', { type: 'text', value: start, placeholder: 'File, chat or command.  > searches text', 'aria-label': 'Search', autocomplete: 'off', spellcheck: false }), list = h('div.plist', { role: 'listbox' });
   const d = open = h('dialog.palette', input, list);
-  const draw = () => { list.replaceChildren(...items.map((x, i) => h('button', { class: i === at ? 'on' : '', role: 'option', 'aria-selected': String(i === at), tabIndex: -1, onclick: () => run(i), onpointermove: () => { if (at !== i) { at = i; [...list.children].forEach((c, j) => c.classList.toggle('on', j === i)); } } }, h('span', x.label), h('small', x.hint)))); list.children[at]?.scrollIntoView({ block: 'nearest' }); };
+  const draw = () => { put(list, ...items.map((x, i) => h('button', { class: i === at ? 'on' : '', role: 'option', 'aria-selected': String(i === at), tabIndex: -1, onclick: () => run(i), onpointermove: () => { if (at !== i) { at = i; [...list.children].forEach((c, j) => c.classList.toggle('on', j === i)); } } }, h('span', x.label), h('small', x.hint)))); list.children[at]?.scrollIntoView({ block: 'nearest' }); };
   const run = i => { const x = items[i]; if (!x) return; d.close(); guard(x.run)(); };
   const search = guard(async () => {
     const t = input.value, n = ++my, w = t.toLowerCase().trim(), root = cwd();

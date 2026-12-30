@@ -1,5 +1,5 @@
 // Opens any file in the form that suits it, beside whatever else is open.
-import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch } from './util.js';
+import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put } from './util.js';
 import { S, on, emit } from './store.js';
 import * as L from './layout.js';
 import { offer, dismiss } from './ask.js';
@@ -21,7 +21,7 @@ L.register('file', { icon: 'file', open(tab, el) {
   });
   function tools() {
     const text = f.text != null, p = tab.path, away = !['127.0.0.1', 'localhost'].includes(location.hostname);
-    bar.replaceChildren(h('span.path', { title: p }, p), h('span.grow'), stale && h('button.warn', { onclick: async () => { stale = false; setDirty(false); await load(); } }, 'Changed on disk. Reload'),
+    put(bar, h('span.path', { title: p }, p), h('span.grow'), stale && h('button.warn', { onclick: async () => { stale = false; setDirty(false); await load(); } }, 'Changed on disk. Reload'),
       RENDERED[f.kind] && h('div.seg', ['view', 'code'].map(m => h('button', { class: mode === m ? 'on' : '', onclick: guard(async () => { if (mode === m) return; if (ed) f.text = ed.value(); mode = m; await draw(); }) }, m === 'view' ? 'Preview' : 'Code'))),
       text && mode === 'code' && touch.matches && h('button', { onclick: e => { e.target.textContent = ed.toggle() ? 'Done' : 'Edit'; } }, 'Edit'),
       text && mode === 'code' && h('button', { title: 'Ctrl+S', onclick: save }, 'Save'),
@@ -31,7 +31,7 @@ L.register('file', { icon: 'file', open(tab, el) {
         { label: 'Default app', run: () => openExternal(p, 'app') }, { label: 'Show in File Explorer', run: () => openExternal(p, 'reveal') }].filter(Boolean))));
   }
   async function draw() {
-    ed?.dispose(); ed = null; sub?.close?.(); sub = null; body.className = 'vbody v-' + (mode === 'code' && f.text != null ? 'code' : f.kind); body.replaceChildren(); body.dataset.ask = ''; delete body.dataset.ask; tools();
+    ed?.dispose(); ed = null; sub?.close?.(); sub = null; body.className = 'vbody v-' + (mode === 'code' && f.text != null ? 'code' : f.kind); put(body, ); body.dataset.ask = ''; delete body.dataset.ask; tools();
     const frame = src => h('iframe', { src, title: f.name, referrerPolicy: 'no-referrer', ...(f.kind === 'pdf' ? {} : { sandbox: 'allow-scripts allow-forms allow-popups allow-modals' }) });
     const doc = el => { el.dataset.ask = f.name; el.dataset.path = f.path; return el; };
     if (mode === 'code' && f.text != null) {
@@ -78,8 +78,8 @@ function sheets(el, list) {
     const rows = list[at].rows, w = Math.max(1, ...rows.slice(0, 500).map(r => r.length)), numeric = Array.from({ length: w }, (_, c) => { const v = rows.slice(1, 40).map(r => r[c]).filter(Boolean); return v.length && v.every(x => /^[-+$€£]?[\d,]*\.?\d+%?$/.test(x)); });
     const col = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + i % 26), tb = h('tbody'); let n = 0;
     const more = () => { tb.append(...rows.slice(n, n + 200).map((r, i) => h('tr', h('th', String(n + i + 1)), Array.from({ length: w }, (_, c) => h('td', { class: numeric[c] ? 'num' : '' }, r[c] ?? ''))))); n += 200; };
-    more(); t.replaceChildren(h('table', h('thead', h('tr', h('th'), Array.from({ length: w }, (_, i) => h('th', col(i))))), tb)); t.onscroll = () => { if (n < rows.length && t.scrollTop + t.clientHeight > t.scrollHeight - 400) more(); };
-    tabs.replaceChildren(...(list.length > 1 ? list.map((s, i) => h('button', { class: i === at ? 'on' : '', onclick: () => { at = i; draw(); } }, s.name)) : []), h('small.muted', `${rows.length} rows${list[at].total > rows.length ? ` of ${list[at].total}` : ''}`));
+    more(); put(t, h('table', h('thead', h('tr', h('th'), Array.from({ length: w }, (_, i) => h('th', col(i))))), tb)); t.onscroll = () => { if (n < rows.length && t.scrollTop + t.clientHeight > t.scrollHeight - 400) more(); };
+    put(tabs, ...(list.length > 1 ? list.map((s, i) => h('button', { class: i === at ? 'on' : '', onclick: () => { at = i; draw(); } }, s.name)) : []), h('small.muted', `${rows.length} rows${list[at].total > rows.length ? ` of ${list[at].total}` : ''}`));
   };
   el.append(t, tabs); draw();
 }

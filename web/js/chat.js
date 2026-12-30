@@ -1,5 +1,5 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
-import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch } from './util.js';
+import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put } from './util.js';
 import { S, on, wsSend } from './store.js';
 import * as L from './layout.js';
 
@@ -49,7 +49,7 @@ L.register('chat', { icon: 'chat', open(tab, el) {
     if (ev.t === 'done') {
       const t = tools.get(ev.id); if (!t) return null; t.done = ev;
       const st = t.d.querySelector('.st'); st.textContent = ev.error ? '✗' : '✓'; st.className = 'st ' + (ev.error ? 'bad' : 'ok');
-      if (t.drawn) { t.d.querySelector('.tbody').replaceChildren(...toolBody(t.ev, ev, cwd)); }
+      if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd)); }
       return null;
     }
     if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`)); }
@@ -102,9 +102,9 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
   function draw() {
     const r = row(), busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
-    sendB.replaceChildren(icon(busy && !input.value.trim() ? 'stop' : 'up')); sendB.setAttribute('aria-label', busy && !input.value.trim() ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
+    put(sendB, icon(busy && !input.value.trim() ? 'stop' : 'up')); sendB.setAttribute('aria-label', busy && !input.value.trim() ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
     const set = (k, v) => guard(() => api('sessions/' + sid, { [k]: v }, 'PATCH'))();
-    chips.replaceChildren(
+    put(chips, 
       h('button.chip', { title: 'Model. Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, S.catalog.models.length ? S.catalog.models.map(m => ({ label: m.displayName, hint: m.description, on: m.value === r.model, run: () => set('model', m.value) })) : ['default', 'opus', 'sonnet', 'haiku'].map(m => ({ label: m, on: m === r.model, run: () => set('model', m) }))) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
       h('button.chip', { title: 'Effort: how long Claude thinks', onclick: e => menu(e.currentTarget, ['low', 'medium', 'high', 'xhigh', 'max'].filter(x => !model?.supportedEffortLevels || model.supportedEffortLevels.includes(x)).map(x => ({ label: x, on: x === r.effort, run: () => set('effort', x) }))) }, r.effort ? r.effort + ' effort' : 'auto effort'),
       h('button.chip', { title: 'What Claude may do without asking', onclick: e => menu(e.currentTarget, [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']].map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set('mode', v) }))) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
@@ -119,7 +119,7 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   async function submit() {
     const text = input.value.trim(), busy = row().status && row().status !== 'idle';
     if (!text && !images.length) { if (busy) wsSend({ do: 'interrupt', sid }); return; }
-    wsSend({ do: 'send', sid, text, images }); images = []; thumbs.replaceChildren(); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
+    wsSend({ do: 'send', sid, text, images }); images = []; put(thumbs, ); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
   }
   sendB.onclick = submit;
   input.value = localStorage.getItem('draft-' + sid) || '';
@@ -151,14 +151,14 @@ L.register('chat', { icon: 'chat', open(tab, el) {
     else if (f) { const r = await api('find?' + q({ root: row().cwd, q: f[1] })).catch(() => []); items = r.slice(0, 20).map(p => ({ label: p, put: '@' + p + ' ', from: at - f[1].length - 1 })); }
     if (my !== sq) return;
     sug.hidden = !items.length;
-    sug.replaceChildren(...items.map((i, n) => h('button', { class: n ? '' : 'on', onclick: () => { input.value = input.value.slice(0, i.from) + i.put + input.value.slice(at); sug.hidden = true; input.focus(); grow(); draw(); } }, h('span', i.label), i.hint && h('small', i.hint))));
+    put(sug, ...items.map((i, n) => h('button', { class: n ? '' : 'on', onclick: () => { input.value = input.value.slice(0, i.from) + i.put + input.value.slice(at); sug.hidden = true; input.focus(); grow(); draw(); } }, h('span', i.label), i.hint && h('small', i.hint))));
   }
 
   // ---- loading
   async function reload() {
     const d = await api(`sessions/${sid}/events`); if (dead) return;
     S.sessions.set(sid, d.row); tools = new Map(); live = null; first = d.events[0]?.seq || 0; older.hidden = first <= 1;
-    list.replaceChildren(...d.events.map(node).filter(Boolean)); perms.replaceChildren(); d.perms.forEach(permCard);
+    put(list, ...d.events.map(node).filter(Boolean)); put(perms, ); d.perms.forEach(permCard);
     if (d.row.status === 'idle') settle();
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
     if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
@@ -169,7 +169,7 @@ L.register('chat', { icon: 'chat', open(tab, el) {
     on('perm_done', m => { if (m.sid === sid) [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
     on('catalog', draw), on('settings', draw), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() === tab.id) { input.value = (input.value ? input.value.trimEnd() + '\n\n' : '') + m.text; L.show(tab.id); grow(); draw(); } })];
-  reload().catch(e => { list.replaceChildren(h('p.msg.notice.err', e.message)); }); setTimeout(grow);
+  reload().catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
   return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => bottom(), close() { dead = true; offs.forEach(f => f()); } };
 } });
 
