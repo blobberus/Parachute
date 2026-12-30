@@ -1,5 +1,5 @@
 // App state and the live connection. Modules subscribe with on(channel, fn).
-import { api, toast } from './util.js';
+import { api, home, toast, remote, via } from './util.js';
 
 export const S = { settings: {}, sessions: new Map(), themes: [], projects: [], catalog: { models: [], commands: [] }, limits: {}, today: null, terms: [], peers: [], device: '', home: '', online: false };
 const subs = {};
@@ -22,21 +22,22 @@ export function wsSend(o) {
 
 export async function load() {
   const b = await api('boot'); if (S.stale && b.stale === false) { location.reload(); return; }
+  if (remote) { b.peers = await home('peers'); b.vscode = false; }
   Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
   emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('terms', {}); if (S.stale !== false) emit('stale');
 }
 
 /** The other computers this account can look at. */
-export const loadPeers = async () => { const b = await api('peers').catch(() => []); S.peers = b; emit('peers'); };
+export const loadPeers = async () => { const b = await home('peers').catch(() => []); S.peers = b; emit('peers'); };
 
 export function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + via + '/ws');
   ws.onopen = async () => {
     const again = tries > 0; tries = 0; S.online = true; told = ''; tell(); emit('online');
     for (const m of queue.splice(0)) ws.send(JSON.stringify(m));
     if (again) { await load().catch(() => {}); emit('resync'); }
   };
-  ws.onclose = () => { S.online = false; emit('online'); setTimeout(connect, Math.min(8000, 400 * 2 ** tries++)); };
+  ws.onclose = () => { S.online = false; emit('online'); if (remote) emit('lost'); setTimeout(connect, Math.min(8000, 400 * 2 ** tries++)); };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.ch === 'row') { if (m.row.archived) S.sessions.delete(m.row.id); else S.sessions.set(m.row.id, m.row); emit('rows'); }
@@ -51,6 +52,12 @@ export function connect() {
     else if (m.ch === 'error') S.stale !== false && /^'\w+'$/.test(m.text) || toast(m.text, true);
     emit(m.ch, m);
   };
+}
+/** While the page works on another computer, news of the chats here still has to reach the user. */
+export function listenHome(n = 0) {
+  const w = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  w.onopen = () => { n = 0; }; w.onclose = () => setTimeout(listenHome, Math.min(30000, 1000 * 2 ** n), n + 1);
+  w.onmessage = e => { if (e.data.startsWith('{"ch": "notify"')) emit('notify', { ...JSON.parse(e.data), home: true }); };
 }
 // iOS drops the socket in the background: reconnect as soon as the app is looked at again.
 addEventListener('visibilitychange', () => { tell(); if (!document.hidden && ws?.readyState > 1) { tries = Math.max(1, tries); } });

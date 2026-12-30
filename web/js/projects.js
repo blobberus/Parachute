@@ -1,5 +1,5 @@
 // Projects: shared instructions and reference files for a set of chats.
-import { h, put, api, q, ib, dialog, toast, guard, size, base, ago, touch, samePath } from './util.js';
+import { h, put, api, q, ib, dialog, toast, guard, size, base, ago, touch, samePath, remote } from './util.js';
 import { S, on, myChats, saveSetting } from './store.js';
 import * as L from './layout.js';
 import { openFile } from './chat.js';
@@ -16,7 +16,7 @@ export const createProject = guard(async (folders = []) => {
 export const projectMenu = p => [{ label: 'Open', run: () => openProject(p) }, { label: 'New chat', run: () => newChat({ cwd: p.path }) },
   { label: pinnedProject(p.path) ? 'Unpin' : 'Pin to the top', run: () => saveSetting('pinned_projects', pinnedProject(p.path) ? S.settings.pinned_projects.filter(x => !samePath(x, p.path)) : [...S.settings.pinned_projects, p.path]) },
   { label: 'Link a folder', run: async () => { const f = await chooseFolder(); if (!f) return; const v = await api('projects?' + q({ path: p.path })); if (!v.folders.some(x => samePath(x.path, f))) await api('projects', { op: 'update', path: p.path, folders: [...v.folders, { path: f, access: 'edit' }] }); openProject(p); } },
-  null, { label: 'Show in File Explorer', run: () => api('open', { path: p.path, how: 'reveal' }) }];
+  !remote && null, !remote && { label: 'Show in File Explorer', run: () => api('open', { path: p.path, how: 'reveal' }) }].filter(x => x !== false);
 export const openProject = p => { setFolder(p.path); return L.open({ kind: 'project', key: p.path, title: p.name }, 'here'); };
 
 L.register('projects', { icon: 'folder', open(tab, el) {

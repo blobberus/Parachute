@@ -1,5 +1,5 @@
 // Dictation into whichever text box is in use. Press the microphone or hold Ctrl+Space.
-import { h, icon, toast, touch } from './util.js';
+import { h, icon, toast, touch, remote } from './util.js';
 import { S } from './store.js';
 
 let rec = null;
@@ -10,6 +10,7 @@ function insert(box, text) {
   box.setRangeText(gap + text, a, box.selectionEnd ?? a, 'end'); box.dispatchEvent(new Event('input', { bubbles: true })); box.focus({ preventScroll: true });
 }
 export async function start(box, { cwd, account } = {}) {
+  if (remote) cwd = account = '';                                          // speech is written down here, whose folders and accounts are others
   if (rec) return stop();
   if (!navigator.mediaDevices?.getUserMedia) {
     toast(touch.matches ? 'Use the microphone on the iPhone keyboard. To use this button instead, turn on HTTPS certificates in your Tailscale admin console, then pair again.' : 'The microphone is not available here.', true); box.focus(); return;

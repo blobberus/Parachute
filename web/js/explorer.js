@@ -1,5 +1,5 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
-import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer, logo } from './util.js';
+import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer, logo, remote } from './util.js';
 import { S, on, emit, myChats, saveSetting, loadLimits, todayOf } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession, chatMenu, useAccount } from './chat.js';
@@ -10,9 +10,10 @@ import { newWeb } from './web.js';
 import { farList } from './devices.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
 
-export let folder = localStorage.getItem('folder') || '';
-const openDirs = new Set(JSON.parse(localStorage.getItem('open-dirs') || '[]'));
-export function setFolder(p) { if (!p || (folder && samePath(folder, p))) return; folder = p; localStorage.setItem('folder', p); drawTree(); emit('folderchange', p); }
+const kept = k => remote ? `${k}@${remote}` : k;                       // each computer has its own folders
+export let folder = localStorage.getItem(kept('folder')) || '';
+const openDirs = new Set(JSON.parse(localStorage.getItem(kept('open-dirs')) || '[]'));
+export function setFolder(p) { if (!p || (folder && samePath(folder, p))) return; folder = p; localStorage.setItem(kept('folder'), p); drawTree(); emit('folderchange', p); }
 on('folder', p => { setFolder(p); });
 
 export async function newChat(o = {}) {
@@ -112,7 +113,7 @@ async function branch(dir, depth) {
   const t = await api('tree?' + q({ path: dir }));
   return (await Promise.all(t.entries.map(async e => {
     const p = join(dir, e.name), open = e.dir && openDirs.has(p.toLowerCase());
-    const b = h('button.node', { class: (e.dir ? 'd ' : '') + (e.dim ? 'dim' : ''), role: 'treeitem', 'aria-expanded': e.dir ? String(open) : null, title: e.dir ? p : `${p}\n${size(e.size)}`, style: { '--d': depth }, onclick: guard(async () => { if (e.dir) { openDirs[open ? 'delete' : 'add'](p.toLowerCase()); localStorage.setItem('open-dirs', JSON.stringify([...openDirs].slice(-300))); await drawTree(); } else { closeSide(); openFile(p, { where: L.activeTab()?.kind === 'file' ? 'here' : 'side' }); } }),
+    const b = h('button.node', { class: (e.dir ? 'd ' : '') + (e.dim ? 'dim' : ''), role: 'treeitem', 'aria-expanded': e.dir ? String(open) : null, title: e.dir ? p : `${p}\n${size(e.size)}`, style: { '--d': depth }, onclick: guard(async () => { if (e.dir) { openDirs[open ? 'delete' : 'add'](p.toLowerCase()); localStorage.setItem(kept('open-dirs'), JSON.stringify([...openDirs].slice(-300))); await drawTree(); } else { closeSide(); openFile(p, { where: L.activeTab()?.kind === 'file' ? 'here' : 'side' }); } }),
       oncontextmenu: x => { x.preventDefault(); nodeMenu(x, p, e); } }, h('i', e.dir ? (open ? '▾' : '▸') : ''), e.name);
     return [b, ...(open ? await branch(p, depth + 1).catch(() => []) : [])];
   }))).flat();
@@ -120,6 +121,6 @@ async function branch(dir, depth) {
 const create = (at, dir) => menu(at, [['touch', 'New file'], ['mkdir', 'New folder']].map(([op, label]) => ({ label, run: async () => { const r = await dialog({ title: label, fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (!r?.n) return; const x = await api('fs', { op, path: join(dir, r.n) }); await drawTree(); if (op === 'touch') openFile(x.path); } })));
 function nodeMenu(at, p, e) {
   menu(at, [!e.dir && { label: 'Open here', run: () => openFile(p, { where: 'here' }) }, !e.dir && { label: 'Open beside', run: () => openFile(p, { where: 'right' }) }, { label: 'Mention in chat', run: () => { const c = currentSession()?.cwd; emit('mention', c && p.toLowerCase().startsWith(c.toLowerCase() + '\\') ? p.slice(c.length + 1).replace(/\\/g, '/') : p); } }, e.dir && { label: 'New chat here', run: () => newChat({ cwd: p }) }, e.dir && { label: 'Make a project with this folder', run: () => createProject([p]) }, e.dir && { label: 'New file or folder', run: () => create(at, p) }, null,
-    S.vscode && { label: 'Open in VS Code', run: () => api('open', { path: p, how: 'vscode' }) }, !e.dir && { label: 'Open in browser', run: () => api('open', { path: p, how: 'browser' }) }, { label: 'Show in File Explorer', run: () => api('open', { path: p, how: 'reveal' }) }, null,
+    S.vscode && { label: 'Open in VS Code', run: () => api('open', { path: p, how: 'vscode' }) }, !remote && !e.dir && { label: 'Open in browser', run: () => api('open', { path: p, how: 'browser' }) }, !remote && { label: 'Show in File Explorer', run: () => api('open', { path: p, how: 'reveal' }) }, null,
     { label: 'Rename', run: async () => { const r = await dialog({ title: 'Rename', fields: [{ name: 'n', label: 'Name', value: e.name }], ok: 'Rename' }); if (r?.n && r.n !== e.name) { await api('fs', { op: 'rename', path: p, name: r.n }); drawTree(); } } }, { label: 'Move to Recycle Bin', bad: true, run: async () => { if (await dialog({ title: `Move ${e.name} to the Recycle Bin?`, ok: 'Move', bad: true })) { await api('fs', { op: 'trash', path: p }); drawTree(); } } }].filter(x => x !== false && x !== undefined));
 }

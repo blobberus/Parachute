@@ -1,5 +1,5 @@
 // PowerPoint decks: exact pictures of each slide, with the text boxes on top to edit in place.
-import { h, api, q, ib, toast, guard, icon, put } from './util.js';
+import { h, api, q, ib, toast, guard, icon, put, rawUrl } from './util.js';
 import { offer } from './ask.js';
 import { emit } from './store.js';
 
@@ -8,7 +8,7 @@ export async function slidesView(el, f, tab) {
   const text = h('div.outline', { hidden: true });
   el.append(bar, h('div.deck', strip, h('div.main', stage, note, text)));
   const load = async () => {
-    put(stage, h('p.muted.wait', h('span.spin'), ' Rendering with PowerPoint')); d = await api('slides?' + q({ path: f.path })); if (dead) return;
+    put(stage, h('p.muted.wait', h('span.spin'), ' Rendering with PowerPoint')); d = await api('slides?' + q({ path: f.path })); if (dead) return; for (const s of d.slides) s.img = rawUrl(s.img);
     at = Math.min(at, d.slides.length - 1); draw();
     if (d.warning) toast(d.warning + ' Showing the text instead.', true);
   };

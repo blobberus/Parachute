@@ -1,5 +1,5 @@
 // Starts the app and draws the status line.
-import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, tablet, iPad, q, put, logo } from './util.js';
+import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, tablet, iPad, q, put, logo, remote } from './util.js';
 import { S, on, emit, mine, myChats, load, connect, watch, loadPeers, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
@@ -14,7 +14,7 @@ import './asks.js';
 import './touch.js';
 import { openFromLink } from './notify.js';
 import './keys.js';
-import { far, deviceSwitch, deviceMenu, useDevice, deviceName } from './devices.js';
+import { far, deviceSwitch, deviceMenu, useDevice, deviceName, arrive } from './devices.js';
 import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
@@ -72,7 +72,7 @@ function windows() {
 function drawBar(waiting) {
   if (!mobile.matches) return;
   const t = L.activeTab(), s = currentSession(), chat = ['chat', 'far', undefined, 'blank'].includes(t?.kind), tabs = L.allTabs(), at = tabs.indexOf(t), side = document.body.classList.contains('side-open');
-  const about = !S.online ? 'offline, reconnecting' : S.device ? `view only, ${deviceName()}` : s && chat ? [s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? 'working' : base(s.cwd), `${num((s.totals.output || 0) + (s.status !== 'idle' ? s.live || 0 : 0))} out`, usd(s.totals.cost)].join(', ') : folder ? base(folder) : '';
+  const about = !S.online ? 'offline, reconnecting' : S.device ? `view only, ${deviceName()}` : s && chat ? [s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? 'working' : base(s.cwd), `${num((s.totals.output || 0) + (s.status !== 'idle' ? s.live || 0 : 0))} out`, usd(s.totals.cost), remote && deviceName()].filter(Boolean).join(', ') : [folder && base(folder), remote && deviceName()].filter(Boolean).join(', ');
   const flip = on => { document.body.classList.toggle('side-open', on); drawBar(waiting); };
   $('#tabbar').classList.toggle('many', tabs.length > 1);
   put($('#tabbar'), h('button.hb', { 'aria-label': side ? 'Close the list' : 'Chats and files', 'aria-expanded': String(side), onclick: () => flip(!side) }, icon(side ? 'x' : 'menu'), waiting && !side ? h('i', String(waiting)) : null),
@@ -98,19 +98,20 @@ function drawStart(el) {
 }
 
 (async () => {
-  try { await load(); } catch (e) { document.body.append(h('p.fatal', 'Parachute could not start: ' + e.message)); return; }
+  try { await load(); } catch (e) {
+    if (remote) { sessionStorage.say = e.message; delete sessionStorage.device; location.reload(); return; } document.body.append(h('p.fatal', 'Parachute could not start: ' + e.message)); return; }
   refresh(); mount(); connect(); if (!folder && S.settings.recent_folders[0]) setFolder(S.settings.recent_folders[0]);
   const ok = t => ['chat', 'agents'].includes(t.kind) ? mine(S.sessions.get(t.key)) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true, chatOk = t => t.kind === 'term' || ok(t);
   // Every account, and every other computer looked at from it, has its own set of tabs.
-  let acct = S.settings.account; const place = () => L.use(S.settings.account + (S.device ? '~' + S.device : ''), ok);
-  drawEmpty(); place(); on('settings', () => { if (S.settings.account !== acct) { acct = S.settings.account; useDevice(); loadPeers(); } place(); }); on('device', place); on('rows', () => L.sweep(chatOk));
+  let acct = S.settings.account; const place = () => L.use(S.settings.account + (remote ? '+' + remote : S.device ? '~' + S.device : ''), ok);
+  drawEmpty(); place(); on('settings', () => { if (S.settings.account !== acct) { acct = S.settings.account; if (S.device) useDevice(); loadPeers(); } place(); }); on('device', place); on('rows', () => L.sweep(chatOk));
   on('peers', () => { for (const p of had) if (!S.peers.some(x => x.id === p)) L.forget(acct + '~' + p); had = S.peers.map(p => p.id); drawStatus(); }); let had = S.peers.map(p => p.id);
   const onScreen = () => watch(L.seen().filter(t => t.kind === 'chat').map(t => t.key)); on('active', onScreen); onScreen();
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active', 'far', 'device']) on(c, drawStatus);
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result' && !document.hidden) getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
   // The window's own right-click menu is for text: pasting into a box, copying a selection.
   addEventListener('contextmenu', e => { if (window.pywebview && !e.target.closest?.('input, textarea, [contenteditable]') && getSelection().isCollapsed) e.preventDefault(); });
-  openFromLink(); if (iPad && !localStorage.named) api('me', { name: 'iPad' }).then(() => { localStorage.named = 1; }).catch(() => {});
+  openFromLink(); arrive(); if (iPad && !remote && !localStorage.named) api('me', { name: 'iPad' }).then(() => { localStorage.named = 1; }).catch(() => {});
   for (const m of [mobile, tablet]) m.addEventListener('change', () => { document.body.classList.remove('side-open'); refresh(); L.render(); drawStatus(); }); on('side', drawStatus);
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
   on('active', () => window.pywebview?.api?.dirty?.(L.dirtyTabs()));

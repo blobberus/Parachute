@@ -1,5 +1,5 @@
 // Opens any file in the form that suits it, beside whatever else is open.
-import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put, fileLinks, every } from './util.js';
+import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put, fileLinks, every, rawUrl, remote } from './util.js';
 import { S, on, emit } from './store.js';
 import * as L from './layout.js';
 import { offer, dismiss } from './ask.js';
@@ -16,12 +16,12 @@ L.register('file', { icon: 'file', open(tab, el) {
   const setDirty = d => { dirty = d; L.retitle(tab.id, base(tab.path), d); };
 
   const load = guard(async () => {
-    f = await api('file?' + q({ path: tab.path })); if (dead) return;
+    f = await api('file?' + q({ path: tab.path })); if (dead) return; f.raw = rawUrl(f.raw);
     if (f.kind === 'folder') { emit('folder', f.path); L.close(tab.id); return; }
     mode ||= RENDERED[f.kind] && !tab.line ? 'view' : 'code'; await draw();
   });
   function tools() {
-    const text = f.text != null, p = tab.path, away = !['127.0.0.1', 'localhost'].includes(location.hostname);
+    const text = f.text != null, p = tab.path, away = remote || !['127.0.0.1', 'localhost'].includes(location.hostname);
     put(bar, h('span.path', { title: p }, p), h('span.grow'), stale && h('button.warn', { onclick: async () => { stale = false; setDirty(false); await load(); } }, 'Changed on disk. Reload'),
       f.kind === 'image' && h('button', { onclick: () => emit('picture', f.raw) }, 'Circle for Claude'),
       RENDERED[f.kind] && h('div.seg', ['view', 'code'].map(m => h('button', { class: mode === m ? 'on' : '', onclick: guard(async () => { if (mode === m) return; if (ed) f.text = ed.value(); mode = m; await draw(); }) }, m === 'view' ? 'Preview' : 'Code'))),

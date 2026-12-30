@@ -1,5 +1,5 @@
 // Highlight anything, ask about it, or have it rewritten, without spending the main conversation.
-import { $, h, api, toast, guard, md, ib, usd, num, copy, change, diffView, touch } from './util.js';
+import { $, h, api, toast, guard, md, via, ib, usd, num, copy, change, diffView, touch } from './util.js';
 import { S, emit } from './store.js';
 import { parallel, currentSession } from './chat.js';
 
@@ -9,7 +9,7 @@ const mark = r => { if (window.Highlight && CSS.highlights) r ? CSS.highlights.s
 /** Streams a quick ask. onText gets the whole answer so far. */
 export async function stream(body, onText) {
   const ctl = new AbortController();
-  const r = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
+  const r = await fetch(via + '/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The question failed.');
   const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '', text = '', cost = null;

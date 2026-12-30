@@ -32,8 +32,17 @@ export function h(sel, props, ...kids) {
 /** Replaces an element's children, skipping null and false so optional parts can be written inline. */
 export const put = (e, ...kids) => e.replaceChildren(...kids.flat(3).filter(k => k != null && k !== false));
 
-export async function api(path, body, method) {
-  const r = await fetch('/api/' + path, body === undefined && !method ? {} : {
+/** The other computer this page works on, with full control there; '' for this one. Everything but devices then goes through
+ *  server/peers.py to that computer. Changing it loads the page again, so nothing of the two can mix. */
+export const remote = /^[0-9a-f]{8}$/.test(sessionStorage.device || '') ? sessionStorage.device : '';
+export const via = remote && `/api/peers/${remote}/to`;
+/** The address of a file preview, wherever the file is. */
+export const rawUrl = u => u && remote ? u.replace(/^\/raw\//, `/raw-of/${remote}/`) : u;
+export const api = (path, body, method) => call(via, path, body, method);
+/** Like api, but always this computer: devices, other computers, notifications. */
+export const home = (path, body, method) => call('', path, body, method);
+async function call(at, path, body, method) {
+  const r = await fetch(at + '/api/' + path, body === undefined && !method ? {} : {
     method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
   });
   if (r.status === 401) { location.reload(); throw new Error('Signed out'); }

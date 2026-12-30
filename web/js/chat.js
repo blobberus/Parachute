@@ -1,5 +1,5 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
-import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put } from './util.js';
+import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put, via, remote } from './util.js';
 import { S, on, emit, wsSend } from './store.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup } from './pictures.js';
@@ -7,7 +7,7 @@ import { start as dictate } from './voice.js';
 import { slash, models, efforts, modes, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
 import { questionCard } from './question.js';
-import { far, farEvents, farImage, farMenu, copyHere, deviceName } from './devices.js';
+import { far, farEvents, farImage, farMenu, copyHere, copyHome, HOME, deviceName } from './devices.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
 const abs = (cwd, p) => isAbs(p) ? p : join(cwd, p);
@@ -50,7 +50,7 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
   // ---- messages
   function node(ev) {
     const cwd = row().cwd || '';
-    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = away ? farImage(sid, n) : `/api/image/${sid}/${n}`; return h('button', away ? null : { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
+    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = away ? farImage(sid, n) : `${via}/api/image/${sid}/${n}`; return h('button', away ? null : { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
     if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
     if (ev.t === 'tool') {
@@ -258,13 +258,13 @@ export async function parallel(sid, o = {}) {
 /** What can be done with a whole chat: the same list from the sidebar, a tab, or the chat itself. */
 export function chatMenu(s) {
   const tab = () => L.allTabs().find(t => t.kind === 'chat' && t.key === s.id);
-  return [{ label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(s.id) },
+  return [remote && { label: `Copy to ${HOME}`, hint: 'carry on from it there', run: () => copyHome(s) }, { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(s.id) },
     { label: s.pinned ? 'Unpin' : 'Pin to the top', run: () => api('sessions/' + s.id, { pinned: !s.pinned }, 'PATCH') },
     { label: 'Open beside', run: async () => { const t = tab(); if (t) L.beside(t.id); else L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, { label: 'See its agents', run: () => openAgents(s.id) }, null,
     { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: s.title }], ok: 'Rename' }); if (x) await api('sessions/' + s.id, { title: x.t }, 'PATCH'); } },
     ...S.settings.accounts.filter(a => a.id !== s.account).slice(0, 4).map(a => ({ label: 'Move to ' + a.name, run: () => switchAccount(s.id, a) })),
     { label: 'Archive', hint: 'hide, keep the record', run: async () => { const t = tab(); if (t) await L.close(t.id); await api('sessions/' + s.id, { archived: true }, 'PATCH'); } },
-    { label: 'Delete', bad: true, run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. Claude Code’s own transcript stays until it expires.', ok: 'Delete', bad: true })) await api('sessions/' + s.id, undefined, 'DELETE'); } }];
+    { label: 'Delete', bad: true, run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. Claude Code’s own transcript stays until it expires.', ok: 'Delete', bad: true })) await api('sessions/' + s.id, undefined, 'DELETE'); } }].filter(Boolean);
 }
 async function handoff(sid) {
   const r = S.sessions.get(sid); toast('Writing the handoff');
