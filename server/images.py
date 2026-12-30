@@ -1,0 +1,43 @@
+"""Pictures sent in chats, kept beside the recording so they can be reopened and marked up."""
+import base64
+import binascii
+import hashlib
+import re
+import shutil
+
+from .config import DATA
+
+BASE = DATA / "images"
+EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+MAGIC = {"png": b"\x89PNG", "jpg": b"\xff\xd8\xff", "gif": b"GIF8", "webp": b"RIFF"}
+
+
+def save(sid, images):
+    names = []
+    for i in images[:20]:
+        ext = EXT.get(i.get("type"))
+        try:
+            b = base64.b64decode(i.get("data", ""), validate=True)
+        except (binascii.Error, ValueError):
+            b = b""
+        if not ext or not b.startswith(MAGIC[ext]):
+            raise ValueError("Use a PNG, JPEG, GIF or WebP image.")
+        name = f"{hashlib.sha256(b).hexdigest()[:24]}.{ext}"
+        (BASE / sid).mkdir(parents=True, exist_ok=True)
+        (BASE / sid / name).write_bytes(b)
+        names.append(name)
+    return names
+
+
+def path(sid, name):
+    if not re.fullmatch(r"[0-9a-f-]{36}", sid) or not re.fullmatch(r"[0-9a-f]{24}\.(png|jpg|gif|webp)", name):
+        raise FileNotFoundError("image")
+    p = BASE / sid / name
+    if not p.is_file():
+        raise FileNotFoundError("image")
+    return p
+
+
+def forget(sid):
+    if re.fullmatch(r"[0-9a-f-]{36}", sid):
+        shutil.rmtree(BASE / sid, ignore_errors=True)
