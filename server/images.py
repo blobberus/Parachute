@@ -12,8 +12,9 @@ EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp"
 MAGIC = {"png": b"\x89PNG", "jpg": b"\xff\xd8\xff", "gif": b"GIF8", "webp": b"RIFF"}
 
 
-def save(sid, images):
-    names = []
+def check(images):
+    """The pictures as (extension, bytes). Raises on anything that is not one."""
+    out = []
     for i in images[:20]:
         ext = EXT.get(i.get("type"))
         try:
@@ -22,6 +23,13 @@ def save(sid, images):
             b = b""
         if not ext or not b.startswith(MAGIC[ext]):
             raise ValueError("Use a PNG, JPEG, GIF or WebP image.")
+        out.append((ext, b))
+    return out
+
+
+def save(sid, images):
+    names = []
+    for ext, b in check(images):
         name = f"{hashlib.sha256(b).hexdigest()[:24]}.{ext}"
         (BASE / sid).mkdir(parents=True, exist_ok=True)
         (BASE / sid / name).write_bytes(b)

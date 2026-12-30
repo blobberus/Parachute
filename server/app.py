@@ -389,6 +389,8 @@ async def delete_session(req):
     await m.get(sid).stop()
     m.open.pop(sid, None)
     m.db.run("delete from events where sid=?", sid)          # usage rows stay, so totals stay true
+    m.db.run("delete from queue where sid=?", sid)
+    m.queue.pop(sid, None)
     m.db.run("delete from sessions where id=?", sid)
     images.forget(sid)
     shutil.rmtree(FORKS / str(uuid.UUID(sid)), ignore_errors=True)
@@ -418,8 +420,24 @@ async def agent_act(req):
     text = agents.deploy(b["jobs"])
     if s.row["title"] == "New session":
         s.m.db.update(s.id, title="Agents: " + " ".join(next(j["task"] for j in b["jobs"] if j["task"].strip()).split())[:50])
-    asyncio.ensure_future(s.send(text))
+    asyncio.ensure_future(s.send(text, now=True))
     return json_out({})
+
+
+@routes.post("/api/sessions/{id}/queue")
+async def queue_send(req):
+    """Send a waiting message now, or all of them."""
+    s, b = req.app["mgr"].get(req.match_info["id"]), await req.json()
+    asyncio.ensure_future(s.push(b.get("id")))
+    return json_out({})
+
+
+@routes.delete("/api/sessions/{id}/queue/{qid}")
+async def queue_drop(req):
+    """Take a waiting message out. The answer holds all of it, for editing."""
+    m, sid = req.app["mgr"], req.match_info["id"]
+    m.get(sid)
+    return json_out(m.unqueue(sid, int(req.match_info["qid"])) or {})
 
 
 @routes.get("/api/sessions/{id}/context")
@@ -912,7 +930,7 @@ async def live(req):
                 mine(a, b["sid"])
                 s = a["mgr"].get(b["sid"])
                 if b["do"] == "send":
-                    asyncio.ensure_future(s.send(b.get("text", ""), b.get("images") or (), b.get("refs") or ()))
+                    asyncio.ensure_future(s.send(b.get("text", ""), b.get("images") or (), b.get("refs") or (), now=bool(b.get("now"))))
                 elif b["do"] == "interrupt":
                     asyncio.ensure_future(s.interrupt())
                 elif b["do"] == "answer":

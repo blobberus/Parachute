@@ -11,7 +11,7 @@ def s():
     sent, told = [], []
     db = types.SimpleNamespace(one=lambda *a: {"account": "main", "started": 1}, add_event=lambda *a: 1, add_turn=lambda *a: None,
                                update=lambda *a, **k: None)
-    m = types.SimpleNamespace(db=db, hub=types.SimpleNamespace(send=lambda **k: sent.append(k)), push_session=lambda *a: None, tell=lambda *a: told.append(a))
+    m = types.SimpleNamespace(db=db, hub=types.SimpleNamespace(send=lambda **k: sent.append(k)), push_session=lambda *a: None, queue={}, tell=lambda *a: told.append(a))
     x = Session(m, {"id": "s"})
     x.sent, x.told, x.wrote = sent, told, []
     x.write = x.wrote.append

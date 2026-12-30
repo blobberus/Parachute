@@ -341,13 +341,14 @@ class Session:
                     output=sum(u.get("outputTokens", 0) for u in usage.values()),
                     cost=sum(u.get("costUSD", 0) for u in usage.values()))
         self.turn = bool(m.get("queued_turn_count"))
+        on = not self.turn and not self.halted and not m.get("is_error") and self.next()
         self.settle()
         if m.get("is_error") and self.limited(m):
             self.m.db.update(self.id, limit_until=self.limit or time.time() + RECHECK)
             row = self.row
             self.m.tell(self.id, "done", f"Reached a usage limit. Continues by itself at {clock(row['limit_until'])}." if row["autocontinue"]
                         else "Stopped: a usage limit was reached.")
-        elif not self.turn and not self.halted:
+        elif not self.turn and not self.halted and not on:
             self.m.tell(self.id, "done", flat(m.get("result") if m.get("is_error") else self.said) or "Done.")
         self.halted = False
         self.m.push_session(self.id)
@@ -402,12 +403,44 @@ class Session:
             self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
 
     # ---- user actions ---------------------------------------------------
-    async def send(self, text, images=(), refs=(), auto=False, by=""):
-        """Send a prompt. While Claude works this joins the turn, as typing ahead does in the CLI."""
+    @property
+    def busy(self):
+        return self.turn or self.status == "starting"
+
+    def next(self):
+        """Starts on the oldest waiting message. The turn is marked as running at once, so nothing slips in before it."""
+        if not (q := self.m.queue.get(self.id)):
+            return False
+        self.turn, x = True, self.m.unqueue(self.id, q[0]["id"])
+        asyncio.ensure_future(self.send(x["text"], x["images"], x["refs"], now=True, fresh=True))
+        return True
+
+    async def push(self, qid=None):
+        """Sends a waiting message now, or all of them in order. While Claude works they join its turn at the next step."""
+        ids = [x["id"] for x in self.m.queue.get(self.id, ())] if qid is None else [qid]
+        if qid is None and not self.busy:
+            ids = ids[:1]                                   # the others follow by themselves, a turn each
+        for i in ids:
+            if x := self.m.unqueue(self.id, i):
+                await self.send(x["text"], x["images"], x["refs"], now=True)
+
+    async def send(self, text, images=(), refs=(), auto=False, by="", now=False, fresh=False):
+        """Send a prompt. While Claude works it waits for the turn to end, unless `now`: then it joins the turn.
+        `fresh` marks one from the queue that starts a turn of its own."""
         text = text.strip()
         if not text and not images and not refs:
             return
+        if self.busy and not now:
+            try:
+                pictures.check(images)
+            except ValueError as e:
+                self.record(t="notice", level="error", text=str(e))
+                return
+            self.m.enqueue(self.id, {"text": text, "images": list(images), "refs": list(refs)})
+            return
         self.auto = auto
+        if not self.turn:
+            self.halted = False
         try:
             names = pictures.save(self.id, images)
         except ValueError as e:
@@ -419,7 +452,7 @@ class Session:
             self.m.db.update(self.id, title=title or "New session")
         self.m.db.update(self.id, updated=time.time(), limit_until=0)
         self.limit = None
-        self.record(t="user", **({"by": by} if by else {}), text=text, images=names, ahead=self.status in ("working", "waiting"),
+        self.record(t="user", **({"by": by} if by else {}), text=text, images=names, ahead=not fresh and self.status in ("working", "waiting"),
                     refs=[{"label": str(r.get("label", ""))[:80], "text": str(r.get("text", ""))[:300]} for r in refs])
         full = "\n\n".join([*(f"<reference from=\"{str(r.get('label', ''))[:80]}\">\n{str(r.get('text', ''))[:40000]}\n</reference>"
                               for r in refs), text or "See the image."])
@@ -503,6 +536,9 @@ class Manager:
     def __init__(self, db, hub, claude):
         self.db, self.hub, self.claude = db, hub, claude
         self.open, self.owners = {}, {}
+        self.queue = {}                          # chat -> messages waiting for its turn to end, kept in the database too
+        for r in db.all("select * from queue order by id"):
+            self.queue.setdefault(r["sid"], []).append({**json.loads(r["body"]), "id": r["id"]})
         hub.owner = self.owner
         self.catalog = {"models": [], "commands": [], "agents": []}
         self.notifier = Notifier(db, hub)
@@ -593,6 +629,21 @@ class Manager:
         self.push_session(sid)
         return self.view(sid)
 
+    def enqueue(self, sid, item):
+        self.db.run("insert into queue(sid, body) values(?,?)", sid, json.dumps(item, ensure_ascii=False))
+        self.queue.setdefault(sid, []).append({**item, "id": self.db.one("select max(id) i from queue")["i"]})
+        self.push_session(sid)
+
+    def unqueue(self, sid, qid):
+        """Takes a message out of the queue. None if it was sent or removed meanwhile."""
+        q = self.queue.get(sid, [])
+        x = next((x for x in q if x["id"] == qid), None)
+        if x:
+            q.remove(x)
+            self.db.run("delete from queue where id=?", qid)
+            self.push_session(sid)
+        return x
+
     def parallel(self, sid, passage="", source="", thread=(), keep=True, cwd=""):
         """A new chat that carries on separately from `sid`. With `keep` it knows the whole conversation so
         far; without, only the passage and what was asked about it. Nothing is sent until its first message.
@@ -674,6 +725,8 @@ class Manager:
         row.pop("seed"), row.pop("fork_from")
         row["agents"] = len(s.agents) if s else 0
         row["totals"] = totals
+        row["queue"] = [{"id": x["id"], "text": x["text"][:2000], "images": len(x["images"]), "refs": len(x["refs"])}
+                        for x in self.queue.get(row["id"], ())]
         return row
 
     def views(self):

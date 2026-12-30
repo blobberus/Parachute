@@ -22,6 +22,7 @@ create table if not exists turns(
   cache_read integer, cache_write integer, cost real);
 create index if not exists turns_ts on turns(ts);
 create index if not exists turns_sid on turns(sid);
+create table if not exists queue(id integer primary key autoincrement, sid text, body text);
 create table if not exists devices(hash text primary key, name text, created real, seen real);
 create table if not exists peers(
   id text primary key, name text, url text, token text, account text, added real);
