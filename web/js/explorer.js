@@ -1,5 +1,5 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
-import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer, logo, remote } from './util.js';
+import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer, logo, remote, touch } from './util.js';
 import { S, on, emit, myChats, saveSetting, loadLimits, todayOf } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession, chatMenu, useAccount } from './chat.js';
@@ -40,20 +40,44 @@ export function chooseFolder(start, files = false) {
     const find = h('input', { type: 'search', placeholder: files ? 'Search files and folders here and below' : 'Search folders here and below', 'aria-label': 'Search',
       oninput: () => { deep = []; clearTimeout(wait); const w = find.value.trim(), n = ++asked; looking = w.length > 1; draw(); if (looking) wait = setTimeout(guard(async () => { const r = await api('names?' + q({ root: at, q: w, dirs: files ? 0 : 1 })).finally(() => { if (n === asked) looking = false; }); if (n === asked) { deep = r.items.filter(x => x.path.includes('/')); draw(); } }), 150); },
       onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); list.querySelector('[data-hit]')?.click(); } else if (e.key === 'Escape' && find.value) { e.preventDefault(); find.value = ''; find.oninput(); } } });
-    const row = (p, label, sub, dir = true) => h('button', { type: 'button', 'data-hit': '', onclick: () => dir ? go(p) : (picked = p, d.close()) }, icon(dir ? 'folder' : 'file'), label, sub && h('small.muted', sub));
+    const row = (p, label, sub, dir = true) => h('button', { type: 'button', 'data-hit': '', data: { path: p, dir: dir ? '1' : '' }, onclick: () => dir ? go(p) : (picked = p, d.close()) }, icon(dir ? 'folder' : 'file'), label, sub && h('small.muted', sub));
     const draw = () => {
-      const w = find.value.trim().toLowerCase(), near = ents.filter(e => e.name.toLowerCase().includes(w));
-      put(list, !w && parent ? h('button', { type: 'button', onclick: () => go(parent) }, icon('up'), 'Up') : '', near.map(e => row(join(at, e.name), e.name, '', e.dir)),
+      const w = find.value.trim().toLowerCase(), near = ents.filter(e => e.name.toLowerCase().includes(w)), had = list.contains(document.activeElement) && document.activeElement.dataset.path;
+      put(list, !w && parent ? h('button', { type: 'button', onclick: e => e.detail ? go(parent) : up() }, icon('up'), 'Up') : '', near.map(e => row(join(at, e.name), e.name, '', e.dir)),
         deep.map(x => row(join(at, x.path), base(x.path), x.path.slice(0, x.path.lastIndexOf('/')), x.dir)), w && !near.length && !deep.length ? h('p.muted', looking ? 'Looking…' : 'Nothing matches.') : '');
+      if (files || w) list.querySelector('[data-hit]')?.classList.add('on');                  // what Enter in the search box takes
+      if (had) select([...list.children].find(b => b.dataset.path === had) || rest());        // late results do not lose the chosen row
     };
     const load = async p => { const t = await api('tree?' + q({ path: p })); at = t.path; path.value = at; parent = t.parent; ents = t.entries.filter(e => (e.dir || files) && !e.dim); find.value = ''; deep = []; asked++; looking = false; draw(); list.scrollTop = 0; };
     // Enter always means "Use this folder": the button keeps the focus while you browse, and a typed path is checked first.
+    // Only once the arrows have chosen a row does Enter open that row instead.
     const go = guard(p => { (files ? find : ok).focus(); return busy = load(p); });
+    const rest = () => files || find.value ? find : ok, select = b => { b.focus({ preventScroll: true }); if (list.contains(b)) b.scrollIntoView({ block: 'nearest' }); };
+    const up = guard(async () => { if (!parent) return; const from = base(at), r = go(parent); await r; if (rest() === document.activeElement && !find.value) select([...list.children].find(b => b.dataset.path && base(b.dataset.path) === from) || rest()); });
+    // Up and Down walk the rows from anywhere in the dialog, Right opens a folder, Left and Backspace go up one. In a box with text in it those three edit the text.
+    const arrows = e => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const rows = [...list.querySelectorAll('button')], here = rows.indexOf(document.activeElement), k = e.key, stop = () => { e.preventDefault(); e.stopPropagation(); };
+      const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[k];
+      if (step) {
+        stop(); if (!rows.length) return;
+        const from = here >= 0 ? here : e.target === find ? rows.findIndex(b => b.classList.contains('on')) : -1;
+        if (from < 0) return select(step > 0 ? rows.find(b => 'hit' in b.dataset) || rows[0] : rows.at(-1));
+        select(from + step < 0 && step === -1 ? rest() : rows[Math.max(0, Math.min(rows.length - 1, from + step))]);
+      } else if (here >= 0 && (k === 'Home' || k === 'End')) { stop(); select(rows.at(k === 'Home' ? 0 : -1)); }
+      else if (k === 'Enter' && e.repeat) stop();                                              // a held Enter opens one folder, it does not go on to use it
+      else if (k === 'Backspace' && here >= 0 && find.value) find.focus();
+      else if (here >= 0 || e.target === ok || (e.target === find && !find.value)) {
+        if (k === 'ArrowRight') { stop(); if (here >= 0 && rows[here].dataset.dir) go(rows[here].dataset.path); }
+        else if (k === 'ArrowLeft' || k === 'Backspace') { stop(); up(); }
+      }
+    };
     const use = guard(async p => { await busy?.catch(() => {}); if (p && p !== at) await load(p); picked = at; d.close(); });
     const ok = h('button.primary', { onclick: () => use() }, 'Use this folder');
     const d = h('dialog.wide', h('h2', files ? 'Choose a file' : 'Choose a folder'), S.settings.recent_folders.length ? h('div.row.wrap', S.settings.recent_folders.slice(0, 6).map(f => h('button.chip', { title: f, onclick: () => { if (files) return go(f); picked = f; d.close(); } }, base(f)))) : null, path, find, list,
-      h('div.row', files ? '' : h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('span.grow'), h('button', { onclick: () => d.close() }, 'Cancel'), files ? '' : ok));
-    d.onkeydown = e => { if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) find.focus(); };   // type anywhere to search
+      h('div.row', files ? '' : h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('small.muted.grow', touch.matches ? '' : '↑↓ choose, → open, ← back up'), h('button', { onclick: () => d.close() }, 'Cancel'), files ? '' : ok));
+    d.addEventListener('keydown', arrows, true);
+    d.onkeydown = e => { if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) find.focus(); };   // type anywhere to search
     d.onclose = () => { d.remove(); res(picked); }; document.body.append(d); d.showModal(); go(at);
   });
 }
