@@ -47,7 +47,7 @@ export const guard = fn => async (...a) => { try { return await fn(...a); } catc
 // ---- numbers ---------------------------------------------------------------
 export const num = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k'
   : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n || 0));
-export const usd = n => '$' + (n >= 100 ? n.toFixed(0) : n >= 0.1 || !n ? (n || 0).toFixed(2) : n.toFixed(3));
+export const usd = n => n > 0 && n < 0.001 ? '<$0.001' : '$' + (n >= 100 ? n.toFixed(0) : n >= 0.1 || !n ? (n || 0).toFixed(2) : n.toFixed(3));
 export const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
 export function ago(ts) {
   const s = Date.now() / 1000 - ts;
