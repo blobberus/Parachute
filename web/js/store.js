@@ -1,0 +1,47 @@
+// App state and the live connection. Modules subscribe with on(channel, fn).
+import { api, toast } from './util.js';
+
+export const S = { settings: {}, sessions: new Map(), themes: [], catalog: { models: [], commands: [] }, limits: {}, terms: [], home: '', online: false };
+const subs = {};
+export const on = (ch, fn) => { (subs[ch] ||= new Set()).add(fn); return () => subs[ch].delete(fn); };
+export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
+
+let ws, tries = 0, queue = [];
+export function wsSend(o) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify(o));
+  else { queue.push(o); toast('Reconnecting. This will send when the link is back.'); }
+}
+
+export async function load() {
+  const b = await api('boot');
+  Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
+  emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('limits', {}); emit('terms', {});
+}
+
+export function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = async () => {
+    const again = tries > 0; tries = 0; S.online = true; emit('online');
+    for (const m of queue.splice(0)) ws.send(JSON.stringify(m));
+    if (again) { await load().catch(() => {}); emit('resync'); }
+  };
+  ws.onclose = () => { S.online = false; emit('online'); setTimeout(connect, Math.min(8000, 400 * 2 ** tries++)); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.ch === 'row') { if (m.row.archived) S.sessions.delete(m.row.id); else S.sessions.set(m.row.id, m.row); emit('rows'); }
+    else if (m.ch === 'gone') { S.sessions.delete(m.sid); emit('rows'); }
+    else if (m.ch === 'status') { const s = S.sessions.get(m.sid); if (s) { s.status = m.status; s.live = m.output; } }
+    else if (m.ch === 'context') { const s = S.sessions.get(m.sid); if (s) s.context = m.context; }
+    else if (m.ch === 'settings') S.settings = m.settings;
+    else if (m.ch === 'themes') S.themes = m.themes;
+    else if (m.ch === 'catalog') S.catalog = m.catalog;
+    else if (m.ch === 'limits') S.limits[m.account] = m.info;
+    else if (m.ch === 'terms') S.terms = m.terms;
+    else if (m.ch === 'error') toast(m.text, true);
+    emit(m.ch, m);
+  };
+}
+// iOS drops the socket in the background: reconnect as soon as the app is looked at again.
+addEventListener('visibilitychange', () => { if (!document.hidden && ws?.readyState > 1) { tries = Math.max(1, tries); } });
+
+export const saveSetting = (k, v) => { S.settings[k] = v; return api('settings', { [k]: v }, 'PATCH'); };
