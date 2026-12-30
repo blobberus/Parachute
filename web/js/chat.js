@@ -1,6 +1,6 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
 import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put } from './util.js';
-import { S, on, wsSend } from './store.js';
+import { S, on, emit, wsSend } from './store.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup } from './pictures.js';
 import { start as dictate } from './voice.js';
@@ -24,7 +24,7 @@ function toolBody(t, done, cwd) {
   return out;
 }
 
-L.register('chat', { icon: 'chat', open(tab, el) {
+L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S.sessions.get(t.key)) : [], open(tab, el) {
   const sid = tab.key, row = () => S.sessions.get(sid) || {};
   const list = h('div.msgs', { data: { ask: 'this conversation', sid } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
   const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
@@ -40,6 +40,11 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60; down.hidden = stick; }, { passive: true });
   new ResizeObserver(bottom).observe(list);
 
+  scroller.oncontextmenu = e => {
+    if (touch.matches || e.target.closest('a, img, input, textarea')) return; e.preventDefault();
+    const x = getSelection().toString().trim();
+    menu(e, [...(x ? [{ label: 'Copy', run: () => navigator.clipboard.writeText(x) }, { label: 'Parallel chat about this passage', hint: 'knows only the passage, costs least', run: () => parallel(sid, { keep: false, passage: x, source: row().title }) }, { label: 'Parallel chat about it, with this history', run: () => parallel(sid, { passage: x, source: row().title }) }, null] : []), ...chatMenu(row())]);
+  };
   // ---- messages
   function node(ev) {
     const cwd = row().cwd || '';
@@ -63,7 +68,7 @@ L.register('chat', { icon: 'chat', open(tab, el) {
       if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd)); }
       return null;
     }
-    if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`)); }
+    if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`)); }
     if (ev.t === 'notice') { if (ev.level === 'error') settle(); return h('p.msg.notice', { class: ev.level === 'error' ? 'err' : '' }, ev.text); }
     return null;
   }
@@ -139,7 +144,7 @@ L.register('chat', { icon: 'chat', open(tab, el) {
       S.settings.accounts.length > 1 && h('button.chip', { title: 'Account for this chat', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
       ib('more', 'More', e => menu(e.currentTarget, [
         { label: 'Compact now', hint: 'summarise to free context', run: () => wsSend({ do: 'send', sid, text: '/compact' }) }, { label: 'What fills the context', run: () => contextView(sid) },
-        { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
+        { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(sid) }, { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
         { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,
         { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: r.title }], ok: 'Rename' }); if (x) await api('sessions/' + sid, { title: x.t }, 'PATCH'); } }])));
   }
@@ -221,6 +226,20 @@ export async function switchAccount(sid, a) {
   const r = S.sessions.get(sid); if (!r || r.account === a.id) return;
   if (r.started) { const ok = await dialog({ title: `Continue as ${a.name}?`, text: 'The whole conversation, including files Claude has read, is sent to that account from now on. The first message re-reads it, which costs more than usual.', ok: 'Switch' }); if (!ok) return; }
   await api('sessions/' + sid, { account: a.id }, 'PATCH'); toast('Now using ' + a.name);
+}
+/** Opens a new chat beside this one that knows what it knows, or only a highlighted passage (o.keep false). */
+export async function parallel(sid, o = {}) {
+  const s = await api(`sessions/${sid}/parallel`, o); S.sessions.set(s.id, s); if (o.draft) localStorage.setItem('draft-' + s.id, o.draft);
+  return L.open({ kind: 'chat', key: s.id, title: s.title }, 'side');
+}
+/** What can be done with a whole chat: the same list from the sidebar, a tab, or the chat itself. */
+export function chatMenu(s) {
+  const tab = () => L.allTabs().find(t => t.kind === 'chat' && t.key === s.id);
+  return [{ label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(s.id) },
+    { label: 'Open beside', run: async () => { const t = tab(); if (t) L.beside(t.id); else L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, { label: 'See its agents', run: () => openAgents(s.id) }, null,
+    { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: s.title }], ok: 'Rename' }); if (x) await api('sessions/' + s.id, { title: x.t }, 'PATCH'); } },
+    { label: 'Archive', hint: 'hide, keep the record', run: async () => { const t = tab(); if (t) await L.close(t.id); await api('sessions/' + s.id, { archived: true }, 'PATCH'); } },
+    { label: 'Delete', bad: true, run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. Claude Code’s own transcript stays until it expires.', ok: 'Delete', bad: true })) await api('sessions/' + s.id, undefined, 'DELETE'); } }];
 }
 async function handoff(sid) {
   const r = S.sessions.get(sid); toast('Writing the handoff');

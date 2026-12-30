@@ -2,19 +2,19 @@
 import { $, h, api, q, base, join, guard, toast, mobile, put } from './util.js';
 import { S, on, emit, saveSetting } from './store.js';
 import * as L from './layout.js';
-import { openFile, currentSession, switchAccount } from './chat.js';
+import { openFile, currentSession, switchAccount, parallel } from './chat.js';
 import { folder, newChat, newMenu, past, chooseFolder, setFolder } from './explorer.js';
 import { openGit } from './git.js';
 import { openPage } from './panels.js';
 import { newTerm } from './term.js';
 import { openProjects } from './projects.js';
 import { openAgents } from './agents.js';
-import { FX, pick, parse } from './theme.js';
+import { FX, PATTERNS, pick, parse } from './theme.js';
 
 const slashIn = t => currentSession() ? emit('slash', t) : toast('Open a chat first.');
 const cwd = () => folder || S.home;
 export const COMMANDS = [
-  ['f', 'Find a file', () => palette()], ['/', 'Search text in files', () => palette('>')], ['n', 'New chat', () => newChat()], ['p', 'Continue an earlier conversation', past], ['t', 'Terminal', () => newTerm(cwd())], ['m', 'Model of this chat', () => slashIn('/model ')], ['r', 'Effort of this chat', () => slashIn('/effort ')], ['A', 'Agents of this chat', () => { const s = currentSession(); s ? openAgents(s.id) : toast('Open a chat first.'); }], ['g', 'Git and GitHub', () => openGit(cwd())],
+  ['f', 'Find a file', () => palette()], ['/', 'Search text in files', () => palette('>')], ['n', 'New chat', () => newChat()], ['p', 'Continue an earlier conversation', past], ['t', 'Terminal', () => newTerm(cwd())], ['m', 'Model of this chat', () => slashIn('/model ')], ['r', 'Effort of this chat', () => slashIn('/effort ')], ['b', 'Parallel chat from this one', () => { const s = currentSession(); return s ? parallel(s.id) : toast('Open a chat first.'); }], ['A', 'Agents of this chat', () => { const s = currentSession(); s ? openAgents(s.id) : toast('Open a chat first.'); }], ['g', 'Git and GitHub', () => openGit(cwd())],
   ['v', 'Split right', () => L.splitActive('row')], ['s', 'Split down', () => L.splitActive('col')], ['q', 'Close tab', () => { const t = L.activeTab(); if (t) return L.close(t.id); }], ['e', 'Show or hide the sidebar', () => document.body.classList.toggle('side-off')],
   ['h', 'Pane left', () => L.focusDir('h')], ['j', 'Pane below', () => L.focusDir('j')], ['k', 'Pane above', () => L.focusDir('k')], ['l', 'Pane right', () => L.focusDir('l')], [']', 'Next tab', () => L.cycle(1)], ['[', 'Previous tab', () => L.cycle(-1)],
   ['P', 'Projects', openProjects], ['o', 'Open a folder', async () => setFolder(await chooseFolder())], ['u', 'Usage', () => openPage('usage')], ['x', 'Skills', () => openPage('skills')], ['c', 'Settings', () => openPage('settings')], ['a', 'Accounts', () => openPage('settings', 'accounts')],
@@ -32,7 +32,7 @@ export function palette(start = '') {
     const t = input.value, n = ++my, w = t.toLowerCase().trim(), root = cwd();
     if (t.startsWith('>')) { if (t.length < 3) { items = []; draw(); return; } const r = await api('grep?' + q({ root, q: t.slice(1).trim() })); if (n !== my) return; items = r.map(x => ({ label: x.text, hint: `${x.file}:${x.line}`, run: () => openFile(join(root, x.file), { line: x.line }) })); at = 0; draw(); return; }
     const has = s => !w || w.split(/\s+/).every(p => s.toLowerCase().includes(p));
-    const cmds = [...COMMANDS.map(([k, l, r]) => ({ label: l, hint: 'Alt ' + k, run: r })), ...S.themes.map(t => ({ label: 'Theme: ' + (parse(t.text).name || t.id), hint: '', run: () => pick(t.id) })), ...FX.map(([k, l]) => ({ label: 'Effect: ' + l, hint: S.settings.effects[k] ? 'on' : 'off', run: () => saveSetting('effects', { ...S.settings.effects, [k]: !S.settings.effects[k] }) })), ...S.settings.accounts.map(a => ({ label: 'Account: ' + a.name, hint: 'for this chat', run: () => { const s = currentSession(); return s ? switchAccount(s.id, a) : newChat({ account: a.id }); } }))].filter(c => has(c.label));
+    const cmds = [...COMMANDS.map(([k, l, r]) => ({ label: l, hint: 'Alt ' + k, run: r })), ...S.themes.map(t => ({ label: 'Theme: ' + (parse(t.text).name || t.id), hint: '', run: () => pick(t.id) })), ...Object.entries(PATTERNS).map(([k, [n]]) => ({ label: 'Background: ' + n, hint: S.settings.pattern?.kind === k ? 'on' : '', run: () => saveSetting('pattern', { ...S.settings.pattern, kind: k }) })), ...FX.map(([k, l]) => ({ label: 'Effect: ' + l, hint: S.settings.effects[k] ? 'on' : 'off', run: () => saveSetting('effects', { ...S.settings.effects, [k]: !S.settings.effects[k] }) })), ...S.settings.accounts.map(a => ({ label: 'Account: ' + a.name, hint: 'for this chat', run: () => { const s = currentSession(); return s ? switchAccount(s.id, a) : newChat({ account: a.id }); } }))].filter(c => has(c.label));
     const chats = [...S.sessions.values()].filter(s => has(s.title + ' ' + s.cwd)).slice(0, 8).map(s => ({ label: s.title, hint: 'chat, ' + base(s.cwd), run: () => L.open({ kind: 'chat', key: s.id, title: s.title }) }));
     items = w ? [...chats, ...cmds] : [...chats, ...cmds.slice(0, COMMANDS.length)]; at = 0; draw();
     if (w) { const f = await api('find?' + q({ root, q: w })).catch(() => []); if (n !== my) return; const fi = f.slice(0, 40).map(p => ({ label: base(p), hint: p, run: () => openFile(join(root, p), { where: 'here' }) })); items = [...fi.slice(0, 6), ...chats, ...cmds, ...fi.slice(6)]; at = 0; draw(); }

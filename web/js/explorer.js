@@ -2,7 +2,7 @@
 import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put } from './util.js';
 import { S, on, emit, saveSetting, loadLimits } from './store.js';
 import * as L from './layout.js';
-import { openFile, currentSession } from './chat.js';
+import { openFile, currentSession, chatMenu } from './chat.js';
 import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
@@ -66,9 +66,7 @@ export function mount() {
 let tm, cq = 0;
 function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() => {
   const act = L.activeTab(), by = new Map(); for (const s of [...S.sessions.values()].sort((a, b) => b.updated - a.updated)) { const k = s.cwd.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
-  put(chats, ...(by.size ? [...by.values()].map(list => { const cwd = list[0].cwd; return h('section', h('button.dir', { title: cwd, onclick: () => setFolder(cwd) }, base(cwd)), list.slice(0, 12).map(s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, draggable: false }, h('button', { title: s.title, onclick: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }); }, onauxclick: e => { if (e.button === 1) L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, h('span.st', s.status === 'waiting' ? '!' : s.status === 'idle' ? '' : h('span.spin')), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'needs you' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, [
-    { label: 'Open beside', run: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: s.title }], ok: 'Rename' }); if (x) await api('sessions/' + s.id, { title: x.t }, 'PATCH'); } },
-    { label: 'Archive', hint: 'hide, keep the record', run: async () => { const t = L.allTabs().find(t => t.key === s.id); if (t) await L.close(t.id); await api('sessions/' + s.id, { archived: true }, 'PATCH'); } }, { label: 'Delete', bad: true, run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. Claude Code’s own transcript stays until it expires.', ok: 'Delete', bad: true })) await api('sessions/' + s.id, undefined, 'DELETE'); } }]))))); }) : [h('p.muted', 'No chats yet.')]));
+  put(chats, ...(by.size ? [...by.values()].map(list => { const cwd = list[0].cwd; return h('section', h('button.dir', { title: cwd, onclick: () => setFolder(cwd) }, base(cwd)), list.slice(0, 12).map(s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, draggable: false, oncontextmenu: e => { e.preventDefault(); menu(e, chatMenu(s)); } }, h('button', { title: s.title, onclick: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }); }, onauxclick: e => { if (e.button === 1) L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, h('span.st', s.status === 'waiting' ? '!' : s.status === 'idle' ? '' : h('span.spin')), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'needs you' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, chatMenu(s)))))); }) : [h('p.muted', 'No chats yet.')]));
 }); }
 
 async function drawTree() {

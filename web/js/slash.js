@@ -6,7 +6,7 @@ import * as L from './layout.js';
 import { openPage, meter } from './panels.js';
 import { openAgents } from './agents.js';
 import { parse, pick } from './theme.js';
-import { switchAccount, contextView } from './chat.js';
+import { switchAccount, contextView, parallel } from './chat.js';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const MODES = [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']];
@@ -24,6 +24,7 @@ export const COMMANDS = {
     items: r => [{ label: 'Open the usage page', run: () => openPage('usage') }, { label: 'What fills this chat’s context', run: () => contextView(r.id) }] },
   agents: { hint: 'see, send and stop subagents', run: r => openAgents(r.id) },
   agent: { hint: 'send one now: /agent then the job', arg: true, run: async (r, text) => { if (text) await api(`sessions/${r.id}/agents`, { jobs: [{ task: text }] }); openAgents(r.id); if (!text) emit('sendagents', r.id); } },
+  parallel: { hint: 'branch this chat and carry on in both', run: r => parallel(r.id) },
   mode: { hint: 'what Claude may do without asking', items: modes },
   account: { hint: 'use another account for this chat', items: r => [...S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(r.id, a) })), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
   tools: { hint: 'lean or all tools', items: r => [{ label: 'Lean', hint: 'about 10,000 fewer tokens at the start', on: !!r.lean, run: () => set(r, 'lean', true) }, { label: 'All', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set(r, 'lean', false) }] },
