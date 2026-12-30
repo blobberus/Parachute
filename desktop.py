@@ -226,7 +226,18 @@ def main():
             PLACE.write_text(json.dumps({"x": round(x / k), "y": round(y / k), "width": round((x2 - x) / k),
                                          "height": round((y2 - y) / k)}))
 
+    def rest(on):
+        """A minimised window gives memory back. Its chats go on, and it can still be told about them."""
+        from Microsoft.Web.WebView2.Core import CoreWebView2MemoryUsageTargetLevel as Level
+        from System import Action
+
+        def act():
+            win.native.webview.CoreWebView2.MemoryUsageTargetLevel = Level.Low if on else Level.Normal
+        win.native.BeginInvoke(Action(act))
+
     win.events.closing += closing
+    win.events.minimized += lambda: rest(True)
+    win.events.restored += lambda: rest(False)
     win.events.before_show += lambda: bridge._bar.attach(win.native)
     from webview.platforms.edgechromium import EdgeChrome      # loads .NET, so not before the window is needed
     EdgeChrome.on_new_window_request = open_link
