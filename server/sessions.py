@@ -13,6 +13,8 @@ import time
 import uuid
 from pathlib import Path
 
+from . import images as pictures
+from . import projects
 from .config import LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
 
 MAX_RESULT = 20_000          # characters of a tool result worth recording
@@ -84,6 +86,7 @@ class Session:
             a += ["--tools", LEAN_TOOLS]
         if (SKILL_PLUGIN / ".claude-plugin" / "plugin.json").exists():
             a += ["--plugin-dir", str(SKILL_PLUGIN)]
+        a += projects.session_args(row["cwd"])
         if row["started"]:
             # A transcript path works across accounts; an id only within one config folder.
             path = self.m.transcript(row)
@@ -185,6 +188,8 @@ class Session:
             self.m.limits[self.row["account"]] = m["rate_limit_info"]
             self.m.hub.send(ch="limits", account=self.row["account"], info=m["rate_limit_info"])
         elif t == "system" and m.get("subtype") == "init":
+            if self.status == "idle":               # a queued message or finished background task
+                self.set_status("working")
             if not self.row["started"]:
                 self.m.db.update(self.id, started=1)
         elif t == "system" and m.get("subtype") == "compact_boundary":
@@ -248,7 +253,8 @@ class Session:
                     text=str(m.get("result") or "") if m.get("is_error") else "",
                     output=sum(u.get("outputTokens", 0) for u in usage.values()),
                     cost=sum(u.get("costUSD", 0) for u in usage.values()))
-        self.set_status("idle")
+        if not m.get("queued_turn_count"):
+            self.set_status("idle")
         self.m.push_session(self.id)
 
     def request(self, m):
@@ -270,22 +276,31 @@ class Session:
             self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
 
     # ---- user actions ---------------------------------------------------
-    async def send(self, text, images=()):
+    async def send(self, text, images=(), refs=()):
+        """Send a prompt. While Claude works this joins the turn, as typing ahead does in the CLI."""
         text = text.strip()
-        if not text and not images:
+        if not text and not images and not refs:
+            return
+        try:
+            names = pictures.save(self.id, images)
+        except ValueError as e:
+            self.record(t="notice", level="error", text=str(e))
             return
         row = self.row
         if row["title"] == "New session" and text:
             title = re.sub(r"\s+", " ", re.sub(r"```.*?```", "", text, flags=re.S)).strip()[:60]
             self.m.db.update(self.id, title=title or "New session")
         self.m.db.update(self.id, updated=time.time())
-        self.record(t="user", text=text, images=len(images))
+        self.record(t="user", text=text, images=names, ahead=self.status in ("working", "waiting"),
+                    refs=[{"label": str(r.get("label", ""))[:80], "text": str(r.get("text", ""))[:300]} for r in refs])
+        full = "\n\n".join([*(f"<reference from=\"{str(r.get('label', ''))[:80]}\">\n{str(r.get('text', ''))[:40000]}\n</reference>"
+                              for r in refs), text or "See the image."])
         self.m.push_session(self.id)
         try:
             await self.start()
-            content = text if not images else [
+            content = full if not images else [
                 *({"type": "image", "source": {"type": "base64", "media_type": i["type"], "data": i["data"]}}
-                  for i in images), {"type": "text", "text": text or "See the image."}]
+                  for i in images), {"type": "text", "text": full}]
             if self.status != "waiting":
                 self.set_status("working")
             self.write({"type": "user", "message": {"role": "user", "content": content}})

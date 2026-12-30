@@ -27,6 +27,7 @@ DEFAULTS = {
     "lean": True,
     "ask_model": "haiku",
     "idle_minutes": 20,
+    "voice_clean": True,
     "keep_running": False,
     "font_size": 13,
     "allowed_hosts": [],
