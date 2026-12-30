@@ -1,0 +1,176 @@
+// Tiling panes with tabs, like Neovim windows.
+// Views are absolutely placed over their pane and never re-parented, so a frame, terminal or
+// editor keeps its state when the layout changes.
+import { $, h, icon, ib, menu, mobile } from './util.js';
+import { emit } from './store.js';
+
+const kinds = {};
+/** register('file', {title(tab), icon, open(tab, el) -> {focus, close, canClose, show}}) */
+export const register = (k, d) => { kinds[k] = d; };
+let root = null, active = null, seq = 1;
+const views = new Map();            // tab id -> {el, api}
+const area = () => $('#panes');
+const GAP = 8, BAR = 34;
+
+const leaf = tabs => ({ id: 'p' + seq++, tabs, cur: tabs[0]?.id });
+const leaves = (n = root) => !n ? [] : n.kids ? n.kids.flatMap(leaves) : [n];
+const parentOf = (n, at = root) => { if (!at?.kids) return null; if (at.kids.includes(n)) return at; for (const k of at.kids) { const p = parentOf(n, k); if (p) return p; } return null; };
+export const paneOf = tid => leaves().find(l => l.tabs.some(t => t.id === tid));
+export const activeTab = () => active?.tabs.find(t => t.id === active.cur);
+export const allTabs = () => leaves().flatMap(l => l.tabs);
+export const viewOf = tid => views.get(tid)?.api;
+const same = (a, b) => a.kind === b.kind && a.key && String(a.key).toLowerCase() === String(b.key).toLowerCase();
+
+/** Opens a tab, or shows it if it is already open. where: 'here' | 'side' | 'right' | 'down' */
+export function open(tab, where = 'here') {
+  const old = allTabs().find(t => same(t, tab));
+  if (old) { Object.assign(old, { ...tab, id: old.id }); show(old.id); viewOf(old.id)?.update?.(old); return old; }
+  tab.id = 't' + seq++;
+  let p = active || leaves()[0];
+  if (!p) { root = p = leaf([]); }
+  if (mobile.matches) where = 'here';
+  if (where === 'side') {             // reuse the pane beside this one, else split
+    const others = leaves().filter(l => l !== p);
+    if (others.length) p = others.find(l => l.tabs.some(t => t.kind === tab.kind)) || others[0]; else p = split('row', p);
+  } else if (where === 'right') p = split('row', p); else if (where === 'down') p = split('col', p);
+  p.tabs.push(tab); p.cur = tab.id; active = p; render();
+  viewOf(tab.id)?.focus?.();
+  return tab;
+}
+function split(dir, p) {
+  const n = leaf([]), up = parentOf(p);
+  if (up?.dir === dir) { const i = up.kids.indexOf(p); up.kids.splice(i + 1, 0, n); up.sizes.splice(i, 1, up.sizes[i] / 2, up.sizes[i] / 2); }
+  else { const s = { dir, kids: [p, n], sizes: [.5, .5] }; if (up) up.kids[up.kids.indexOf(p)] = s; else root = s; }
+  return n;
+}
+export function show(tid) { const p = paneOf(tid); if (!p) return; p.cur = tid; active = p; render(); viewOf(tid)?.focus?.(); }
+export async function close(tid) {
+  const p = paneOf(tid), v = views.get(tid); if (!p) return;
+  if (v?.api?.canClose && !await v.api.canClose()) return;
+  const i = p.tabs.findIndex(t => t.id === tid); p.tabs.splice(i, 1);
+  v?.api?.close?.(); v?.el.remove(); views.delete(tid);
+  if (p.cur === tid) p.cur = (p.tabs[i] || p.tabs[i - 1])?.id;
+  if (!p.tabs.length) prune(p);
+  render(); viewOf(active?.cur)?.focus?.();
+}
+function prune(p) {
+  const up = parentOf(p);
+  if (!up) { root = active = null; return; }
+  const i = up.kids.indexOf(p), s = up.sizes[i]; up.kids.splice(i, 1); up.sizes.splice(i, 1);
+  up.sizes = up.sizes.map(x => x / (1 - s));
+  if (up.kids.length === 1) { const g = parentOf(up); if (g) g.kids[g.kids.indexOf(up)] = up.kids[0]; else root = up.kids[0]; }
+  if (active === p) active = leaves()[Math.max(0, i - 1)] || leaves()[0];
+}
+/** Moves a tab to another pane, or to a new split of it. */
+function move(tid, to, edge) {
+  const from = paneOf(tid), t = from.tabs.find(x => x.id === tid);
+  if (from === to && (!edge || from.tabs.length === 1)) return;
+  let dst = to;
+  if (edge) {
+    dst = split(edge === 'left' || edge === 'right' ? 'row' : 'col', to);
+    if (edge === 'left' || edge === 'top') { const u = parentOf(dst), i = u.kids.indexOf(dst); [u.kids[i - 1], u.kids[i]] = [u.kids[i], u.kids[i - 1]]; }
+  }
+  from.tabs = from.tabs.filter(x => x !== t); if (from.cur === tid) from.cur = from.tabs[0]?.id;
+  dst.tabs.push(t); dst.cur = tid; if (!from.tabs.length) prune(from); active = dst; render();
+}
+export function splitActive(dir) {
+  const t = activeTab(); if (!t) return;
+  if (active.tabs.length > 1) { const n = split(dir, active); active.tabs = active.tabs.filter(x => x !== t); active.cur = active.tabs.at(-1).id; n.tabs = [t]; n.cur = t.id; active = n; render(); }
+  else emit('newin', dir);
+}
+export function focusDir(d) {
+  const me = active?.rect; if (!me) return;
+  const c = r => [r.x + r.w / 2, r.y + r.h / 2], [mx, my] = c(me);
+  const best = leaves().filter(l => l !== active).map(l => { const [x, y] = c(l.rect); return { l, dx: x - mx, dy: y - my }; })
+    .filter(o => d === 'h' ? o.dx < -9 : d === 'l' ? o.dx > 9 : d === 'k' ? o.dy < -9 : o.dy > 9)
+    .sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy))[0];
+  if (best) show(best.l.cur);
+}
+export const cycle = n => { if (!active) return; const i = active.tabs.findIndex(t => t.id === active.cur), l = active.tabs.length; show(active.tabs[(i + n + l) % l].id); };
+export function retitle(tid, title, dirty) { const p = paneOf(tid), t = p?.tabs.find(x => x.id === tid); if (!t || (t.title === title && !!t.dirty === !!dirty)) return; t.title = title; t.dirty = !!dirty; render(); }
+
+// ---- drawing ---------------------------------------------------------------
+function place(n, x, y, w, hh, out) {
+  if (!n.kids) { n.rect = { x, y, w, h: hh }; out.push(n); return; }
+  const row = n.dir === 'row', total = (row ? w : hh) - GAP * (n.kids.length - 1); let at = row ? x : y;
+  n.kids.forEach((k, i) => {
+    const s = Math.round(total * n.sizes[i]);
+    row ? place(k, at, y, s, hh, out) : place(k, x, at, w, s, out);
+    at += s;
+    if (i < n.kids.length - 1) out.push({ grip: n, i, row, rect: row ? { x: at, y, w: GAP, h: hh } : { x, y: at, w, h: GAP } });
+    at += GAP;
+  });
+}
+export function render() {
+  const a = area(), W = a.clientWidth, H = a.clientHeight, out = [];
+  if (root) { if (mobile.matches) { if (!active) active = leaves()[0]; active.rect = { x: 0, y: 0, w: W, h: H }; out.push(active); } else place(root, 0, 0, W, H, out); }
+  a.querySelectorAll(':scope > .pane, :scope > .grip').forEach(e => e.remove());
+  const visible = new Set();
+  for (const o of out) {
+    const { x, y, w, h: hh } = o.rect, st = { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px' };
+    if (o.grip) { a.append(h('div.grip', { class: o.row ? 'v' : 'h', style: st, onpointerdown: e => drag(e, o) })); continue; }
+    const many = mobile.matches ? allTabs() : o.tabs;
+    a.prepend(h('section.pane', { class: o === active ? 'on' : '', style: st, onpointerdown: () => { if (active !== o) { active = o; render(); } }, data: { id: o.id } },
+      h('div.tabs', { role: 'tablist' }, h('div.tabrow', many.map(t => tabEl(t, o))),
+        h('div.tabacts', !mobile.matches && ib('splitr', 'Split right (Space v)', () => { active = o; splitActive('row'); }),
+          !mobile.matches && ib('splitd', 'Split down (Space s)', () => { active = o; splitActive('col'); }),
+          ib('plus', 'New (Space n)', e => { active = o; emit('newmenu', e.currentTarget); })))));
+    const t = o.tabs.find(t => t.id === o.cur); if (!t) continue;
+    let v = views.get(t.id);
+    if (!v) {
+      const el = h('div.view', { class: 'k-' + t.kind, data: { tab: t.id } });
+      a.append(el); views.set(t.id, v = { el });
+      el.addEventListener('pointerdown', () => { const p = paneOf(t.id); if (active !== p) { active = p; render(); } }, true);
+      setBox(v.el, o.rect); v.api = kinds[t.kind].open(t, el) || {};
+    }
+    setBox(v.el, o.rect); v.el.hidden = false; visible.add(t.id); v.api.show?.();
+  }
+  for (const [id, v] of views) if (!visible.has(id)) v.el.hidden = true;
+  $('#empty').hidden = !!root;
+  a.querySelectorAll('.tab.on').forEach(e => e.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  save(); emit('active', activeTab());
+}
+const setBox = (el, r) => Object.assign(el.style, { left: r.x + 1 + 'px', top: r.y + BAR + 'px', width: r.w - 2 + 'px', height: r.h - BAR - 1 + 'px' });
+function tabEl(t, pane) {
+  const k = kinds[t.kind], onNow = paneOf(t.id)?.cur === t.id && (!mobile.matches || t.id === active.cur);
+  const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, draggable: !mobile.matches, title: t.path || t.title,
+    onclick: () => show(t.id), onkeydown: e => { if (e.key === 'Enter') show(t.id); }, onauxclick: e => { if (e.button === 1) close(t.id); },
+    ondragstart: e => { e.dataTransfer.setData('text/tab', t.id); setTimeout(() => zones(true)); }, ondragend: () => zones(false),
+    oncontextmenu: e => { e.preventDefault(); menu(e, [{ label: 'Close', run: () => close(t.id) },
+      { label: 'Close others here', run: async () => { for (const o of pane.tabs.filter(o => o !== t)) await close(o.id); } }, null,
+      { label: 'Move to a new pane on the right', run: () => move(t.id, paneOf(t.id), 'right') }, { label: 'Move to a new pane below', run: () => move(t.id, paneOf(t.id), 'bottom') }]); } },
+  icon(k.icon), h('span', t.title), h('button.x', { 'aria-label': 'Close ' + t.title, onclick: e => { e.stopPropagation(); close(t.id); } }, t.dirty ? '●' : icon('x')));
+  return el;
+}
+function zones(on) {
+  document.querySelectorAll('.zone').forEach(z => z.remove()); if (!on) return;
+  for (const l of leaves()) for (const [edge, fx, fy, fw, fh] of [['', .25, .25, .5, .5], ['left', 0, 0, .25, 1], ['right', .75, 0, .25, 1], ['top', .25, 0, .5, .25], ['bottom', .25, .75, .5, .25]]) {
+    const { x, y, w, h: hh } = l.rect;
+    const z = h('div.zone', { style: { left: x + w * fx + 'px', top: y + hh * fy + 'px', width: w * fw + 'px', height: hh * fh + 'px' },
+      ondragover: e => { e.preventDefault(); z.classList.add('over'); }, ondragleave: () => z.classList.remove('over'),
+      ondrop: e => { e.preventDefault(); zones(false); move(e.dataTransfer.getData('text/tab'), l, edge); } });
+    area().append(z);
+  }
+}
+function drag(e, o) {
+  e.preventDefault(); const n = o.grip, i = o.i, start = o.row ? e.clientX : e.clientY, sum = n.sizes[i] + n.sizes[i + 1], s0 = n.sizes[i];
+  const span = (o.row ? area().clientWidth : area().clientHeight); document.body.classList.add('dragging'); let f = 0;
+  const mv = ev => { n.sizes[i] = Math.min(sum - .08, Math.max(.08, s0 + ((o.row ? ev.clientX : ev.clientY) - start) / span)); n.sizes[i + 1] = sum - n.sizes[i]; f ||= requestAnimationFrame(() => { f = 0; render(); }); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); document.body.classList.remove('dragging'); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+
+// ---- remembering ------------------------------------------------------------
+const KEY = 'parachute-layout';
+const slim = n => n.kids ? { dir: n.dir, sizes: n.sizes, kids: n.kids.map(slim) } : { cur: n.tabs.findIndex(t => t.id === n.cur), on: n === active, tabs: n.tabs.map(({ kind, key, title, path }) => ({ kind, key, title, path })) };
+function save() { try { localStorage.setItem(KEY, root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
+export function restore(ok) {
+  const grow = n => {
+    if (n.kids) { const kids = n.kids.map(grow), keep = kids.map((k, i) => [k, n.sizes[i]]).filter(k => k[0]); if (!keep.length) return null; if (keep.length === 1) return keep[0][0]; const s = keep.reduce((a, k) => a + k[1], 0); return { dir: n.dir, kids: keep.map(k => k[0]), sizes: keep.map(k => k[1] / s) }; }
+    const tabs = n.tabs.filter(t => kinds[t.kind] && ok(t)).map(t => ({ ...t, id: 't' + seq++ })); if (!tabs.length) return null;
+    const l = leaf(tabs); l.cur = (tabs[n.cur] || tabs[0]).id; if (n.on) active = l; return l;
+  };
+  try { const s = localStorage.getItem(KEY); if (s) root = grow(JSON.parse(s)); } catch { root = null; }
+  active ||= leaves()[0]; render();
+}
+new ResizeObserver(() => render()).observe(area());
