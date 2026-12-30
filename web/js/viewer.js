@@ -39,7 +39,7 @@ L.register('file', { icon: 'file', open(tab, el) {
       ed = await codeView(body, { text: f.text, path: f.path, line: tab.line }); if (!ed || dead) return;
       ed.onChange(() => setDirty(true));
       if (!touch.matches) { const m = await monacoReady(); ed.key(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, save); }
-      ed.onSelect(s => { if (!s) return dismiss(); offer({ ...s, source: f.name, path: f.path, sticky: true, context: () => s.context, edit: async t => { ed.replace(s.sel, t, s.text); } }); });
+      ed.onSelect(s => { if (!s) return dismiss(); offer({ ...s, source: f.name, path: f.path, sticky: true, context: () => s.context, edit: async t => { ed.replace(s.sel, t, s.text); setTimeout(() => ed?.focus()); } }); });
     } else if (f.kind === 'markdown') { const dir = f.raw.slice(0, f.raw.lastIndexOf('/') + 1); body.append(doc(md(h('article.md.doc'), f.text, { fix: s => /^([a-z]+:|\/|#)/i.test(s) ? s : dir + s }))); links(body); }
     else if (f.kind === 'html' || f.kind === 'pdf') body.append(frame(f.raw));
     else if (f.kind === 'image') { const i = h('img', { src: f.raw, alt: f.name, onclick: () => body.classList.toggle('full') }); i.onload = () => bar.querySelector('.path').append(`  ${i.naturalWidth}×${i.naturalHeight}`); body.append(i); }
@@ -52,6 +52,7 @@ L.register('file', { icon: 'file', open(tab, el) {
     else body.append(h('div.none', h('p', f.kind === 'large' ? `${size(f.size)} is too large to edit here.` : `Parachute has no viewer for this file (${size(f.size)}).`), S.vscode && h('button', { onclick: guard(() => openExternal(f.path, 'vscode')) }, 'Open in VS Code')));
   }
   function links(b) { for (const a of b.querySelectorAll('a[href]')) { const u = a.getAttribute('href'); if (!/^([a-z][\w+.-]+:|#)/i.test(u)) a.onclick = e => { e.preventDefault(); const p = tab.path.replace(/[^\\/]+$/, '') + decodeURI(u.split('#')[0]).replace(/\//g, '\\'); L.open({ kind: 'file', key: p, path: p, title: base(p) }); }; } }
+  el.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.defaultPrevented) { e.preventDefault(); save(); } });
   const save = guard(async () => {
     if (!ed || saving) return; saving = true;
     try { const text = ed.value(), r = await api('file', { path: f.path, text, version: f.version, encoding: f.encoding }, 'PUT'); f.version = r.version; f.text = text; stale = false; setDirty(ed.value() !== text); tools(); toast('Saved'); }
