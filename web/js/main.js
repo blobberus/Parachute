@@ -1,6 +1,6 @@
 // Starts the app and draws the status line.
 import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, q, put } from './util.js';
-import { S, on, emit, load, connect } from './store.js';
+import { S, on, emit, load, connect, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
 import { currentSession, contextView, switchAccount } from './chat.js';
@@ -10,7 +10,7 @@ import './voice.js';
 import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
-import { openPage } from './panels.js';
+import { openPage, signIn } from './panels.js';
 import { mount, newChat, newMenu, folder, chooseFolder, setFolder, past, closeSide } from './explorer.js';
 import { palette, leader } from './palette.js';
 
@@ -41,9 +41,16 @@ function drawBar(waiting) {
   put($('#tabbar'), b('menu', 'Browse', () => { document.body.classList.toggle('side-open'); drawBar(waiting); }, side, waiting), b('chat', 'Chat', async () => { closeSide(); const c = currentSession(); if (c) L.open({ kind: 'chat', key: c.id, title: c.title }); else await newChat(); }, !side && t?.kind === 'chat'),
     b('plus', 'New', e => newMenu(e.currentTarget)), b('git', 'Git', () => { closeSide(); openGit(folder || S.home); }, !side && t?.kind === 'git'), b('more', 'More', e => menu(e.currentTarget, [{ label: 'Projects', run: () => { closeSide(); openProjects(); } }, { label: 'Search', run: () => palette() }, { label: 'Usage', run: () => { closeSide(); openPage('usage'); } }, { label: 'Skills', run: () => { closeSide(); openPage('skills'); } }, { label: 'Settings', run: () => { closeSide(); openPage('settings'); } }])));
 }
+// Someone new: nothing works until Claude is signed in, so the start screen offers that first.
+let unsigned = false;
+async function checkSignIn() {
+  if (!unsigned && S.sessions.size) return;
+  const was = unsigned, a = await api('accounts').catch(() => []); unsigned = a.length > 0 && !a.some(x => x.signed_in);
+  if (was !== unsigned) { drawEmpty(); if (was) { toast('Claude is connected'); S.limits = {}; loadLimits(); } }
+}
 function drawEmpty() {
   const b = (l, k, r) => h('button', { onclick: guard(async () => r()) }, h('kbd', k), l);
-  put($('#empty'), h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
+  put($('#empty'), h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), unsigned ? h('div.connect', h('p', 'Connect your Claude account to begin. A Pro, Max, Team or API account works.'), h('button.primary', { onclick: () => signIn() }, 'Connect your Claude')) : h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
 }
 
 (async () => {
@@ -51,7 +58,7 @@ function drawEmpty() {
   refresh(); mount(); connect(); if (!folder && S.settings.recent_folders[0]) setFolder(S.settings.recent_folders[0]);
   drawEmpty(); L.restore(t => t.kind === 'chat' ? S.sessions.has(t.key) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true);
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active']) on(c, drawStatus);
-  on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result') getBranch(); }); getBranch(); drawStatus();
+  on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result') getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
   mobile.addEventListener('change', () => { refresh(); L.render(); });
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
   on('active', () => window.pywebview?.api?.dirty?.(L.allTabs().filter(t => t.dirty).length));
