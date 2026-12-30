@@ -65,7 +65,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Requests for permission, the notice when a chat is hidden | `request`, `settle`, `clear_perms` in `sessions.py`, `permCard` in `chat.js`, `web/js/asks.js` |
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
-| Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` in `panels.js` |
+| Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` and `setPace` (the even-pace mark) in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py`; the logo inside the app is `logo` in `util.js` and follows the theme |
 | Parallel chats | `Manager.parallel`, `snapshot`, `seed` in `sessions.py`; `parallel`, `chatMenu` in `chat.js`; the card in `ask.js` |
 | Projects, their folder limits | `server/projects.py` (`limit`), `folders()` in `sessions.py`, `web/js/projects.js` |

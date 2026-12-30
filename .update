@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 47. An even pace on the usage bars (2026-12-30)
+A small upright mark on each 5-hour and weekly bar shows how much would be used by now at an even pace. It moves on every minute. Pointing at a bar says how far ahead or below you are; the Usage page writes the pace out.
+- Files: `web/js/panels.js`, `web/css/app.css`
+- Check: `function setPace` in `web/js/panels.js`
+- Commits: `447c422`
+
 ### 46. Tabs show what their chat is doing (2026-12-30)
 A spinner stands in front of the name while Claude works, and an exclamation mark while the chat waits for an answer.
 - Files: `web/js/layout.js`, `web/js/chat.js`, `web/css/app.css`
