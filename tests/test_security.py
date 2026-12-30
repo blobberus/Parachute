@@ -27,6 +27,8 @@ def test_other_hosts_and_origins_refused(api):
 def test_settings_are_checked(api):
     assert api("PATCH", "/api/settings", {"allowed_hosts": ["x"]}).status == 400
     assert api("PATCH", "/api/settings", {"lean": "yes"}).status == 400
+    for bad in ({"colors": "red"}, {"style": []}, {"autocontinue": "on"}):
+        assert api("PATCH", "/api/settings", bad).status == 400
 
 
 def test_window_replaces_its_old_sign_in(anon, code, api):

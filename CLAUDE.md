@@ -84,6 +84,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | All shortcuts (Ctrl+H) | `web/js/help.js`, filled from the lists the keys run from |
 | Ctrl shortcuts | `web/js/keys.js`; `KEYS` in `webpane.py` while a web page has the keyboard |
 | Status bar, start screen | `web/js/main.js` |
+| The user's own colours over a theme, fonts, borders, spacing | `COLORS`, `tuned`, `shape`, `FONTS` in `theme.js`; the `colors` and `style` settings; `colors()` and `styles()` in `panels.js` |
 | Colours, effects | `web/js/theme.js`, `themes/*.conf`, `web/css/app.css` |
 | Shared state and live updates | `web/js/store.js`, `server/hub.py` |
 | DOM helpers, Markdown, menus, dialogs, icons | `web/js/util.js` |
@@ -95,6 +96,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **A file viewer:** give it a kind in `files.read`, then a branch in `draw()` in `viewer.js`.
 - **A setting:** add it to `DEFAULTS`, then a control in `panels.js`. The API accepts only known keys of the right type.
 - **A theme:** drop a kitty `.conf` in `themes/` with `## name:` and `## blurb:` lines.
+- **A colour the user can change:** a line in `COLORS` in `theme.js`. Never write to a theme in `themes/`: changes are laid over it by `tuned`. Corners use `--r`, `--r1`, `--r2`, `--r3` and boxes `var(--bw) var(--bs)`, so that the Look settings reach them.
 - **A background pattern:** a line in `PATTERNS` in `theme.js`: a name and an SVG tile. Size, strength, width and colour come from the `pattern` setting.
 - **An effect:** a line in `FX` in `theme.js` and a `.fx-name` rule in `app.css`.
 - **Something Claude can open:** a name in `OPENS` in `window.py`, any checks in `call`, and an entry in `DO` in `remote.js`.

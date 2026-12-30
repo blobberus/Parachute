@@ -25,6 +25,8 @@ DEFAULTS = {
     "effects": {},
     "pattern": {"kind": "ripstop", "size": 10, "strength": 20, "line": 1, "color": ""},
     "accent": "",
+    "colors": {},                          # theme id -> {kitty key: colour}, laid over the theme; its file never changes
+    "style": {},                           # fonts, borders, spacing: `shape` in theme.js knows the defaults
     "model": "claude-opus-5-5",
     "effort": "medium",
     "mode": "manual",
@@ -45,7 +47,7 @@ DEFAULTS = {
 }
 
 # Each account keeps its own copy of these. The rest belongs to the computer: folders, pins, the phone link.
-OWN = {"theme", "effects", "pattern", "accent", "font_size", "model", "effort", "mode", "lean", "autocontinue", "ask_model", "voice_clean"}
+OWN = {"theme", "effects", "pattern", "accent", "colors", "style", "font_size", "model", "effort", "mode", "lean", "autocontinue", "ask_model", "voice_clean"}
 
 # Built-in tools a lean session keeps. Measured on CLI 2.1.358 with many claude.ai connectors, after
 # three short turns: 23k context tokens with these, 33k with the full set, and 48k without

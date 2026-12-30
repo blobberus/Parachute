@@ -2,7 +2,8 @@
 // Views are absolutely placed over their pane and never re-parented, so a frame, terminal or
 // editor keeps its state when the layout changes.
 import { $, h, icon, ib, menu, mobile, tablet, touch as coarse } from './util.js';
-import { emit, on } from './store.js';
+import { S, emit, on } from './store.js';
+import { shape } from './theme.js';
 
 const kinds = {};
 /** register('file', {title(tab), icon, open(tab, el) -> {focus, close, canClose, show}}) */
@@ -13,7 +14,7 @@ let okay = () => true;               // whether a tab can be shown: its chat may
 const away = new Map();             // the tabs of the others: account -> {root, active}. Their views stay alive, hidden
 const views = new Map();            // tab id -> {el, api}
 const area = () => $('#panes');
-const gap = () => tablet.matches ? 14 : 8, bar = () => tablet.matches ? 45 : 34;
+const gap = () => tablet.matches ? Math.max(14, S.settings.style?.gap || 0) : shape().gap, bar = () => tablet.matches ? 44 : 33;      // a finger needs 14 pixels to take hold
 
 const leaf = tabs => ({ id: 'p' + seq++, tabs, cur: tabs[0]?.id });
 const leaves = (n = root) => !n ? [] : n.kids ? n.kids.flatMap(leaves) : [n];
@@ -175,7 +176,7 @@ function activate(p) {
   for (const e of area().querySelectorAll(':scope > .pane')) e.classList.toggle('on', e.dataset.id === p.id);
   save(); emit('active', activeTab());
 }
-const setBox = (el, r) => { const [x, top] = mobile.matches ? [0, 1] : [1, bar()]; Object.assign(el.style, { left: r.x + x + 'px', top: r.y + top + 'px', width: r.w - 2 * x + 'px', height: r.h - top - x + 'px' }); };
+const setBox = (el, r) => { const [x, top] = mobile.matches ? [0, 1] : [shape().edge, bar() + shape().edge]; Object.assign(el.style, { left: r.x + x + 'px', top: r.y + top + 'px', width: r.w - 2 * x + 'px', height: r.h - top - x + 'px' }); };
 /** In front of a tab's name: its icon, or what its chat is doing. */
 const face = t => { const s = kinds[t.kind].status?.(t) || 'idle'; return s === 'idle' ? icon(iconOf(t)) : s === 'waiting' ? h('span.ask', { title: 'Needs your answer' }, '!') : h('span.spin', { title: 'Working' }); };
 const faces = () => { for (const el of document.querySelectorAll('.tab')) { const n = face(el.tab); if (n.getAttribute('class') !== el.firstChild.getAttribute('class')) el.firstChild.replaceWith(n); } };
@@ -239,4 +240,4 @@ function restore(ok) {
   try { const s = localStorage.getItem(key()); if (s) root = grow(JSON.parse(s)); } catch { root = null; }
   ready = true; active ||= leaves()[0]; render();
 }
-new ResizeObserver(() => render()).observe(area());
+new ResizeObserver(() => render()).observe(area()); on('shape', () => ready && render());

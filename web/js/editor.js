@@ -1,6 +1,6 @@
 // Monaco, loaded the first time code is opened. Phones get a light reader with a plain editor.
 import { h, highlight, touch, put } from './util.js';
-import { onTheme, T, mix } from './theme.js';
+import { onTheme, T, mix, codeFont } from './theme.js';
 import { S, on } from './store.js';
 
 let ready;
@@ -30,9 +30,9 @@ export async function codeView(el, { text, path, line, readOnly }) {
   const m = await monacoReady(); if (!el.isConnected) return null;
   const uri = m.Uri.file(path); m.editor.getModel(uri)?.dispose();
   const model = m.editor.createModel(text, undefined, uri);
-  const ed = m.editor.create(el, { model, readOnly, theme: 'parachute', fontFamily: 'Consolas, "Cascadia Mono", ui-monospace, Menlo, monospace', fontSize: S.settings.font_size || 13, lineHeight: 1.5, minimap: { enabled: false }, automaticLayout: true, scrollBeyondLastLine: false,
+  const ed = m.editor.create(el, { model, readOnly, theme: 'parachute', fontFamily: codeFont(), fontSize: S.settings.font_size || 13, lineHeight: 1.5, minimap: { enabled: false }, automaticLayout: true, scrollBeyondLastLine: false,
     smoothScrolling: true, cursorSmoothCaretAnimation: 'off', cursorStyle: 'line', renderLineHighlight: 'all', padding: { top: 8, bottom: 8 }, lineNumbersMinChars: 4, folding: true, fixedOverflowWidgets: true, contextmenu: true, wordWrap: /\.(md|txt|markdown)$/i.test(path) ? 'on' : 'off', unicodeHighlight: { ambiguousCharacters: false } });
-  const off = on('settings', () => ed.updateOptions({ fontSize: S.settings.font_size || 13 }));
+  const off = on('settings', () => ed.updateOptions({ fontFamily: codeFont(), fontSize: S.settings.font_size || 13 }));
   const api = {
     editor: ed, value: () => model.getValue(), set: t => { const p = ed.getPosition(); model.setValue(t); if (p) ed.setPosition(p); }, layout: () => ed.layout(), focus: () => ed.focus(),
     reveal: l => { if (l) { ed.revealLineInCenter(l); ed.setPosition({ lineNumber: l, column: 1 }); } }, onChange: f => model.onDidChangeContent(f), key: (k, f) => ed.addCommand(k, f),

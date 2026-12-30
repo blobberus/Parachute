@@ -1,5 +1,5 @@
 // Themes are kitty .conf files. A few colours in, the whole interface out.
-import { S, on, saveSetting } from './store.js';
+import { S, on, emit, saveSetting } from './store.js';
 import { mobile, every } from './util.js';
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -31,6 +31,44 @@ export let T = {};
 const hooks = new Set();
 export const onTheme = f => { hooks.add(f); if (T.background) f(T); return () => hooks.delete(f); };
 
+// ---- the user's own colours ------------------------------------------------------
+/** What can be recoloured: the key in a kitty theme (ours start with parachute_), its name, what it covers. */
+export const COLORS = [
+  ['background', 'Background', 'chats, files, terminals'], ['parachute_frame', 'Around the panes', 'under the pattern'], ['parachute_side', 'Sidebar', ''], ['parachute_raised', 'Boxes', 'code, menus, notes'],
+  ['parachute_user', 'Your messages', ''], ['parachute_edge', 'Borders', ''], ['foreground', 'Text', ''], ['parachute_muted', 'Quiet text', 'hints and details'],
+];
+export const INKS = [['color1', 'Red', 'errors'], ['color2', 'Green', 'done, added'], ['color3', 'Yellow', 'warnings'], ['color4', 'Blue', 'headings'], ['color5', 'Pink', 'headings'], ['color6', 'Teal', 'code']];
+const KEYS = [...COLORS, ...INKS].map(c => c[0]);
+export const changes = id => { const c = S.settings.colors?.[id] || {}; return Object.fromEntries(KEYS.filter(k => HEX.test(c[k] || '')).map(k => [k, c[k]])); };
+/** A theme's text with the user's changes laid over it. The theme itself stays as it is. */
+export const tuned = t => { let s = t.text; for (const [k, c] of Object.entries(changes(t.id))) { const r = new RegExp(`^[ \\t]*${k}[ \\t]+#.*$`, 'm'); s = r.test(s) ? s.replace(r, `${k} ${c}`) : s.trimEnd() + `\n${k} ${c}\n`; } return s; };
+/** The colour a part has now, whoever chose it. */
+export const inkOf = k => k.startsWith('parachute_') ? T.v[k.slice(10)] || (k === 'parachute_side' ? T.v.bg : mix(T.v.raised, T.v['accent-text'], .09)) : T[k];
+
+// ---- fonts, borders and spacing ---------------------------------------------------
+const CODE = 'Consolas, "Cascadia Mono", ui-monospace, Menlo, monospace';
+const MONO = ['Consolas', 'Cascadia Code', 'Cascadia Mono', 'JetBrains Mono', 'Fira Code', 'Source Code Pro', 'IBM Plex Mono', 'Hack', 'SF Mono', 'Menlo', 'Monaco', 'Courier New', 'Lucida Console'];
+export const FONTS = { code: MONO, font: ['system-ui', 'Segoe UI', 'Inter', 'Aptos', 'Calibri', 'Arial', 'Helvetica Neue', 'Verdana', 'Trebuchet MS', 'Georgia', 'Cambria', 'Times New Roman', 'New York', 'Atkinson Hyperlegible', 'OpenDyslexic', 'Comic Sans MS', ...MONO] };
+const clean = n => typeof n === 'string' ? n.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 60) : '';
+const stack = (n, code) => !n ? CODE : n === 'system-ui' ? 'system-ui, sans-serif' : `"${n}", ${code || MONO.includes(n) ? CODE : 'system-ui, sans-serif'}`;
+let ruler; const wide = f => { ruler ||= document.createElement('canvas').getContext('2d'); ruler.font = '40px ' + f; return ruler.measureText('mmMWil10 @gq').width; };
+/** Whether this device has a font: a missing one measures like whatever stands in for it. */
+export const hasFont = n => n === 'system-ui' || ['monospace', 'serif', 'sans-serif'].some(b => wide(`"${n}", ${b}`) !== wide(b));
+export const BORDERS = ['solid', 'dashed', 'dotted', 'double', 'none'];
+/** The `style` setting with everything filled in and in range. */
+export function shape() {
+  const s = S.settings.style || {}, border = BORDERS.includes(s.border) ? s.border : 'solid', width = Math.round(num(s.width, 1, 6, 1));
+  return { font: clean(s.font), code: clean(s.code), line: num(s.line, 1.2, 2.2, 1.55), border, width, edge: border === 'none' ? 0 : border === 'double' ? Math.max(3, width) : width,      // two lines need three pixels
+    radius: num(s.radius, 0, 24, 10), gap: Math.round(num(s.gap, 2, 32, 8)), column: num(s.column, 60, 400, 92) };
+}
+export const codeFont = () => stack(shape().code, true);
+let laid = '';
+function dress() {
+  const s = shape(), r = document.documentElement.style, o = S.settings.style || {};
+  for (const [k, on, v] of [['font', s.font, stack(s.font)], ['code', s.code, stack(s.code, true)], ['line', o.line, s.line], ['bs', o.border, s.border], ['bw', o.border || o.width, s.edge + 'px'], ['r', o.radius != null, s.radius + 'px'], ['gap', o.gap, s.gap + 'px'], ['col', o.column, s.column + 'ch']]) if (on) r.setProperty('--' + k, v); else r.removeProperty('--' + k);
+  const now = `${s.edge} ${o.gap}`; if (laid !== now) { laid = now; emit('shape'); }                  // the panes are placed by layout.js
+}
+
 export function apply(text) {
   const t = T = parse(text), r = document.documentElement.style, bg = t.background, fg = t.foreground;
   const v = {
@@ -42,8 +80,9 @@ export function apply(text) {
     raised: mix(bg, fg, .045), hover: mix(bg, fg, .075), active: mix(bg, mix(fg, t.accent, .5), .14),
     muted: readable(mix(bg, fg, .66), mix(bg, fg, .075), fg), sel: t.selection_background,
     'sel-ink': contrast(fg, t.selection_background) >= 4.5 ? fg : t.selection_foreground || fg, cursor: t.cursor,
-    'add-bg': mix(bg, t.color2, .13), 'del-bg': mix(bg, t.color1, .15), 'warn-bg': mix(bg, t.color3, .1),
+    'add-bg': mix(bg, t.color2, .13), 'del-bg': mix(bg, t.color1, .15), 'warn-bg': mix(bg, t.color3, .1), side: '', user: '',
   };
+  for (const k of ['frame', 'side', 'raised', 'user', 'edge', 'muted']) if (HEX.test(t['parachute_' + k] || '')) v[k] = t['parachute_' + k];
   ['red', 'green', 'yellow', 'blue', 'pink', 'teal'].forEach((n, i) => { v[n] = readable(t['color' + (i + 1)], bg, fg); });
   for (const [k, c] of Object.entries(v)) r.setProperty('--' + k, c);
   t.v = v; pattern();
@@ -61,7 +100,7 @@ function titleBar() {
 addEventListener('pywebviewready', titleBar);
 export const current = () => S.themes.find(t => t.id === S.settings.theme) || S.themes[0];
 export function refresh() {
-  if (current()) apply(current().text);
+  if (current()) apply(tuned(current())); dress();
   document.documentElement.style.setProperty('--fs', (mobile.matches ? Math.max(14, S.settings.font_size) : S.settings.font_size || 13) + 'px');
   effects(S.settings.effects || {});
 }
@@ -85,7 +124,7 @@ export const PATTERNS = {
   scales: ['Scales', (s, w) => line(`M0 ${s / 2}A${s / 2} ${s / 2} 0 0 0 ${s} ${s / 2}M${-s / 2} 0A${s / 2} ${s / 2} 0 0 0 ${s / 2} 0A${s / 2} ${s / 2} 0 0 0 ${s * 1.5} 0M${-s / 2} ${s}A${s / 2} ${s / 2} 0 0 0 ${s / 2} ${s}A${s / 2} ${s / 2} 0 0 0 ${s * 1.5} ${s}`, w)],
   canopies: ['Canopies', (s, w) => line(`M${s * .2} ${s * .45}A${s * .3} ${s * .3} 0 0 1 ${s * .8} ${s * .45}ZM${s * .2} ${s * .45}L${s / 2} ${s * .85}L${s * .8} ${s * .45}M${s / 2} ${s * .45}V${s * .85}`, w)],
 };
-const num = (v, lo, hi, d) => Math.min(hi, Math.max(lo, Number.isFinite(+v) ? +v : d));
+const num = (v, lo, hi, d) => Math.min(hi, Math.max(lo, v != null && v !== '' && Number.isFinite(+v) ? +v : d));
 /** CSS for a pattern: {image, size}. p: {kind, size, strength, line, color} */
 export function tile(p) {
   const f = Object.hasOwn(PATTERNS, p.kind) && PATTERNS[p.kind][1]; if (!f) return { image: 'none', size: 'auto' };
