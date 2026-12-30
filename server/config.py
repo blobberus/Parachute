@@ -29,6 +29,7 @@ DEFAULTS = {
     "effort": "medium",
     "mode": "manual",
     "lean": True,
+    "autocontinue": False,                 # what a new chat starts with
     "ask_model": "haiku",
     "idle_minutes": 20,
     "voice_clean": True,
@@ -44,7 +45,7 @@ DEFAULTS = {
 }
 
 # Each account keeps its own copy of these. The rest belongs to the computer: folders, pins, the phone link.
-OWN = {"theme", "effects", "pattern", "accent", "font_size", "model", "effort", "mode", "lean", "ask_model", "voice_clean"}
+OWN = {"theme", "effects", "pattern", "accent", "font_size", "model", "effort", "mode", "lean", "autocontinue", "ask_model", "voice_clean"}
 
 # Built-in tools a lean session keeps. Measured on CLI 2.1.358 with many claude.ai connectors, after
 # three short turns: 23k context tokens with these, 33k with the full set, and 48k without

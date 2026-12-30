@@ -622,10 +622,10 @@ class Manager:
         now = time.time()
         self.owners.pop(sid, None)
         g = lambda k: self.db.get(k, account)
-        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,created,updated,started) "
-                    "values(?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
+        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,autocontinue,created,updated,started) "
+                    "values(?,?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
                     o.get("model") or g("model"), o.get("effort") or g("effort"), o.get("mode") or g("mode"),
-                    int(o.get("lean", g("lean"))), now, now, started)
+                    int(o.get("lean", g("lean"))), int(o.get("autocontinue", g("autocontinue"))), now, now, started)
         self.push_session(sid)
         return self.view(sid)
 
@@ -650,7 +650,7 @@ class Manager:
         `sid` "new" is a highlight made with no chat open: it gets the default settings in `cwd`."""
         if sid == "new":
             g, keep = self.db.get, False
-            src = {"title": source or "a file", "cwd": cwd, "account": self.account, **{k: g(k) for k in ("model", "effort", "mode", "lean")}}
+            src = {"title": source or "a file", "cwd": cwd, "account": self.account, **{k: g(k) for k in ("model", "effort", "mode", "lean", "autocontinue")}}
         else:
             src = self.db.one("select * from sessions where id=?", sid)
         if not src:
@@ -667,7 +667,7 @@ class Manager:
             elif src["fork_from"]:
                 fork = snapshot(Path(src["fork_from"]), new)
         self.create(src["cwd"], src["account"], f"Parallel: {about}" if src["title"] != "New session" or passage else "New session",
-                    sid=new, model=src["model"], effort=src["effort"], mode=src["mode"], lean=src["lean"])
+                    sid=new, model=src["model"], effort=src["effort"], mode=src["mode"], lean=src["lean"], autocontinue=src["autocontinue"])
         self.db.update(new, fork_from=fork, seed="\n\n".join(x for x in (src["seed"] if keep else "", seed(passage, source, thread)) if x),
                        effort=src["effort"], **({"context": src["context"], "window": src["window"]} if keep else {}))
         if keep:

@@ -124,6 +124,16 @@ def test_each_account_keeps_its_own_settings(m, tmp_path):
     assert not db.all("select k from kv where k like '%@two'")
 
 
+def test_new_chats_start_with_the_autocontinue_that_was_chosen(m, tmp_path):
+    first = m.create(tmp_path)["id"]
+    m.db.set("autocontinue", True)
+    second = m.create(tmp_path)["id"]
+    on = lambda i: m.db.one("select autocontinue a from sessions where id=?", i)["a"]
+    assert (on(first), on(second)) == (0, 1)                       # a chat keeps what it started with
+    m.db.update(second, autocontinue=0)
+    assert on(m.parallel(second)["id"]) == 0 and on(m.parallel("new", "words", cwd=str(tmp_path))["id"]) == 1
+
+
 def test_usage_is_counted_per_account(api):
     import sqlite3
     import time
