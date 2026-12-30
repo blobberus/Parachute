@@ -74,3 +74,14 @@ def test_skill_sources(src, out):
 
 def test_skill_front_matter():
     assert skills.front("---\nname: x\ndescription: >\n  one\n  two\n---\nbody") == {"name": "x", "description": "one two"}
+
+
+def test_names_finds_folders_and_files_by_name(tmp_path):
+    (tmp_path / "alpha" / "deep" / "Reports").mkdir(parents=True)
+    (tmp_path / "alpha" / "deep" / "report.txt").write_text("x")
+    (tmp_path / "node_modules" / "reports").mkdir(parents=True)
+    got = files.names(str(tmp_path), "report")
+    assert got["done"] and {x["path"] for x in got["items"]} == {"alpha/deep/Reports", "alpha/deep/report.txt"}
+    assert got["items"][0]["dir"]
+    assert [x["path"] for x in files.names(str(tmp_path), "report", dirs=True)["items"]] == ["alpha/deep/Reports"]
+    assert files.names(str(tmp_path), "")["items"] == []

@@ -599,6 +599,11 @@ async def find(req):
     return json_out(await off(files.find, req.query["root"], req.query.get("q", "")))
 
 
+@routes.get("/api/names")
+async def names(req):
+    return json_out(await off(files.names, req.query["root"], req.query.get("q", ""), req.query.get("dirs") == "1"))
+
+
 @routes.get("/api/grep")
 async def grep(req):
     return json_out(await off(files.grep, req.query["root"], req.query["q"], req.query.get("glob", "")))

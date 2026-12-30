@@ -6,7 +6,10 @@ import mimetypes
 import os
 import re
 import secrets
+import stat
 import subprocess
+import time
+from collections import deque
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -183,6 +186,42 @@ def find(root, q, limit=60):
     hits = [(score(q, f) if q else 0, f) for f in walk(root)]
     hits = sorted((h for h in hits if h[0] is not None), key=lambda h: (-h[0], h[1]))
     return [f for _, f in hits[:limit]]
+
+
+def names(root, q, dirs=False, limit=80, budget=0.8):
+    """Folders (and files, unless dirs) under root whose name matches q, best first.
+    Breadth first, so near matches come before deep ones; stops after `budget` seconds."""
+    root, q = norm(root), q.lower().replace(" ", "")
+    if not q:
+        return {"items": [], "done": True}
+    end, hits, todo, seen = time.monotonic() + budget, [], deque([(root, "")]), 0
+    while todo and time.monotonic() < end and seen < 200000:
+        here, rel = todo.popleft()
+        try:
+            with os.scandir(here) as it:
+                for e in it:
+                    seen += 1
+                    if e.name in SKIP or e.name.startswith("."):
+                        continue
+                    try:
+                        d = e.is_dir(follow_symlinks=False)
+                        # Junctions and links can loop or lead far away.
+                        if d and (e.is_symlink() or getattr(e.stat(follow_symlinks=False), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                            continue
+                    except OSError:
+                        continue
+                    r = f"{rel}/{e.name}" if rel else e.name
+                    if d and rel.count("/") < 10:
+                        todo.append((e.path, r))
+                    if dirs and not d:
+                        continue
+                    s = score(q, e.name)
+                    if s is not None:
+                        hits.append((s + (5 if d else 0) - r.count("/"), r, d))
+        except OSError:
+            continue
+    hits.sort(key=lambda h: (-h[0], h[1].lower()))
+    return {"items": [{"path": r, "dir": d} for _, r, d in hits[:limit]], "done": not todo}
 
 
 def grep(root, q, glob="", limit=300):
