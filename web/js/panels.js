@@ -1,11 +1,15 @@
 // Usage, skills and settings.
 import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base, put } from './util.js';
-import { S, on, saveSetting, emit } from './store.js';
+import { S, on, saveSetting, emit, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { FX, parse, pick, apply, refresh, current } from './theme.js';
 import { openFile } from './chat.js';
 
 const page = (el, title, sub) => { const b = h('div.page'); el.append(b); return b; };
+/** One plan limit: how much is used and when it starts again. */
+export const meter = l => h('div.meter', { class: l.used >= 90 ? 'bad' : l.used >= 75 ? 'warn' : '' }, h('span', l.name), h('span.num', `${Math.round(l.used)}%`),
+  h('i', { role: 'meter', 'aria-label': l.name + ' limit used', 'aria-valuenow': Math.round(l.used), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('b', { style: { width: Math.min(100, l.used) + '%' } })), l.resets && h('small.muted', 'resets ' + when(l.resets)));
+const when = t => { const d = new Date(t * 1000), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + time; };
 const sum = (r, k) => r.reduce((s, x) => s + (x[k] || 0), 0);
 
 // ---- usage --------------------------------------------------------------------
@@ -17,15 +21,17 @@ L.register('usage', { icon: 'usage', open(tab, el) {
     const read = sum(all, 'cache_read'), fresh = sum(all, 'input') + sum(all, 'cache_write'), top = Math.max(...rows.map(r => r[by]), by === 'cost' ? .01 : 1), ask = d.kinds.find(k => k.kind === 'ask');
     const table = (title, list, name) => h('section', h('h2', title), h('table.plain', h('tr', h('th'), h('th.num', 'Tokens out'), h('th.num', 'Cost')), list.map(r => h('tr', h('td', name(r)), h('td.num', num(r.output)), h('td.num', usd(r.cost))))));
     put(b, h('div.row', h('h1', 'Usage'), h('span.grow'), h('div.seg', [7, 30, 90].map(n => h('button', { class: n === days ? 'on' : '', onclick: () => { days = n; load(); } }, n + ' days')))),
-      h('p.muted', 'What Parachute has used. Costs are at API list prices; a subscription does not bill them.'),
+      plan, h('h2', 'Used in Parachute'), h('p.muted', 'At API list prices, which is not what a subscription bills.'),
       h('dl.kpis', [['Tokens out', num(sum(all, 'output'))], ['Cost at list price', usd(sum(all, 'cost'))], ['Input read from cache', read + fresh ? Math.round(100 * read / (read + fresh)) + '%' : '–'], ['Quick asks', ask ? `${ask.n} for ${usd(ask.cost)}` : '0']].map(([k, v]) => h('div', h('dt', k), h('dd', v)))),
       h('div.row', h('div.seg', [['output', 'Tokens out'], ['cost', 'Cost']].map(([k, n]) => h('button', { class: by === k ? 'on' : '', onclick: () => { by = k; load(); } }, n))), h('span.grow'), h('small.muted', 'highest day ' + (by === 'cost' ? usd(top) : num(top)))),
       h('div.bars', { role: 'img', 'aria-label': `${by} per day` }, rows.map(r => h('i', { title: `${r.day}: ${num(r.output)} tokens out, ${usd(r.cost)}`, style: { height: 100 * r[by] / top + '%' } }))), h('div.row', h('small.muted', rows[0].day), h('span.grow'), h('small.muted', 'today')),
       h('div.cols', table('Models', d.models, r => r.model.replace('claude-', '')), table('Chats', d.sessions, r => r.title), d.accounts.length > 1 ? table('Accounts', d.accounts, r => S.settings.accounts.find(a => a.id === r.account)?.name || 'Removed account') : null),
-      limits());
+      null);
   });
-  const limits = () => { const rows = Object.entries(S.limits).flatMap(([a, i]) => Object.entries(i.unifiedWindows || {}).map(([k, w]) => [S.settings.accounts.find(x => x.id === a)?.name || a, k.replace(/_/g, ' '), w])); return rows.length ? h('section', h('h2', 'Plan limits'), rows.map(([a, k, w]) => h('div.limit', h('span', `${a}, ${k}`), h('meter', { min: 0, max: 1, value: w.utilization }), h('span.num', `${Math.round(w.utilization * 100)}%`), h('small.muted', 'resets ' + new Date(w.resetsAt * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))))) : null; };
-  const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }); load(); return { show: load, close: off };
+  const plan = h('section'), limits = () => put(plan, h('div.row', h('h2', 'Plan limits'), h('span.grow'), h('button', { onclick: guard(async e => { e.target.disabled = true; e.target.textContent = 'Checking'; try { await loadLimits(true); } finally { limits(); } }) }, 'Refresh')),
+    ...S.settings.accounts.flatMap(a => { const x = S.limits[a.id], who = S.settings.accounts.length > 1 ? h('h3', a.name) : null; return [who, !x ? h('p.muted', h('span.spin'), ' Checking') : x.limits.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')].flat().filter(Boolean); }),
+    h('p.muted', 'Counts everything on the account, including Claude Code in a terminal and claude.ai. Checking costs no tokens.'));
+  const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), off2 = on('limits', limits); limits(); load(); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); } };
 } });
 
 // ---- skills --------------------------------------------------------------------
@@ -59,9 +65,9 @@ L.register('settings', { icon: 'gear', open(tab, el) {
     field('Accent', 'The whole frame is tinted from this one colour.', h('div.row', h('input', { type: 'color', value: S.settings.accent || parse(current().text).accent, 'aria-label': 'Accent colour', oninput: e => { S.settings.accent = e.target.value; refresh(); }, onchange: e => saveSetting('accent', e.target.value) }), S.settings.accent ? h('button', { onclick: () => saveSetting('accent', '') }, 'Use the theme’s') : null)),
     field('Text size', null, h('input', { type: 'range', min: 11, max: 20, value: S.settings.font_size, 'aria-label': 'Text size', onchange: e => saveSetting('font_size', +e.target.value) })),
     h('section', h('h2', 'Effects'), FX.map(([k, n, a]) => field(n, a, h('label.switch', h('input', { type: 'checkbox', checked: !!S.settings.effects[k], 'aria-label': n, onchange: e => saveSetting('effects', { ...S.settings.effects, [k]: e.target.checked }) })))))];
-  const models = () => S.catalog.models.length ? S.catalog.models.map(m => [m.value, m.displayName]) : [['default', 'Default'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
+  const models = () => S.catalog.models.length ? S.catalog.models.map(m => [m.value, m.displayName]) : [['claude-opus-5-5', 'Opus 5.5'], ['default', 'Claude Code’s default'], ['opus', 'Opus, newest'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
   const select = (k, o) => h('select', { 'aria-label': k, onchange: e => saveSetting(k, e.target.value) }, o.map(([v, n]) => h('option', { value: v, selected: S.settings[k] === v }, n)));
-  const chats = () => [field('Model for new chats', null, select('model', models())), field('Effort', 'Higher thinks longer and costs more.', select('effort', [['', 'Automatic'], ...['low', 'medium', 'high', 'xhigh', 'max'].map(x => [x, x])])), field('Permissions', 'What Claude may do before asking you.', select('mode', [['manual', 'Ask first'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan first'], ['auto', 'Auto']])),
+  const chats = () => [field('Default model', 'Used for new chats. You can still change it in any chat.', select('model', models())), field('Default effort', 'Higher thinks longer and costs more.', select('effort', [['', 'Automatic'], ...['low', 'medium', 'high', 'xhigh', 'max'].map(x => [x, x])])), field('Permissions', 'What Claude may do before asking you.', select('mode', [['manual', 'Ask first'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan first'], ['auto', 'Auto']])),
     field('Lean tools', 'Starts each chat about 10,000 tokens lighter by leaving out scheduling, worktrees and monitors.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.lean, 'aria-label': 'Lean tools', onchange: e => saveSetting('lean', e.target.checked) }))),
     field('Quick asks use', 'Answers highlights and writes commit messages.', seg('ask_model', [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']])), field('Tidy dictation', 'Removes filler words and fixes punctuation with a quick ask. Speech itself is turned into text on this computer.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.voice_clean, 'aria-label': 'Tidy dictation', onchange: e => saveSetting('voice_clean', e.target.checked) }))), field('Close idle chats after', 'Frees memory. The next message picks up where it stopped.', seg('idle_minutes', [[10, '10 min'], [20, '20 min'], [60, '1 hour']])),
     field('Keep running when the window closes', 'So your phone can carry on.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.keep_running, 'aria-label': 'Keep running', onchange: e => saveSetting('keep_running', e.target.checked) })))];
