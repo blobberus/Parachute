@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 56. Phone: no band at the bottom, buttons by the thumb (2026-12-30)
+A home-screen app on iOS 26 starts with a viewport short by the status bar; `html` and `body` at `100vh` make it fill the screen.
+The +, microphone and send buttons sit at the bottom of the message box. Screen measurements, in the title menu on a phone,
+shows the numbers behind any gap that is left. Reload the page, or close and reopen the home-screen app.
+- Files: `web/css/app.css`, `web/js/touch.js`, `web/js/main.js`
+- Check: `measuring` in `web/js/touch.js`
+- Commits: `45f95fc`
+
 ### 55. A tap beside the drawer closes it (2026-12-30)
 On a phone or upright tablet, a short tap outside the open sidebar closes it when the finger lifts, without waiting for a click.
 - Files: `web/js/touch.js`
