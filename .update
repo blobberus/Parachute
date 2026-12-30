@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 50. Thoughts and all steps fold into one line (2026-12-30)
+Everything between Claude's messages (thinking, commands, reads, edits, agents) collapses into one line such as
+"Thought, 3 commands, 1 edit, 2 steps", opened by clicking it. Questions and plans keep their own line.
+- Files: `web/js/chat.js`, `web/css/app.css`
+- Check: `foldable` in `web/js/chat.js`
+- Commits: `b841a32`
+
 ### 49. Attach files of any size from the chat bar (2026-12-30)
 The plus menu gains Attach a file (uploaded, streamed, to `DATA/uploads`) and Attach a file by its path (no copy, desktop).
 Both are sent as `Attached file: <path>` lines for Claude to read, so size and type do not matter. Dropped or pasted files
