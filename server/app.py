@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import ask, files, gitops, history, images, office, phone, projects, skills, slides, voice
+from . import agents, ask, files, gitops, history, images, limits, office, phone, projects, skills, slides, voice
 from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import Store
 from .hub import Hub
@@ -117,7 +117,7 @@ async def boot(req):
     a = req.app
     m = a["mgr"]
     return json_out({"settings": a["db"].settings(), "sessions": m.views(), "themes": themes(),
-                     "catalog": m.catalog, "limits": m.limits, "terms": a["terms"].view(),
+                     "catalog": m.catalog, "terms": a["terms"].view(),
                      "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES})
 
 
@@ -301,6 +301,30 @@ async def delete_session(req):
     m.db.run("delete from sessions where id=?", sid)
     images.forget(sid)
     m.hub.send(ch="gone", sid=sid)
+    return json_out({})
+
+
+@routes.get("/api/sessions/{id}/agents")
+async def agent_map(req):
+    m, sid = req.app["mgr"], req.match_info["id"]
+    s = m.get(sid)
+    evs = m.db.events(sid, limit=20000, kinds=("user", "tool", "done", "agent"))
+    return json_out({"turns": agents.graph(evs, {a["id"] for a in s.agents.values()}), "live": list(s.agents.values())})
+
+
+@routes.post("/api/sessions/{id}/agents")
+async def agent_act(req):
+    """Send agents (through the chat, so Claude can use what they find) or stop one."""
+    s, b = req.app["mgr"].get(req.match_info["id"]), await req.json()
+    if b.get("stop"):
+        if b["stop"] not in s.agents:
+            raise ValueError("That agent has already finished.")
+        await s.control("stop_task", task_id=b["stop"])
+        return json_out({})
+    text = agents.deploy(b["jobs"])
+    if s.row["title"] == "New session":
+        s.m.db.update(s.id, title="Agents: " + " ".join(next(j["task"] for j in b["jobs"] if j["task"].strip()).split())[:50])
+    asyncio.ensure_future(s.send(text))
     return json_out({})
 
 
@@ -614,6 +638,14 @@ async def usage(req):
         "kinds": db.all(f"select kind, count(*) n, {cols} from turns where ts>? group by kind", since)})
 
 
+@routes.get("/api/limits")
+async def plan_limits(req):
+    db = req.app["db"]
+    today = db.one("select coalesce(sum(output),0) output, coalesce(sum(cost),0) cost from turns "
+                   "where date(ts,'unixepoch','localtime')=date('now','localtime')")
+    return json_out({"accounts": await req.app["limits"].get("fresh" in req.query), "today": today})
+
+
 # ---- phone ------------------------------------------------------------------
 @routes.get("/api/phone")
 async def phone_state(req):
@@ -751,6 +783,7 @@ def make_app():
     app["auth"] = phone.Auth(db)
     app["mgr"] = m = Manager(db, app["hub"], claude)
     m.catalog = db.get("catalog") or m.catalog
+    app["limits"] = limits.Limits(m)
     app["terms"] = Terminals(app["hub"], claude)
     app["stop"] = asyncio.Event()
     skills.ensure()
