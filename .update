@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 49. Attach files of any size from the chat bar (2026-12-30)
+The plus menu gains Attach a file (uploaded, streamed, to `DATA/uploads`) and Attach a file by its path (no copy, desktop).
+Both are sent as `Attached file: <path>` lines for Claude to read, so size and type do not matter. Dropped or pasted files
+that are not pictures go the same way. Project folder limits allow reading `DATA/uploads`; the peer relay streams uploads.
+- Files: `server/app.py`, `server/config.py`, `server/peers.py`, `server/sessions.py`, `web/js/chat.js`, `web/js/explorer.js`, `tests/test_files.py`
+- Check: `chooseFile` in `web/js/explorer.js`
+- Commits: `eaf9eec`
+
 ### 48. Search names in the folder picker and the file tree (2026-12-30)
 Typing in Choose a folder filters the folders there at once, then lists matching folders further down (Enter opens the
 first). The search button in the files header lists matching files and folders of the open folder; a folder opens in the tree.
