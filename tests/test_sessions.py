@@ -41,3 +41,24 @@ def test_usage_adds_up():
     db.add_turn("s", "main", "chat", u)
     db.add_turn("s", "main", "ask", u)
     assert db.totals("s")["output"] == 10 and db.totals("s")["cost"] == 1
+
+
+def test_new_chats_use_the_default_model_and_effort(api, tmp_path):
+    new = lambda: api("POST", "/api/sessions", {"cwd": str(tmp_path)}).json
+    s = new()
+    assert (s["model"], s["effort"]) == ("claude-opus-5-5", "medium")
+    api("PATCH", "/api/settings", {"model": "sonnet", "effort": "low"})
+    s = new()
+    assert (s["model"], s["effort"]) == ("sonnet", "low")
+    api("PATCH", "/api/settings", {"model": "claude-opus-5-5", "effort": "medium"})
+
+
+def test_plan_limits_are_tidied():
+    from server.limits import tidy
+    lim = lambda **k: {"kind": "x", "group": "weekly", "percent": 0, "resets_at": "2026-12-30T04:50:00+00:00", "scope": None, **k}
+    r = tidy({"rate_limits": {"limits": [
+        lim(group="session", percent=79), lim(percent=0), lim(scope={"model": None, "surface": {"display_name": "Cowork"}}),
+        lim(percent=5, scope={"model": {"display_name": "Opus"}})]}})
+    assert [(x["name"], x["used"]) for x in r] == [("5-hour", 79), ("Weekly", 0), ("Weekly, Opus", 5)]
+    assert r[0]["resets"] == 1798606200
+    assert tidy({}) == [] and tidy({"rate_limits": None}) == []
