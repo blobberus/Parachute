@@ -2,7 +2,7 @@
 // Views are absolutely placed over their pane and never re-parented, so a frame, terminal or
 // editor keeps its state when the layout changes.
 import { $, h, icon, ib, menu, mobile, tablet, touch as coarse } from './util.js';
-import { emit } from './store.js';
+import { emit, on } from './store.js';
 
 const kinds = {};
 /** register('file', {title(tab), icon, open(tab, el) -> {focus, close, canClose, show}}) */
@@ -176,6 +176,10 @@ function activate(p) {
   save(); emit('active', activeTab());
 }
 const setBox = (el, r) => { const [x, top] = mobile.matches ? [0, 1] : [1, bar()]; Object.assign(el.style, { left: r.x + x + 'px', top: r.y + top + 'px', width: r.w - 2 * x + 'px', height: r.h - top - x + 'px' }); };
+/** In front of a tab's name: its icon, or what its chat is doing. */
+const face = t => { const s = kinds[t.kind].status?.(t) || 'idle'; return s === 'idle' ? icon(iconOf(t)) : s === 'waiting' ? h('span.ask', { title: 'Needs your answer' }, '!') : h('span.spin', { title: 'Working' }); };
+const faces = () => { for (const el of document.querySelectorAll('.tab')) { const n = face(el.tab); if (n.getAttribute('class') !== el.firstChild.getAttribute('class')) el.firstChild.replaceWith(n); } };
+for (const c of ['status', 'rows', 'far']) on(c, faces);
 function tabEl(t, pane) {
   const k = kinds[t.kind], onNow = paneOf(t.id)?.cur === t.id && (!mobile.matches || t.id === active.cur);
   const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, draggable: !coarse.matches, title: t.path || t.title,
@@ -184,8 +188,8 @@ function tabEl(t, pane) {
     oncontextmenu: e => { e.preventDefault(); menu(e, [...(k.menu?.(t).slice(0, 5) || []), { label: 'Close', run: () => close(t.id) },
       { label: 'Close others here', run: async () => { for (const o of pane.tabs.filter(o => o !== t)) await close(o.id); } }, leaves().length > 1 && { label: 'Close this window', hint: 'Ctrl+Shift+W', run: () => emit('closepane', pane.id) }, null,
       { label: 'Move to a new pane on the right', run: () => move(t.id, paneOf(t.id), 'right') }, { label: 'Move to a new pane below', run: () => move(t.id, paneOf(t.id), 'bottom') }].filter(x => x !== false)); } },
-  icon(k.icon), h('span', t.title), h('button.x', { 'aria-label': 'Close ' + t.title, onclick: e => { e.stopPropagation(); close(t.id); } }, t.dirty ? '●' : icon('x')));
-  return el;
+  face(t), h('span', t.title), h('button.x', { 'aria-label': 'Close ' + t.title, onclick: e => { e.stopPropagation(); close(t.id); } }, t.dirty ? '●' : icon('x')));
+  el.tab = t; return el;
 }
 function zones(on) {
   document.querySelectorAll('.zone').forEach(z => z.remove()); if (!on) return;

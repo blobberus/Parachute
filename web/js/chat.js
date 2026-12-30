@@ -41,7 +41,7 @@ function toolBody(t, done, cwd, away) {
   return out;
 }
 
-const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(t.key) ? farMenu(far.rows.get(t.key)) : [] : S.sessions.has(t.key) ? chatMenu(S.sessions.get(t.key)) : [], open(tab, el) {
+const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions).get(t.key)?.status, far: away, menu: t => away ? far.rows.has(t.key) ? farMenu(far.rows.get(t.key)) : [] : S.sessions.has(t.key) ? chatMenu(S.sessions.get(t.key)) : [], open(tab, el) {
   const sid = tab.key, row = () => (away ? far.rows : S.sessions).get(sid) || {};           // `away`: on another computer, to read only
   const list = h('div.msgs', { data: { ask: 'this conversation', ...(away ? { away: '1' } : { sid }) } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
   const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
