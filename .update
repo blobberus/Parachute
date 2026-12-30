@@ -70,6 +70,33 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 63. Claude knows what a reply can show (2026-12-30)
+The description of the window tool, which every chat reads once, names LaTeX, picture files, HTML pages and the graph format. About 150 tokens a chat.
+- Files: `server/window.py`
+- Check: `Your replies here render` in `server/window.py`
+- Commits: `d3a54c3`
+
+### 62. Graphs with sliders in replies (2026-12-30)
+A `graph` code block becomes a graphing calculator: curves, regions, equations, parametric and polar curves, points, sliders that can play.
+Drag, pinch or scroll to move, tap for values, edit the formulas in place, or fill the window. Works on a phone.
+- Files: `web/js/graph.js`, `web/js/rich.js`, `web/css/app.css`, `tests/test_speed.py`
+- Check: `export function graph` in `web/js/graph.js`
+- Commits: `b020ec1`
+
+### 61. LaTeX, picture files and HTML pages in replies (2026-12-30)
+Formulas are drawn by KaTeX, a new library: run `install.ps1` to fetch it, without it the source text shows. Pictures named by a path on this
+computer appear in the reply, and an HTML page runs in a sandbox once it is clicked. Network paths are never opened by themselves.
+- Files: `web/js/rich.js`, `web/js/util.js`, `web/index.html`, `server/bootstrap.py`, `web/css/app.css`
+- Check: `export function enrich` in `web/js/rich.js`
+- Commits: `f1b2528`
+
+### 60. Pictures open large, and those a tool made are shown (2026-12-30)
+A click or tap on any picture in a chat opens it over the window: pinch, scroll or double tap to zoom, Save, Circle for Claude.
+Pictures in a tool's result used to be thrown away; they are kept with the chat and shown.
+- Files: `web/js/pictures.js`, `web/js/chat.js`, `server/images.py`, `server/sessions.py`, `web/css/app.css`, `tests/test_images.py`
+- Check: `export function showPic` in `web/js/pictures.js`
+- Commits: `1c16ca0`
+
 ### 59. Photos from an iPhone's library arrive (2026-12-30)
 The file input stays in the page until used, since iOS can drop files picked in one that is not. One unreadable photo no longer loses
 the others, HEIC becomes JPEG, and more than 20 pictures or 36 MB are refused with a message.

@@ -157,7 +157,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
 - iPhone Safari allows the microphone button and notifications only over HTTPS, which needs Tailscale certificates.
 - The sanitizer drops links it takes for unknown schemes, such as `C:\notes.md` and `app.py:42`. `util.js` turns them into `#file:` first.
-- Never open a network path (`\\\\computer\\share`) that a reply names without a click: Windows would sign in to that computer. `place` in `rich.js` refuses them.
+- Never open a network path (`\\computer\share`) that a reply names without a click: Windows would sign in to that computer. `place` in `rich.js` refuses them.
 - The page's security rules forbid `eval` and `new Function`. `graph.js` has its own formula parser for that reason.
 - Slide pictures come from PowerPoint in a separate process. Without it the outline is shown.
 
