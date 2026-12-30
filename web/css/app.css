@@ -163,4 +163,4 @@ body { background-image: var(--pattern); background-size: var(--pattern-size); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .edge.running { animation: none; } .spin::before { animation-duration: 3s; } }
 .dirrow { display: flex; align-items: center; } .dirrow .dir { flex: 1; } .dirrow .ib { width: 24px; height: 24px; margin-right: 2px; } .srow > .seg { flex: none; } .ib.on { color: var(--accent-text); } .sess .i { flex: none; opacity: .75; }
 .connect { margin: 6px 0 14px; } .connect p { margin: 0 0 10px; max-width: 46ch; }
-#empty .connect .primary { padding: 8px 14px; border-radius: 6px; }
+#empty .connect .primary, .fin .primary { padding: 8px 14px; border-radius: 6px; } .fin .primary { display: block; margin: 8px 0; }
