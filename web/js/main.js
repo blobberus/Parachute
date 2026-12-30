@@ -1,6 +1,6 @@
 // Starts the app and draws the status line.
 import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, q, put } from './util.js';
-import { S, on, emit, load, connect, loadLimits } from './store.js';
+import { S, on, emit, mine, myChats, load, connect, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
 import { currentSession, contextView, useAccount, nextAccount } from './chat.js';
@@ -25,14 +25,14 @@ function canopy(used) {
   for (let i = 0; i < N; i++) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', `M${pt(i + .12, 1)}L${pt(i + .88, 1)}L${pt(i + .88, .42)}L${pt(i + .12, .42)}z`); if (i < left) p.setAttribute('class', 'full'); s.append(p); }
   return s;
 }
-// ---- one click moves every chat to the other account; three or more open a list ----
+// ---- one click shows the other account, with its own chats and tabs; three or more open a list ----
 const left = id => (S.limits[id]?.limits || []).slice(0, 2).map(l => `${l.name} ${Math.round(l.used)}%`).join(', ');
 function accountMenu(at) {
-  menu(at, [{ head: 'Use for all chats' }, ...S.settings.accounts.map(a => ({ label: a.name, hint: left(a.id), on: a.id === S.settings.account, run: () => useAccount(a.id) })), null, { label: 'Add an account', run: () => emit('addaccount') }, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]);
+  menu(at, [{ head: 'Switch account' }, ...S.settings.accounts.map(a => ({ label: a.name, hint: left(a.id), on: a.id === S.settings.account, run: () => useAccount(a.id) })), null, { label: 'Add an account', run: () => emit('addaccount') }, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]);
 }
 function accountSwitch() {
   const all = S.settings.accounts, now = all.find(a => a.id === S.settings.account) || all[0], other = all.length === 2 && all.find(a => a !== now);
-  return h('button.acct', { title: other ? `On ${now.name}. Click to switch every chat to ${other.name} (Space a). Right-click for more.` : `On ${now.name}. Click to switch or add an account.`, 'aria-label': `Account: ${now.name}. Switch`, 'aria-haspopup': other ? null : 'menu',
+  return h('button.acct', { title: other ? `On ${now.name}. Click for ${other.name}, with its own chats and tabs (Space a). Right-click for more.` : `On ${now.name}. Click to switch or add an account.`, 'aria-label': `Account: ${now.name}. Switch`, 'aria-haspopup': other ? null : 'menu',
     onclick: e => other ? nextAccount() : accountMenu(e.currentTarget), oncontextmenu: e => { e.preventDefault(); accountMenu(e.currentTarget); } }, icon('swap'), h('span', now.name));
 }
 let branch = {}, q0 = 0;
@@ -48,7 +48,7 @@ function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() 
     s?.agents && h('button', { title: 'Agents working. Click for the map.', onclick: () => openAgents(s.id) }, h('span.spin'), `${s.agents} agent${s.agents > 1 ? 's' : ''}`),
     s && h('button.num', { title: 'Tokens Claude has written in this chat', onclick: () => openPage('usage') }, `${num(out)} out`), s && h('button.num', { title: 'This chat at API list price', onclick: () => openPage('usage') }, usd(s.totals.cost)),
     lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`)].filter(Boolean));
-  const waiting = [...S.sessions.values()].filter(x => x.status === 'waiting').length; document.title = (waiting ? `(${waiting}) ` : '') + 'Parachute'; drawBar(waiting);
+  const waiting = [...S.sessions.values()].filter(x => x.status === 'waiting').length; document.title = (waiting ? `(${waiting}) ` : '') + 'Parachute'; drawBar(myChats().filter(x => x.status === 'waiting').length);
 }); }
 function drawBar(waiting) {
   const t = L.activeTab(), side = document.body.classList.contains('side-open'), b = (ic, label, run, on, n) => h('button', { class: on ? 'on' : '', onclick: guard(async e => run(e)) }, icon(ic), h('span', label), n ? h('i', String(n)) : null);
@@ -70,11 +70,12 @@ function drawEmpty() {
 (async () => {
   try { await load(); } catch (e) { document.body.append(h('p.fatal', 'Parachute could not start: ' + e.message)); return; }
   refresh(); mount(); connect(); if (!folder && S.settings.recent_folders[0]) setFolder(S.settings.recent_folders[0]);
-  drawEmpty(); L.restore(t => t.kind === 'chat' ? S.sessions.has(t.key) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true);
+  const ok = t => ['chat', 'agents'].includes(t.kind) ? mine(S.sessions.get(t.key)) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true, chatOk = t => t.kind === 'term' || ok(t);
+  drawEmpty(); L.use(S.settings.account, ok); on('settings', () => L.use(S.settings.account, ok)); on('rows', () => L.sweep(chatOk));
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active']) on(c, drawStatus);
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result') getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
   mobile.addEventListener('change', () => { refresh(); L.render(); });
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
-  on('active', () => window.pywebview?.api?.dirty?.(L.allTabs().filter(t => t.dirty).length));
-  addEventListener('beforeunload', e => { if (L.allTabs().some(t => t.dirty)) e.preventDefault(); });
+  on('active', () => window.pywebview?.api?.dirty?.(L.dirtyTabs()));
+  addEventListener('beforeunload', e => { if (L.dirtyTabs()) e.preventDefault(); });
 })();

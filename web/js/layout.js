@@ -8,6 +8,8 @@ const kinds = {};
 /** register('file', {title(tab), icon, open(tab, el) -> {focus, close, canClose, show}}) */
 export const register = (k, d) => { kinds[k] = d; };
 let root = null, active = null, seq = 1;
+let space = '';                     // the account whose tabs are on show
+const away = new Map();             // the tabs of the others: account -> {root, active}. Their views stay alive, hidden
 const views = new Map();            // tab id -> {el, api}
 const area = () => $('#panes');
 const GAP = 8, BAR = 34;
@@ -18,6 +20,7 @@ const parentOf = (n, at = root) => { if (!at?.kids) return null; if (at.kids.inc
 export const paneOf = tid => leaves().find(l => l.tabs.some(t => t.id === tid));
 export const activeTab = () => active?.tabs.find(t => t.id === active.cur);
 export const allTabs = () => leaves().flatMap(l => l.tabs);
+export const dirtyTabs = () => [root, ...[...away.values()].map(a => a.root)].flatMap(r => leaves(r).flatMap(l => l.tabs)).filter(t => t.dirty).length;
 export const viewOf = tid => views.get(tid)?.api;
 const same = (a, b) => a.kind === b.kind && a.key && String(a.key).toLowerCase() === String(b.key).toLowerCase();
 
@@ -88,7 +91,10 @@ export function focusDir(d) {
   if (best) show(best.l.cur);
 }
 export const cycle = n => { if (!active) return; const i = active.tabs.findIndex(t => t.id === active.cur), l = active.tabs.length; show(active.tabs[(i + n + l) % l].id); };
-export function retitle(tid, title, dirty) { const p = paneOf(tid), t = p?.tabs.find(x => x.id === tid); if (!t || (t.title === title && !!t.dirty === !!dirty)) return; t.title = title; t.dirty = !!dirty; render(); }
+export function retitle(tid, title, dirty) {
+  const p = paneOf(tid), t = (p ? p.tabs : [...away.values()].flatMap(a => leaves(a.root).flatMap(l => l.tabs))).find(x => x.id === tid);
+  if (!t || (t.title === title && !!t.dirty === !!dirty)) return; t.title = title; t.dirty = !!dirty; if (p) render();
+}
 
 // ---- drawing ---------------------------------------------------------------
 function place(n, x, y, w, hh, out) {
@@ -171,17 +177,31 @@ function drag(e, o) {
 }
 
 // ---- remembering ------------------------------------------------------------
-const KEY = 'parachute-layout';
+const key = () => 'parachute-layout' + (space === 'main' ? '' : '@' + space);
 const slim = n => n.kids ? { dir: n.dir, sizes: n.sizes, kids: n.kids.map(slim) } : { cur: n.tabs.findIndex(t => t.id === n.cur), on: n === active, tabs: n.tabs.map(({ kind, key, title, path }) => ({ kind, key, title, path })) };
 let ready = false;      // the first redraw comes before restore() and must not save an empty layout
-export function save() { if (!ready) return; try { localStorage.setItem(KEY, root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
-export function restore(ok) {
+export function save() { if (!ready) return; try { localStorage.setItem(key(), root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
+/** Shows an account's own tabs. The ones it had before are kept as they were, unsaved text and all. */
+export function use(account, ok) {
+  if (account === space) return;
+  if (space) { save(); away.set(space, { root, active }); }
+  space = account; const was = away.get(account); away.delete(account);
+  if (!was) { root = active = null; return restore(ok); }
+  ({ root, active } = was); sweep(ok); render(); viewOf(active?.cur)?.focus?.();
+}
+/** Drops tabs whose chat was deleted, archived or moved to another account. */
+export function sweep(ok) {
+  const gone = allTabs().filter(t => !ok(t)); if (!gone.length) return;
+  for (const t of gone) { const p = paneOf(t.id), v = views.get(t.id); p.tabs = p.tabs.filter(x => x !== t); if (p.cur === t.id) p.cur = p.tabs[0]?.id; v?.api?.close?.(); v?.el.remove(); views.delete(t.id); if (!p.tabs.length) prune(p); }
+  render();
+}
+function restore(ok) {
   const grow = n => {
     if (n.kids) { const kids = n.kids.map(grow), keep = kids.map((k, i) => [k, n.sizes[i]]).filter(k => k[0]); if (!keep.length) return null; if (keep.length === 1) return keep[0][0]; const s = keep.reduce((a, k) => a + k[1], 0); return { dir: n.dir, kids: keep.map(k => k[0]), sizes: keep.map(k => k[1] / s) }; }
     const tabs = n.tabs.filter(t => kinds[t.kind] && ok(t)).map(t => ({ ...t, id: 't' + seq++ })); if (!tabs.length) return null;
     const l = leaf(tabs); l.cur = (tabs[n.cur] || tabs[0]).id; if (n.on) active = l; return l;
   };
-  try { const s = localStorage.getItem(KEY); if (s) root = grow(JSON.parse(s)); } catch { root = null; }
+  try { const s = localStorage.getItem(key()); if (s) root = grow(JSON.parse(s)); } catch { root = null; }
   ready = true; active ||= leaves()[0]; render();
 }
 new ResizeObserver(() => render()).observe(area());

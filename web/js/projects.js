@@ -1,6 +1,6 @@
 // Projects: shared instructions and reference files for a set of chats.
 import { h, put, api, q, ib, dialog, toast, guard, size, base, ago, touch, samePath } from './util.js';
-import { S, on, saveSetting } from './store.js';
+import { S, on, myChats, saveSetting } from './store.js';
 import * as L from './layout.js';
 import { openFile } from './chat.js';
 import { newChat, chooseFolder, setFolder } from './explorer.js';
@@ -22,7 +22,7 @@ export const openProject = p => { setFolder(p.path); return L.open({ kind: 'proj
 L.register('projects', { icon: 'folder', open(tab, el) {
   const b = h('div.page'); el.append(b);
   const load = guard(async () => { const list = await api('projects'); put(b, h('div.row', h('h1', 'Projects'), h('span.grow'), h('button.primary', { onclick: () => createProject() }, 'New project')), h('p.muted', 'Give a set of chats the same instructions, reference files and folders.'),
-    h('section', list.sort((x, y) => pinnedProject(y.path) - pinnedProject(x.path)).map(p => { const n = [...S.sessions.values()].filter(s => s.cwd.toLowerCase() === p.path.toLowerCase()); return h('div.srow', h('button.pname', { onclick: () => openProject(p) }, h('b', p.name), h('p.muted', n.length ? `${n.length} chat${n.length > 1 ? 's' : ''}, last ${ago(Math.max(...n.map(s => s.updated)))}` : 'No chats yet')), ib('pin', pinnedProject(p.path) ? 'Unpin' : 'Pin to the top', () => projectMenu(p)[2].run(), pinnedProject(p.path) ? 'on' : ''), h('button', { onclick: () => newChat({ cwd: p.path }) }, 'New chat')); }), !list.length && h('p.muted', 'None yet. They are kept in Documents, Parachute Projects.'))); });
+    h('section', list.sort((x, y) => pinnedProject(y.path) - pinnedProject(x.path)).map(p => { const n = myChats().filter(s => s.cwd.toLowerCase() === p.path.toLowerCase()); return h('div.srow', h('button.pname', { onclick: () => openProject(p) }, h('b', p.name), h('p.muted', n.length ? `${n.length} chat${n.length > 1 ? 's' : ''}, last ${ago(Math.max(...n.map(s => s.updated)))}` : 'No chats yet')), ib('pin', pinnedProject(p.path) ? 'Unpin' : 'Pin to the top', () => projectMenu(p)[2].run(), pinnedProject(p.path) ? 'on' : ''), h('button', { onclick: () => newChat({ cwd: p.path }) }, 'New chat')); }), !list.length && h('p.muted', 'None yet. They are kept in Documents, Parachute Projects.'))); });
   const off = on('settings', () => { if (!el.hidden) load(); }); load(); return { show: load, close: off };
 } });
 
@@ -34,7 +34,7 @@ L.register('project', { icon: 'folder', open(tab, el) {
   const add = guard(async files => { for (const f of files) { if (f.size > 40e6) { toast(f.name + ' is over 40 MB. Link its folder instead.', true); continue; } p = await api('projects', { op: 'add', path, name: f.name, data: await read(f) }); } draw(); });
   const pickFiles = () => { const i = h('input', { type: 'file', multiple: true }); i.onchange = () => add([...i.files]); i.click(); };
   function draw() {
-    const chats = [...S.sessions.values()].filter(s => s.cwd.toLowerCase() === path.toLowerCase()).sort((x, y) => y.updated - x.updated);
+    const chats = myChats().filter(s => s.cwd.toLowerCase() === path.toLowerCase()).sort((x, y) => y.updated - x.updated);
     put(b, h('div.row', h('h1', p.name), ib('edit', 'Rename', guard(async () => { const r = await dialog({ title: 'Rename project', fields: [{ name: 'n', label: 'Name', value: p.name }], ok: 'Rename' }); if (r) { await up({ name: r.n }); L.retitle(tab.id, p.name); draw(); } })), h('span.grow'), h('button.primary', { onclick: () => newChat({ cwd: path }) }, 'New chat')),
       h('section', h('div.row', h('h2', 'Instructions'), saved), ins), h('section', h('div.row', h('h2', 'Reference files'), h('span.grow'), h('button', { onclick: pickFiles }, 'Add files')), h('p.muted', 'Claude knows what is here and opens a file when it needs it, so files cost nothing until they are read. Changes apply to new chats.'),
         p.files.map(f => h('div.srow', h('button.pname', { onclick: () => openFile(f.path) }, f.name), h('small.muted', size(f.size)), ib('trash', 'Move to the Recycle Bin', guard(async () => { if (await dialog({ title: `Move ${f.name} to the Recycle Bin?`, ok: 'Move', bad: true })) { await api('fs', { op: 'trash', path: f.path }); await load(); } })))), !p.files.length && h('p.drop', touch.matches ? 'None yet.' : 'Drop files here.')),

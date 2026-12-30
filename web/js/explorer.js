@@ -1,8 +1,8 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
 import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put } from './util.js';
-import { S, on, emit, saveSetting, loadLimits, todayOf } from './store.js';
+import { S, on, emit, myChats, saveSetting, loadLimits, todayOf } from './store.js';
 import * as L from './layout.js';
-import { openFile, currentSession, chatMenu } from './chat.js';
+import { openFile, currentSession, chatMenu, useAccount } from './chat.js';
 import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
@@ -15,6 +15,7 @@ export function setFolder(p) { if (!p || (folder && samePath(folder, p))) return
 on('folder', p => { setFolder(p); });
 
 export async function newChat(o = {}) {
+  if (o.account && o.account !== S.settings.account) { await useAccount(o.account); if (o.account !== S.settings.account) return; }
   const cwd = o.cwd || folder || S.settings.recent_folders[0] || await chooseFolder(); if (!cwd) return;
   const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); emit('rows'); closeSide();
   return L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here');
@@ -72,7 +73,7 @@ export function mount() {
 }
 let tm, cq = 0;
 function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() => {
-  const act = L.activeTab(), by = new Map(), all = [...S.sessions.values()].sort((a, b) => b.updated - a.updated), pins = all.filter(s => s.pinned);
+  const act = L.activeTab(), by = new Map(), all = myChats().sort((a, b) => b.updated - a.updated), pins = all.filter(s => s.pinned);
   for (const s of all) { if (s.pinned) continue; const k = s.cwd.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
   const row = s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, draggable: false, oncontextmenu: e => { e.preventDefault(); menu(e, chatMenu(s)); } },
     h('button', { title: s.title, onclick: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }); }, onauxclick: e => { if (e.button === 1) L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, h('span.st', s.status === 'waiting' ? '!' : s.status === 'idle' ? '' : h('span.spin')), h('span.t', s.title)),

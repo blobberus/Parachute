@@ -6,6 +6,10 @@ const subs = {};
 export const on = (ch, fn) => { (subs[ch] ||= new Set()).add(fn); return () => subs[ch].delete(fn); };
 export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
 
+/** Chats belong to an account. All are known here, so one that needs an answer can say so; only these are listed. */
+export const mine = s => s?.account === S.settings.account;
+export const myChats = () => [...S.sessions.values()].filter(mine);
+
 let ws, tries = 0, queue = [];
 export function wsSend(o) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(o));
@@ -33,7 +37,6 @@ export function connect() {
     else if (m.ch === 'status') { const s = S.sessions.get(m.sid); if (s) { s.status = m.status; s.live = m.output; } }
     else if (m.ch === 'context') { const s = S.sessions.get(m.sid); if (s) s.context = m.context; }
     else if (m.ch === 'settings') S.settings = m.settings;
-    else if (m.ch === 'account') { for (const r of m.rows) S.sessions.set(r.id, r); emit('rows'); }
     else if (m.ch === 'projects') S.projects = m.projects;
     else if (m.ch === 'themes') S.themes = m.themes;
     else if (m.ch === 'catalog') S.catalog = m.catalog;
