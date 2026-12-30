@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 64. A chat stays at its end when pictures and graphs load late (2026-12-30)
+Only scrolling up counts as leaving the end. Before, two things that took their height in the same frame could leave the chat far above it.
+- Files: `web/js/chat.js`
+- Check: `topWas` in `web/js/chat.js`
+- Commits: `d3063ea`
+
 ### 63. Claude knows what a reply can show (2026-12-30)
 The description of the window tool, which every chat reads once, names LaTeX, picture files, HTML pages and the graph format. About 150 tokens a chat.
 - Files: `server/window.py`
