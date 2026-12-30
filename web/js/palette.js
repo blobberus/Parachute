@@ -58,7 +58,7 @@ addEventListener('keydown', e => {
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   // On the start screen and in an empty tab the keys shown there work by themselves.
   if ((L.activeTab()?.kind ?? 'blank') === 'blank' && !e.repeat && e.key !== ' ' && find(e.key)) { e.preventDefault(); guard(async () => find(e.key)[2]())(); return; }
-  if (e.key === ' ' && !e.target.closest?.('button:focus-visible,summary:focus-visible,a:focus-visible')) { e.preventDefault(); e.target.blur?.(); leader(); }
+  if (e.key === ' ' && !e.target.closest?.('.asking,button:focus-visible,summary:focus-visible,a:focus-visible')) { e.preventDefault(); e.target.blur?.(); leader(); }
   else if (e.key === 'i' || e.key === 'a') { const t = L.activeTab(); if (t?.kind === 'chat') { e.preventDefault(); L.viewOf(t.id).focus(); } }
 }, true);
 /** Filled by keys.js: [what to press, what it does, run] */

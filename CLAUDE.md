@@ -45,7 +45,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Steps folded into one line, the message kept at the top | `fold`, `tally`, `pin` in `chat.js` |
 | Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js` |
 | Messages waiting for the turn to end | `next`, `push`, `send`, `enqueue` in `sessions.py`, `drawQueue` in `chat.js` |
-| Claude's questions | `web/js/question.js` |
+| Claude's questions, the review before they are sent | `web/js/question.js` |
 | Autocontinue | `carry_on` in `sessions.py`, `.auto` in `chat.js` |
 | Drawer, swipes, holding a finger, the phone keyboard | `web/js/touch.js`, `#scrim` in `app.css` |
 | Phone header and open windows | `drawBar`, `windows` in `main.js` |
