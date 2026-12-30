@@ -321,9 +321,9 @@ class Session:
             return
         for b in c:
             if b.get("type") == "tool_result":
-                s = flatten(b.get("content"))
-                self.record(t="done", id=b["tool_use_id"], error=bool(b.get("is_error")),
-                            text=s[:MAX_RESULT], cut=max(0, len(s) - MAX_RESULT), parent=parent)
+                s, pics = flatten(b.get("content")), pictures.keep(self.id, b.get("content"))
+                self.record(t="done", id=b["tool_use_id"], error=bool(b.get("is_error")), text=s[:MAX_RESULT],
+                            cut=max(0, len(s) - MAX_RESULT), parent=parent, **({"images": pics} if pics else {}))
 
     def result(self, m):
         usage = m.get("model_usage_since_last_result")

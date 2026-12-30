@@ -1,5 +1,6 @@
 // Taking, shrinking and marking up pictures.
 import { h, put, ib, icon, toast, menu, guard, touch } from './util.js';
+import { emit } from './store.js';
 import { T } from './theme.js';
 
 const MAX = 1568;                 // Claude scales anything larger down to this, so sending more is waste
@@ -87,3 +88,32 @@ export async function markup(src, done) {
     h('div.mstage', cv), h('div.row', note, h('button.primary', { onclick: finish }, 'Add to message')));
   d.onclose = () => d.remove(); document.body.append(d); drawTools(); draw(); d.showModal();
 }
+
+/** A picture over the whole window: pinch, wheel or double tap to zoom, drag to move, tap beside it to close. */
+export function showPic(src, { name = 'picture', away } = {}) {
+  let k = 1, x = 0, y = 0, was = null, moved = false, last = 0; const at = new Map();
+  const img = h('img', { src, alt: name, draggable: false }), stage = h('div.stage', img);
+  const place = () => { const w = img.offsetWidth * (k - 1) / 2, v = img.offsetHeight * (k - 1) / 2; x = Math.max(-w, Math.min(w, x)); y = Math.max(-v, Math.min(v, y)); img.style.transform = `translate(${x}px, ${y}px) scale(${k})`; stage.classList.toggle('in', k > 1); };
+  /** Zooms so that the point under the finger or the mouse stays where it is. */
+  const zoom = (to, cx, cy) => { const r = stage.getBoundingClientRect(), n = Math.max(1, Math.min(12, to)), px = cx - r.left - r.width / 2, py = cy - r.top - r.height / 2; x = px - (px - x) * n / k; y = py - (py - y) * n / k; k = n; place(); };
+  const mid = () => { const p = [...at.values()], n = p.length; return { x: p.reduce((s, q) => s + q[0], 0) / n, y: p.reduce((s, q) => s + q[1], 0) / n, d: n > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 }; };
+  stage.onpointerdown = e => { stage.setPointerCapture(e.pointerId); if (!at.size) moved = false; at.set(e.pointerId, [e.clientX, e.clientY]); was = mid(); };
+  stage.onpointermove = e => {
+    if (!at.has(e.pointerId)) return; at.set(e.pointerId, [e.clientX, e.clientY]); const m = mid();
+    if (!moved && at.size < 2 && Math.hypot(m.x - was.x, m.y - was.y) < 6) return;                 // a tap is never quite still
+    moved = true; x += m.x - was.x; y += m.y - was.y; if (was.d && m.d) zoom(k * m.d / was.d, m.x, m.y); else place(); was = m;
+  };
+  stage.onpointercancel = e => { at.delete(e.pointerId); if (at.size) was = mid(); };
+  stage.onpointerup = e => {
+    at.delete(e.pointerId); if (at.size) { was = mid(); return; } if (moved) return;
+    const r = img.getBoundingClientRect(), on = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!on) return d.close(); if (e.timeStamp - last < 350) { zoom(k > 1 ? 1 : 2.5, e.clientX, e.clientY); last = 0; } else last = e.timeStamp;
+  };
+  stage.addEventListener('wheel', e => { e.preventDefault(); zoom(k * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
+  const d = h('dialog.shot', stage, h('div.row', away ? null : h('button', { onclick: () => { d.close(); emit('picture', src); } }, 'Circle for Claude'), h('a.btn', { href: src, download: name }, 'Save'), h('span.grow'), ib('x', 'Close', () => d.close())));
+  d.onclose = () => d.remove(); document.body.append(d); d.showModal(); d.focus();
+}
+document.addEventListener('click', e => {                 // every picture in a chat, a report or a document opens
+  const b = e.target.closest?.('.pics button, .md img'), i = b && (b.matches('img') ? b : b.querySelector('img')); if (!i || b.closest('a') || !i.naturalWidth) return;
+  showPic(i.src, { name: i.alt && /\.\w+$/.test(i.alt) ? i.alt : i.src.split(/[?#]/)[0].split('/').pop().slice(0, 80), away: !!b.closest('[data-away]') });
+});

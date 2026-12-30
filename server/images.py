@@ -39,6 +39,19 @@ def save(sid, images):
     return names
 
 
+def keep(sid, content):
+    """Saves the pictures in a tool's result and gives their names. One that cannot be kept must never stop the chat."""
+    names = []
+    for b in content if isinstance(content, list) else []:
+        src = b.get("source") or {}
+        if b.get("type") == "image" and src.get("type") == "base64" and len(names) < 20:
+            try:
+                names += save(sid, [{"type": src.get("media_type"), "data": src.get("data", "")}])
+            except (ValueError, OSError):
+                pass
+    return names
+
+
 def path(sid, name):
     if not re.fullmatch(r"[0-9a-f-]{36}", sid) or not re.fullmatch(r"[0-9a-f]{24}\.(png|jpg|gif|webp)", name):
         raise FileNotFoundError("image")

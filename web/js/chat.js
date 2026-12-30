@@ -60,6 +60,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false;
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
+  list.addEventListener('load', bottom, true);             // a picture, a formula or a graph takes its height late
   scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60; down.hidden = stick; pin(); }, { passive: true });
   // The message being answered stays in sight: one line at the top once the message itself has scrolled away.
   let above = null, pq = 0;
@@ -77,15 +78,17 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     menu(e, [...(x ? [{ label: 'Copy', run: () => navigator.clipboard.writeText(x) }, { label: 'Parallel chat about this passage', hint: 'knows only the passage, costs least', run: () => parallel(away ? 'new' : sid, { keep: false, passage: x, source: row().title, cwd: away ? S.settings.recent_folders[0] || S.home : undefined }) }, !away && { label: 'Parallel chat about it, with this history', run: () => parallel(sid, { passage: x, source: row().title }) }, null].filter(i => i !== false) : []), ...(away ? row().id ? farMenu(row()) : [] : chatMenu(row()))]);
   };
   // ---- messages
+  /** Pictures as buttons. A click opens them: showPic in pictures.js. */
+  const pics = (names, alt) => Array.isArray(names) && names.length ? h('div.pics', names.map(n => h('button', { title: 'Open' }, h('img', { src: away ? farImage(sid, n) : `${via}/api/image/${sid}/${n}`, alt })))) : null;
   function node(ev) {
     const cwd = row().cwd || '';
-    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = away ? farImage(sid, n) : `${via}/api/image/${sid}/${n}`; return h('button', away ? null : { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
+    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
     if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
     if (ev.t === 'tool') {
       const d = h('details.msg.tool', { class: (ev.parent ? 'sub' : '') + (/^(AskUserQuestion|ExitPlanMode)$/.test(ev.name) || ev.parent ? '' : ' quiet'), data: { kind: ev.input?.command ? 'cmd' : EDITS.test(ev.name) ? 'edit' : AGENTS.test(ev.name) ? 'agent' : '' } }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
       const t = { ev, d }; tools.set(ev.id, t);
-      d.addEventListener('toggle', () => { if (d.open && !t.drawn) { t.drawn = true; d.append(h('div.tbody', toolBody(ev, t.done, cwd, away))); } });
+      d.addEventListener('toggle', () => { if (d.open && !t.drawn) { t.drawn = true; d.append(h('div.tbody', toolBody(ev, t.done, cwd, away), pics(t.done?.images, 'Picture from this step'))); } });
       const up = ev.parent && tools.get(ev.parent);                       // an agent's steps go inside its own line
       if (up) { up.subs ||= up.d.appendChild(h('div.subs')); up.subs.append(d); up.d.querySelector('.count').textContent = `${up.subs.children.length} step${up.subs.children.length > 1 ? 's' : ''}`; return null; }
       if (['Agent', 'Task'].includes(ev.name)) d.firstChild.append(h('small.muted.count'), away ? '' : h('button.link', { onclick: e => { e.preventDefault(); openAgents(sid); } }, 'map'));
@@ -96,8 +99,9 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       const t = tools.get(ev.id); if (!t) return null; t.done = ev;
       if (t.state === 'running' && !ev.error) return null;                 // launched in the background: its own end marks it
       const st = t.d.querySelector('.st'); st.textContent = ev.error ? '✗' : '✓'; st.className = 'st ' + (ev.error ? 'bad' : 'ok'); const run = t.d.closest('.run'); if (run) tally(run);
-      if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd, away)); }
-      return null;
+      if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd, away), pics(ev.images, 'Picture from this step')); }
+      // What a tool made is shown in the chat. What Claude only looked at stays inside its step.
+      return ev.parent || t.ev.name === 'Read' || !ev.images?.length ? null : h('div.msg', pics(ev.images, 'Picture from ' + t.ev.name.replace(/^mcp__(.+?)__/, '$1: ')));
     }
     if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, !away && ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`)); }
     if (ev.t === 'notice') { if (ev.level === 'error') settle(); return h('p.msg.notice', { class: ev.level === 'error' ? 'err' : '' }, ev.text); }
