@@ -22,6 +22,7 @@ export async function closePane(id) {
   if (busy.length && !await dialog({ title: 'Close this window?', text: `${busy.length > 1 ? busy.length + ' terminals stop' : 'The terminal in it stops'}, with whatever runs there.`, ok: 'Close', bad: true, enter: true })) return;
   return L.closePane(id);
 }
+on('sidebar', () => toggleSide(true));
 on('closepane', id => guard(closePane)(id));
 const elsewhere = async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } };
 const DO = {

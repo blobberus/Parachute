@@ -146,7 +146,7 @@ export function render() {
     if (o.grip) { a.append(h('div.grip', { class: o.row ? 'v' : 'h', style: st, onpointerdown: e => drag(e, o) })); continue; }
     const many = mobile.matches ? [] : o.tabs, alone = leaves().length < 2;
     a.prepend(h('section.pane', { class: o === active ? 'on' : '', style: st, onpointerdown: () => activate(o), data: { id: o.id } },
-      h('div.tabs', { role: 'tablist' }, h('div.tabrow', many.map(t => tabEl(t, o))),
+      h('div.tabs', { role: 'tablist' }, !x && !y && ib('side', 'Show the sidebar (Ctrl+B)', () => emit('sidebar'), 'showside'), h('div.tabrow', many.map(t => tabEl(t, o))),
         h('div.tabacts', !mobile.matches && ib('splitr', 'Split right (Space v)', () => { active = o; splitActive('row'); }),
           !mobile.matches && ib('splitd', 'Split down (Space s)', () => { active = o; splitActive('col'); }),
           ib('plus', 'New (Space n)', e => { active = o; emit('newmenu', e.currentTarget); }),
