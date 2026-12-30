@@ -41,7 +41,14 @@ function settle(done = true) {
   const open = !done ? job === 'close' : flick ? v > 0 : p > .45;
   document.body.classList.remove('pulling'); side.style.transform = scrim.style.opacity = ''; if (open !== isOpen()) toggleSide(open);
 }
-addEventListener('touchend', () => { if (from?.on) settle(); from = null; }); addEventListener('touchcancel', () => { if (from?.on) settle(false); from = null; });
+// A tap beside the open drawer closes it as the finger lifts. iOS does not always turn a tap on a plain layer into a click.
+addEventListener('touchend', e => {
+  if (from?.on) settle();
+  else if (from?.job === 'close' && !side.contains(from.el) && e.changedTouches.length === 1) {
+    const t = e.changedTouches[0]; if (Math.hypot(t.clientX - from.x, t.clientY - from.y) < 12) { e.preventDefault(); closeSide(); }   // no click on what lies under it
+  }
+  from = null;
+}, { passive: false }); addEventListener('touchcancel', () => { if (from?.on) settle(false); from = null; });
 scrim.onclick = closeSide;
 
 // ---- iOS has no contextmenu event: holding a finger on a row, tab or header button opens its menu ----
