@@ -14,9 +14,9 @@ const sum = (r, k) => r.reduce((s, x) => s + (x[k] || 0), 0);
 
 // ---- usage --------------------------------------------------------------------
 L.register('usage', { icon: 'usage', open(tab, el) {
-  const b = page(el); let days = 30, by = 'output';
+  const b = page(el), many = () => S.settings.accounts.length > 1, mine = () => S.settings.accounts.find(a => a.id === S.settings.account)?.name; let days = 30, by = 'output', every = false;
   const load = guard(async () => {
-    const d = await api('usage?days=' + days), all = d.days, today = new Date(), rows = [];
+    const d = await api('usage?' + q({ days, account: every ? '' : S.settings.account })), all = d.days, today = new Date(), rows = [];
     const key = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
     const span = days || Math.max(7, Math.round((today - new Date((all[0]?.day || key(today)) + 'T00:00')) / 864e5) + 1), monthly = span > 120, unit = monthly ? 'month' : 'day';
     if (monthly) {
@@ -27,7 +27,7 @@ L.register('usage', { icon: 'usage', open(tab, el) {
     const read = sum(all, 'cache_read'), fresh = sum(all, 'input') + sum(all, 'cache_write'), top = Math.max(...rows.map(r => r[by]), by === 'cost' ? .01 : 1), ask = d.kinds.find(k => k.kind === 'ask');
     const table = (title, list, name) => h('section', h('h2', title), h('table.plain', h('tr', h('th'), h('th.num', 'Tokens out'), h('th.num', 'Cost')), list.map(r => h('tr', h('td', name(r)), h('td.num', num(r.output)), h('td.num', usd(r.cost))))));
     put(b, h('div.row', h('h1', 'Usage'), h('span.grow'), h('div.seg', [7, 30, 90, 0].map(n => h('button', { class: n === days ? 'on' : '', onclick: () => { days = n; load(); } }, n ? n + ' days' : 'All time')))),
-      plan, h('h2', 'Used in Parachute'), h('p.muted', 'At API list prices, which is not what a subscription bills.'),
+      many() && h('div.seg', [[false, mine()], [true, 'All accounts']].map(([k, n]) => h('button', { class: every === k ? 'on' : '', onclick: () => { every = k; limits(); load(); } }, n))), plan, h('h2', 'Used in Parachute'), h('p.muted', 'At API list prices, which is not what a subscription bills.'),
       h('dl.kpis', [['Tokens out', num(sum(all, 'output'))], ['Cost at list price', usd(sum(all, 'cost'))], ['Input read from cache', read + fresh ? Math.round(100 * read / (read + fresh)) + '%' : '–'], ['Quick asks', ask ? `${ask.n} for ${usd(ask.cost)}` : '0']].map(([k, v]) => h('div', h('dt', k), h('dd', v)))),
       h('div.row', h('div.seg', [['output', 'Tokens out'], ['cost', 'Cost']].map(([k, n]) => h('button', { class: by === k ? 'on' : '', onclick: () => { by = k; load(); } }, n))), h('span.grow'), h('small.muted', `highest ${unit} ` + (by === 'cost' ? usd(top) : num(top)))),
       h('div.bars', { role: 'img', 'aria-label': `${by} per ${unit}` }, rows.map(r => h('i', { title: `${r.day}: ${num(r.output)} tokens out, ${usd(r.cost)}`, style: { height: 100 * r[by] / top + '%' } }))), h('div.row', h('small.muted', rows[0].day), h('span.grow'), h('small.muted', monthly ? 'this month' : 'today')),
@@ -35,9 +35,9 @@ L.register('usage', { icon: 'usage', open(tab, el) {
       null);
   });
   const plan = h('section'), limits = () => put(plan, h('div.row', h('h2', 'Plan limits'), h('span.grow'), h('button', { onclick: guard(async e => { e.target.disabled = true; e.target.textContent = 'Checking'; try { await loadLimits(true); } finally { limits(); } }) }, 'Refresh')),
-    ...S.settings.accounts.flatMap(a => { const x = S.limits[a.id], who = S.settings.accounts.length > 1 ? h('h3', a.name) : null; return [who, !x ? h('p.muted', h('span.spin'), ' Checking') : x.limits.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')].flat().filter(Boolean); }),
+    ...S.settings.accounts.filter(a => every || a.id === S.settings.account).flatMap(a => { const x = S.limits[a.id], who = S.settings.accounts.length > 1 ? h('h3', a.name) : null; return [who, !x ? h('p.muted', h('span.spin'), ' Checking') : x.limits.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')].flat().filter(Boolean); }),
     h('p.muted', 'Counts everything on the account, including Claude Code in a terminal and claude.ai. Checking costs no tokens.'));
-  const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), off2 = on('limits', limits); limits(); load(); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); } };
+  const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), off2 = on('limits', limits), off3 = on('account', () => { limits(); load(); }); limits(); load(); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); off3(); } };
 } });
 
 // ---- skills --------------------------------------------------------------------
@@ -93,7 +93,7 @@ L.register('settings', { icon: 'gear', open(tab, el) {
       ph.link.on ? h('section', h('button.primary', { onclick: guard(async () => { const r = await api('phone', { op: 'code' }); put(qr, h('img', { src: 'data:image/svg+xml,' + encodeURIComponent(r.qr), alt: 'Pairing code' }), h('p.muted', 'Scan with the iPhone camera within 5 minutes. It works once. Then use Share, Add to Home Screen.')); }) }, 'Pair a phone'), qr) : null,
       h('section', h('h2', 'Paired devices'), ph.devices.map(d => h('div.srow', h('div', h('b', d.name), h('p.muted', `last used ${ago(d.seen)}`)), h('button', { onclick: guard(async () => { if (await dialog({ title: `Unpair ${d.name}?`, text: 'It has to be paired again to get back in.', ok: 'Unpair', bad: true })) { await api('phone', { op: 'revoke', hash: d.hash }); ph = null; draw(); } }) }, 'Unpair'))))]; };
   const pages = { look: ['Look', look], chats: ['Chats', chats], accounts: ['Accounts', accounts], phone: ['Phone', phone] };
-  function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
+  function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), S.settings.accounts.length > 1 && ['look', 'chats'].includes(tabn) ? h('p.muted', `These are for ${S.settings.accounts.find(a => a.id === S.settings.account)?.name}. Each account keeps its own look and chat defaults.${tabn === "chats" ? " Closing idle chats and running in the background are shared." : ""}`) : null, h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
   const offs = [on('settings', draw), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { tabn = t; draw(); })]; draw(); return { close: () => offs.forEach(f => f()) };
 } });
 const signInTab = r => { S.terms.push({ id: r.term, title: 'Sign in' }); L.open({ kind: 'term', key: r.term, title: 'Sign in' }, 'side'); toast('Finish signing in in the terminal and your browser'); };

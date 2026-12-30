@@ -1,6 +1,6 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
 import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put } from './util.js';
-import { S, on, emit, saveSetting, loadLimits } from './store.js';
+import { S, on, emit, saveSetting, loadLimits, todayOf } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession, chatMenu } from './chat.js';
 import { openGit } from './git.js';
@@ -50,8 +50,8 @@ const use = h('button.usebox', { title: 'Usage (Space u)', onclick: () => { clos
 let useQ = 0;
 /** Plan limits of the account in view, always on screen. */
 function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
-  const id = currentSession()?.account || S.settings.account, x = S.limits[id], t = S.today;
-  put(use, S.settings.accounts.length > 1 && h('small.muted', S.settings.accounts.find(a => a.id === id)?.name), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out, ${usd(t.cost)}` : ''));
+  const id = currentSession()?.account || S.settings.account, x = S.limits[id], t = todayOf(id);
+  put(use, h('b', S.settings.accounts.find(a => a.id === id)?.name), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out, ${usd(t.cost)}` : ''));
 }); }
 let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };
 const chats = h('div.chats'), tree = h('div.tree', { role: 'tree', 'aria-label': 'Files' }), fhead = h('div.fhead');

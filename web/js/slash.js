@@ -1,7 +1,7 @@
 // Slash commands Parachute answers itself: a small menu over the message box, driven by the keyboard or the mouse.
 // Everything else that starts with / goes to Claude Code.
 import { h, api, guard, toast, num } from './util.js';
-import { S, emit, loadLimits, saveSetting } from './store.js';
+import { S, emit, loadLimits, saveSetting, todayOf } from './store.js';
 import * as L from './layout.js';
 import { openPage, meter } from './panels.js';
 import { openAgents } from './agents.js';
@@ -20,7 +20,7 @@ export const modes = r => MODES.map(([v, label, hint]) => ({ label, hint, on: v 
 export const COMMANDS = {
   model: { hint: 'switch this chat’s model', items: models },
   effort: { hint: 'how long Claude thinks', items: efforts },
-  usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[r.account], t = S.today; return h('div.sughead', ...(x?.limits || []).map(meter), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
+  usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[r.account], t = todayOf(r.account); return h('div.sughead', ...(x?.limits || []).map(meter), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
     items: r => [{ label: 'Open the usage page', run: () => openPage('usage') }, { label: 'What fills this chat’s context', run: () => contextView(r.id) }] },
   agents: { hint: 'see, send and stop subagents', run: r => openAgents(r.id) },
   agent: { hint: 'send one now: /agent then the job', arg: true, run: async (r, text) => { if (text) await api(`sessions/${r.id}/agents`, { jobs: [{ task: text }] }); openAgents(r.id); if (!text) emit('sendagents', r.id); } },

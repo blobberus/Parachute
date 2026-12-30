@@ -194,6 +194,7 @@ async def add_account(req):
     d = ACCOUNTS / aid
     d.mkdir(parents=True)
     db.set("accounts", [*db.get("accounts"), {"id": aid, "name": name, "dir": str(d)}])
+    db.adopt(aid)
     req.app["hub"].send(ch="settings", settings=db.settings())
     return json_out({"id": aid, "term": req.app["terms"].open("login", str(Path.home()), str(d)).id})
 
@@ -234,6 +235,7 @@ async def drop_account(req):
     db.set("accounts", [a for a in db.get("accounts") if a["id"] != aid])
     db.run("update sessions set own=0 where account=?", aid)
     req.app["mgr"].use(req.app["mgr"].account)             # its chats follow the account in use
+    db.forget(aid)
     if d.exists() and d.parent == ACCOUNTS:
         from send2trash import send2trash
         await off(send2trash, str(d))
@@ -394,7 +396,7 @@ async def quick(req):
             account = b.get("account") or m.account
             body = {k: b[k] for k in ("text", "question", "context", "source", "history") if b.get(k)}
             body.setdefault("text", "")
-            async for x in ask.ask(m.claude, m.db.get("ask_model"), m.account_dir(account), kind, body):
+            async for x in ask.ask(m.claude, m.db.get("ask_model", account), m.account_dir(account), kind, body):
                 if isinstance(x, dict):
                     m.db.add_turn(b.get("sid") or "", account, "ask", x)
                     await out(cost=sum(u.get("costUSD", 0) for u in x.values()),
@@ -422,7 +424,7 @@ async def dictate(req):
     if len(text.split()) > 3 and m.db.get("voice_clean"):
         account, out = req.query.get("account") or m.account, ""
         try:
-            async for x in ask.ask(m.claude, m.db.get("ask_model"), m.account_dir(account), "clean",
+            async for x in ask.ask(m.claude, m.db.get("ask_model", account), m.account_dir(account), "clean",
                                    {"text": text, "question": ""}):
                 if isinstance(x, dict):
                     m.db.add_turn("", account, "voice", x)
@@ -668,21 +670,22 @@ async def usage(req):
     db = req.app["db"]
     days = int(req.query.get("days", 30))
     since = time.time() - 86400 * days if days > 0 else 0               # 0 is all time
+    who = req.query.get("account", "")                                  # empty is every account
     cols = "sum(input) input, sum(output) output, sum(cache_read) cache_read, sum(cache_write) cache_write, sum(cost) cost"
     return json_out({
-        "days": db.all(f"select date(ts,'unixepoch','localtime') day, {cols} from turns where ts>? group by day order by day", since),
-        "models": db.all(f"select model, {cols} from turns where ts>? group by model order by cost desc", since),
-        "accounts": db.all(f"select account, {cols} from turns where ts>? group by account order by cost desc", since),
+        "days": db.all(f"select date(ts,'unixepoch','localtime') day, {cols} from turns where ts>? and ? in ('', account) group by day order by day", since, who),
+        "models": db.all(f"select model, {cols} from turns where ts>? and ? in ('', account) group by model order by cost desc", since, who),
+        "accounts": db.all(f"select account, {cols} from turns where ts>? and ? in ('', account) group by account order by cost desc", since, who),
         "sessions": db.all(f"select t.sid, coalesce(s.title, case when t.sid='' then 'Quick asks' else 'Deleted session' end) title, {cols} "
-                           "from turns t left join sessions s on s.id=t.sid where ts>? group by t.sid order by cost desc limit 12", since),
-        "kinds": db.all(f"select kind, count(*) n, {cols} from turns where ts>? group by kind", since)})
+                           "from turns t left join sessions s on s.id=t.sid where ts>? and ? in ('', t.account) group by t.sid order by cost desc limit 12", since, who),
+        "kinds": db.all(f"select kind, count(*) n, {cols} from turns where ts>? and ? in ('', account) group by kind", since, who)})
 
 
 @routes.get("/api/limits")
 async def plan_limits(req):
     db = req.app["db"]
-    today = db.one("select coalesce(sum(output),0) output, coalesce(sum(cost),0) cost from turns "
-                   "where date(ts,'unixepoch','localtime')=date('now','localtime')")
+    today = {r["account"]: r for r in db.all("select account, sum(output) output, sum(cost) cost from turns where "
+                                             "date(ts,'unixepoch','localtime')=date('now','localtime') group by account")}
     return json_out({"accounts": await req.app["limits"].get("fresh" in req.query), "today": today})
 
 

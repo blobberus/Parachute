@@ -45,7 +45,9 @@ export function connect() {
 // iOS drops the socket in the background: reconnect as soon as the app is looked at again.
 addEventListener('visibilitychange', () => { if (!document.hidden && ws?.readyState > 1) { tries = Math.max(1, tries); } });
 
-/** Plan limits for every account and today's totals. Reading them spends no tokens. */
+/** Plan limits and today's totals for every account. Reading them spends no tokens. */
+/** What an account has used today in Parachute. */
+export const todayOf = id => S.today && (S.today[id] || { output: 0, cost: 0 });
 export async function loadLimits(fresh) { const r = await api('limits' + (fresh ? '?fresh=1' : '')); S.limits = r.accounts; S.today = r.today; emit('limits'); }
 
 export const saveSetting = (k, v) => { S.settings[k] = v; return api('settings', { [k]: v }, 'PATCH'); };
