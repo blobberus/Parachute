@@ -6,6 +6,8 @@ import { refresh } from './theme.js';
 import { currentSession, contextView, switchAccount } from './chat.js';
 import './viewer.js';
 import './term.js';
+import './voice.js';
+import { openProjects } from './projects.js';
 import { openGit } from './git.js';
 import { openPage } from './panels.js';
 import { mount, newChat, newMenu, folder, chooseFolder, setFolder, past, closeSide } from './explorer.js';
@@ -35,11 +37,11 @@ function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() 
 function drawBar(waiting) {
   const t = L.activeTab(), side = document.body.classList.contains('side-open'), b = (ic, label, run, on, n) => h('button', { class: on ? 'on' : '', onclick: guard(async e => run(e)) }, icon(ic), h('span', label), n ? h('i', String(n)) : null);
   put($('#tabbar'), b('menu', 'Browse', () => { document.body.classList.toggle('side-open'); drawBar(waiting); }, side, waiting), b('chat', 'Chat', async () => { closeSide(); const c = currentSession(); if (c) L.open({ kind: 'chat', key: c.id, title: c.title }); else await newChat(); }, !side && t?.kind === 'chat'),
-    b('plus', 'New', e => newMenu(e.currentTarget)), b('git', 'Git', () => { closeSide(); openGit(folder || S.home); }, !side && t?.kind === 'git'), b('more', 'More', e => menu(e.currentTarget, [{ label: 'Search', run: () => palette() }, { label: 'Usage', run: () => { closeSide(); openPage('usage'); } }, { label: 'Skills', run: () => { closeSide(); openPage('skills'); } }, { label: 'Settings', run: () => { closeSide(); openPage('settings'); } }])));
+    b('plus', 'New', e => newMenu(e.currentTarget)), b('git', 'Git', () => { closeSide(); openGit(folder || S.home); }, !side && t?.kind === 'git'), b('more', 'More', e => menu(e.currentTarget, [{ label: 'Projects', run: () => { closeSide(); openProjects(); } }, { label: 'Search', run: () => palette() }, { label: 'Usage', run: () => { closeSide(); openPage('usage'); } }, { label: 'Skills', run: () => { closeSide(); openPage('skills'); } }, { label: 'Settings', run: () => { closeSide(); openPage('settings'); } }])));
 }
 function drawEmpty() {
   const b = (l, k, r) => h('button', { onclick: guard(async () => r()) }, h('kbd', k), l);
-  put($('#empty'), h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Add skills', 'x', () => openPage('skills'))));
+  put($('#empty'), h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Add skills', 'x', () => openPage('skills'))));
 }
 
 (async () => {

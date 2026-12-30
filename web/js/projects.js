@@ -6,6 +6,7 @@ import { openFile } from './chat.js';
 import { newChat, chooseFolder, setFolder } from './explorer.js';
 
 export const openProjects = () => L.open({ kind: 'projects', key: 'projects', title: 'Projects' }, 'here');
+on('openprojects', openProjects);
 const openProject = p => { setFolder(p.path); return L.open({ kind: 'project', key: p.path, title: p.name }, 'here'); };
 
 L.register('projects', { icon: 'folder', open(tab, el) {
