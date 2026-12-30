@@ -70,6 +70,20 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 69. A copy fetches a library it lacks, and an old page reloads itself (2026-12-30)
+A copy that was updated without running `install.ps1` had no LaTeX library and showed raw formulas without a word. The server now fetches
+what is missing when it starts, and the page says so if it cannot. A page asleep through an update reloads when it reconnects, unless that would lose something.
+- Files: `server/bootstrap.py`, `server/app.py`, `web/js/store.js`, `web/js/layout.js`, `tests/test_speed.py`
+- Check: `def heal` in `server/bootstrap.py`
+- Commits: `4da3843`
+
+### 68. LaTeX is found in every form Claude uses (2026-12-30)
+Formulas are taken out before Markdown reads the text: in tables, lists, quotes, bold and indents, `$n$th`, `\begin{align}` without dollars, `latex` code blocks,
+spaced and double-escaped marks. Money, shell variables and code stay as they are. Your own messages show formulas too.
+- Files: `web/js/math.js`, `web/js/rich.js`, `web/js/util.js`, `web/js/chat.js`, `web/index.html`, `web/css/app.css`
+- Check: `export function lift` in `web/js/math.js`
+- Commits: `4b7312e`
+
 ### 67. Claude can write in different text sizes (2026-12-30)
 Seven sizes with `<font size=1>` to 7, plus `<big>` and `<small>`. They follow the text size in Settings and shrink to fit a phone.
 Claude learns of them from the window tool's description, so restart the server. Notifications leave the tags out.
