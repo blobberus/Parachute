@@ -141,7 +141,7 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
       h('button.chip', { title: 'What Claude may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
       h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
       h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
-      S.settings.accounts.length > 1 && h('button.chip', { title: 'Account for this chat', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
+      S.settings.accounts.length > 1 && h('button.chip', { title: 'Account for this chat only', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
       ib('more', 'More', e => menu(e.currentTarget, [
         { label: 'Compact now', hint: 'summarise to free context', run: () => wsSend({ do: 'send', sid, text: '/compact' }) }, { label: 'What fills the context', run: () => contextView(sid) },
         { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(sid) }, { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
@@ -222,6 +222,15 @@ on('active', t => { if (t?.kind === 'chat') recent = t.id; });
 const lastChat = () => { const c = L.allTabs().filter(t => t.kind === 'chat'); return (c.find(t => t.id === recent) || c[0])?.id; };
 export const currentSession = () => { const t = L.allTabs().find(t => t.id === lastChat()); return t && S.sessions.get(t.key); };
 
+/** Moves every chat to another account. Tabs, chats and running work stay as they are. */
+export const useAccount = guard(async id => {
+  const a = S.settings.accounts.find(x => x.id === id); if (!a || id === S.settings.account) return;
+  const r = await api(`accounts/${id}/use`, {});
+  if (!r.signed_in) { if (await dialog({ title: `${a.name} is not signed in`, text: 'Sign in once, then switch. You stay on the current account until then.', ok: 'Sign in' })) emit('signin', id); return; }
+  toast(`Now on ${a.name}. Your chats carry on there; the first message in each reads the chat again.`);
+});
+export const nextAccount = () => { const a = S.settings.accounts, i = a.findIndex(x => x.id === S.settings.account); return a.length > 1 ? useAccount(a[(i + 1) % a.length].id) : emit('addaccount'); };
+/** Moves one chat only; it then stays there when the others switch. */
 export async function switchAccount(sid, a) {
   const r = S.sessions.get(sid); if (!r || r.account === a.id) return;
   if (r.started) { const ok = await dialog({ title: `Continue as ${a.name}?`, text: 'The whole conversation, including files Claude has read, is sent to that account from now on. The first message re-reads it, which costs more than usual.', ok: 'Switch' }); if (!ok) return; }
