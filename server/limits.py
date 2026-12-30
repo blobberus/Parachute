@@ -59,20 +59,33 @@ async def read(claude, account_dir):
 
 
 class Limits:
-    """Keeps each account's limits for a minute; shared by every open window."""
+    """Keeps each account's limits, shared by every open window.
+
+    A chat whose process is running answers for its account at no cost. Only without one is a process started for it,
+    so that happens at most every 5 minutes for the account in use and every 30 for the others."""
 
     def __init__(self, mgr):
         self.mgr, self.seen, self.lock = mgr, {}, asyncio.Lock()
 
     async def get(self, fresh=False):
         async with self.lock:
-            old = 10 if fresh else 60
-            todo = [a for a in self.mgr.db.get("accounts") if time.time() - self.seen.get(a["id"], {}).get("at", 0) > old]
+            old = lambda a: 10 if fresh or self._chat(a["id"]) else 300 if a["id"] == self.mgr.account else 1800
+            todo = [a for a in self.mgr.db.get("accounts") if time.time() - self.seen.get(a["id"], {}).get("at", 0) > old(a)]
             await asyncio.gather(*(self._one(a) for a in todo))
             ids = [a["id"] for a in self.mgr.db.get("accounts")]
             return {k: v for k, v in self.seen.items() if k in ids}
 
+    def _chat(self, aid):
+        return next((s for s in self.mgr.open.values() if s.proc and s.proc.returncode is None and s.ran_as == aid
+                     and s.status != "starting" and not s.stopping), None)
+
     async def _one(self, a):
+        if s := self._chat(a["id"]):
+            try:
+                self.seen[a["id"]] = {"at": time.time(), "limits": tidy(await s.control("get_usage", timeout=10))}
+                return
+            except (RuntimeError, OSError, ValueError, asyncio.TimeoutError):
+                pass                                           # it ended just now, or is an older CLI
         try:
             rows, start = await read(self.mgr.claude, a["dir"])
             self.seen[a["id"]] = {"at": time.time(), "limits": rows}
