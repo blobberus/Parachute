@@ -7,14 +7,16 @@ It drives the `claude` program you already have, so your sign-in, CLAUDE.md file
 
 ## Install
 
-You need Windows, [Claude Code](https://code.claude.com/docs), [Git](https://git-scm.com) and Python 3.11 or newer.
+You need Windows 10 or 11, a Claude account, [Claude Code](https://code.claude.com/docs), [Git](https://git-scm.com) and Python 3.11 or newer.
 PowerPoint is needed for exact slide pictures, and the [GitHub CLI](https://cli.github.com) for pull requests.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
-```
+1. Download the ZIP (on GitHub: **Code, Download ZIP**), right-click it and choose **Extract All**.
+2. Double-click **Install Parachute.cmd**. It offers to install anything that is missing.
+3. Parachute opens. Press **Connect your Claude** if you have not used Claude Code on this computer before.
 
-Then open **Parachute** from the Start Menu. Run the same command again to update.
+Later, open **Parachute** from the Start Menu. To update, do the same with a newer ZIP. Your chats and settings are kept.
+The installer copies the app to `%LOCALAPPDATA%\Programs\Parachute`, so the ZIP and its folder can be deleted afterwards.
+In a Git clone it runs from the clone instead, and `git pull` then the installer updates it.
 
 ## What it does
 
@@ -24,6 +26,7 @@ Then open **Parachute** from the Start Menu. Run the same command again to updat
 - **Slides.** Click text on a slide to edit it. Formatting is kept.
 - **Pictures.** Paste, take or attach one, circle the part that matters, and send it.
 - **Dictation.** Speech is turned into text on your computer. The first use downloads a 480 MB model.
+- **Parallel chats.** Right-click any chat, or expand a highlight, to carry on in a second chat beside it.
 - **Agents.** Send several to work at once, watch them on a live map, read each report, and stop one.
 - **Quick menus.** `/model`, `/effort`, `/usage`, `/agents` and more, from the keyboard or the mouse.
 - **Projects.** Shared instructions, reference files and linked folders for a set of chats.
@@ -31,7 +34,7 @@ Then open **Parachute** from the Start Menu. Run the same command again to updat
 - **Accounts.** Each keeps its own sign-in, so switching never signs you out.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.
 - **Usage.** Plan limits always in the sidebar, with tokens and cost by day, model and chat.
-- **Themes.** kitty theme files, live accent colours, and effects such as a cursor trail and scanlines.
+- **Themes.** kitty theme files, live accent colours, background patterns you can adjust, and effects such as a cursor trail.
 
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.
 

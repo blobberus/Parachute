@@ -22,6 +22,9 @@ powershell -ExecutionPolicy Bypass -File install.ps1     # set up or update
 & $py -m pip install -r requirements-dev.txt; & $py -m pytest -q tests    # about 3 s, no tokens spent
 ```
 
+To make the ZIP for other people: `python tools/package.py` (puts it on the Desktop, from the last commit only).
+To try the installer without touching this one, set `PARACHUTE_HOME`, `PARACHUTE_DATA` and `PARACHUTE_START` and pass `-NoLaunch`.
+
 For a separate copy while the real one runs, set `PARACHUTE_PORT`, `PARACHUTE_DATA` and `PARACHUTE_PROJECTS`, and copy `vendor/` into the new data folder.
 A browser needs a code first: POST `{"key": <contents of DATA/launch.key>}` to `/api/launch`, then open `/pair?code=...`.
 Static files are served fresh, so reload after a client change. Restart the server after a Python change.
@@ -30,7 +33,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 | Want to change | Look in |
 | --- | --- |
-| Window, start and stop | `desktop.py`, `install.ps1` |
+| Window, start and stop | `desktop.py` |
+| Installer, the ZIP to share | `Install Parachute.cmd`, `install.ps1`, `tools/package.py` |
+| First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
 | Talking to `claude`, permissions, status, cost | `server/sessions.py` |
 | Settings and defaults, lean tool list | `server/config.py` |
@@ -46,6 +51,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
 | Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py` |
+| Parallel chats | `Manager.parallel`, `snapshot`, `seed` in `sessions.py`; `parallel`, `chatMenu` in `chat.js`; the card in `ask.js` |
 | Projects | `server/projects.py`, `web/js/projects.js` |
 | Importing earlier conversations | `server/history.py` |
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
@@ -65,6 +71,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **A file viewer:** give it a kind in `files.read`, then a branch in `draw()` in `viewer.js`.
 - **A setting:** add it to `DEFAULTS`, then a control in `panels.js`. The API accepts only known keys of the right type.
 - **A theme:** drop a kitty `.conf` in `themes/` with `## name:` and `## blurb:` lines.
+- **A background pattern:** a line in `PATTERNS` in `theme.js`: a name and an SVG tile. Size, strength, width and colour come from the `pattern` setting.
 - **An effect:** a line in `FX` in `theme.js` and a `.fx-name` rule in `app.css`.
 - **A leader key:** the list in `palette.js`. It then works as Space then key, Alt with key, and alone on the start screen.
 - **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once. Names here hide the CLI's own.
@@ -81,6 +88,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Plan limits come from the `get_usage` control request on a short-lived `claude` process. No message is sent, so it costs no tokens.
 - Subagents: `task_started`, `task_progress` and `task_notification` give state and tokens; `parent_tool_use_id` gives the edges. Stopping uses `stop_task`. Sending goes through the chat as an ordinary message, because the CLI has no direct request for it.
 - New chats use Opus 5.5 at medium effort, chosen by the owner. Change it in Settings, Chats.
+- A parallel chat is `--resume <copy> --fork-session --session-id <new>`. The transcript is copied when it is made (`DATA/forks`), so later messages in the original do not leak in, and removed once the new chat has started. It reads its history from cache. A chat opened from a highlight has no history: its passage and answers wait in `sessions.seed` for the first message.
 - There is deliberately no way to skip permissions, and deleting goes to the Recycle Bin.
 
 ## Measured, CLI 2.1.358 (one run each)
@@ -96,6 +104,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - pywebview: reading `win.width` in the closing event deadlocks. `text_select=True` is needed for highlighting.
 - The window and the shortcut must share `APP_ID`, or a pinned button shows Python's icon. Rename the `.ico` if Windows keeps an old one cached.
 - A background agent's tool call returns at once. Only `task_notification` means it finished.
+- The layout is not saved until `restore()` has run: the resize observer redraws an empty window first.
 - Never find our window by title alone. A File Explorer tab on this folder has the same title.
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
@@ -104,7 +113,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, agents sent, watched and stopped, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone layout at 390 px, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone layout at 390 px, window start, single instance and close.
 
 Not yet tried for real:
 
