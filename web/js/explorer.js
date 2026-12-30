@@ -1,5 +1,5 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
-import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer } from './util.js';
+import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer, logo } from './util.js';
 import { S, on, emit, myChats, saveSetting, loadLimits, todayOf } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession, chatMenu, useAccount } from './chat.js';
@@ -66,7 +66,7 @@ function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(()
 let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };
 const chats = h('div.chats'), tree = h('div.tree', { role: 'tree', 'aria-label': 'Files' }), fhead = h('div.fhead');
 export function mount() {
-  $('#side').append(h('header', h('img', { src: '/icon.svg', alt: '' }), h('b', 'parachute'), h('span.grow'), ib('search', 'Search everything (Ctrl+K)', () => emit('palette')), ib('plus', 'New', e => newMenu(e.currentTarget))),
+  $('#side').append(h('header', logo(), h('b', 'parachute'), h('span.grow'), ib('search', 'Search everything (Ctrl+K)', () => emit('palette')), ib('plus', 'New', e => newMenu(e.currentTarget))),
     h('div', { id: 'who' }), views(), h('div.half', chats), h('div.half.files', fhead, tree), use, h('footer', ib('folder', 'Projects (Space P)', () => { closeSide(); emit('openprojects'); }), ib('git', 'Git and GitHub (Space g)', () => { closeSide(); openGit(folder || S.home); }), ib('term', 'Terminal (Space t)', () => { closeSide(); guard(newTerm)(folder || S.home); }), ib('usage', 'Usage (Space u)', () => { closeSide(); openPage('usage'); }), ib('skill', 'Skills', () => { closeSide(); openPage('skills'); }), h('span.grow'), ib('phone', 'Devices (Space d)', () => { closeSide(); openPage('devices'); }), ib('gear', 'Settings', () => { closeSide(); openPage('settings'); })));
   for (const c of ['rows', 'status', 'projects', 'settings', 'far', 'peers']) on(c, drawChats); on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
   on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(() => { late = true; catchUp(); }, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));

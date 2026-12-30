@@ -92,6 +92,12 @@ export function icon(name) {
   const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', P[name] || P.file); s.append(p);
   return s;
 }
+/** The logo in the theme's colours (.logo in app.css). Same drawing as icon.svg, which stays purple for the taskbar and Home Screen. */
+export function logo() {
+  const b = h('span.logo', { 'aria-hidden': 'true' });
+  b.innerHTML = '<svg viewBox="0 0 64 64"><rect class="plate" width="64" height="64" rx="13"/><path class="fill" d="M6 31C6 15 17.500 6 32 6s26 9 26 25c-3.200-4.500-10-4.500-13 0-3.200-4.500-10-4.500-13 0-3.200-4.500-10-4.500-13 0C16 26.500 9.200 26.500 6 31z"/><path class="seam" d="M19 30C19.500 18 25 9 32 7.500 39 9 44.500 18 45 30"/><path class="cord" d="M8 32 30 52M56 32 34 52M19.500 31 31 50M44.500 31 33 50"/><rect class="fill" x="27.500" y="49" width="9" height="9" rx="2"/></svg>';
+  return b;
+}
 export const ib = (name, label, onclick, cls = '') => h('button.ib', { title: label, 'aria-label': label, onclick, class: cls }, icon(name));
 
 // ---- markdown ----------------------------------------------------------------

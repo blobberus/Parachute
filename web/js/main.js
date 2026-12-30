@@ -1,5 +1,5 @@
 // Starts the app and draws the status line.
-import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, tablet, iPad, q, put } from './util.js';
+import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, tablet, iPad, q, put, logo } from './util.js';
 import { S, on, emit, mine, myChats, load, connect, watch, loadPeers, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
@@ -94,7 +94,7 @@ L.register('blank', { icon: 'plus', open(tab, el) { const box = h('div.startpage
 function drawEmpty() { drawStart($('#empty')); for (const b of blanks) b.isConnected ? drawStart(b) : blanks.delete(b); }
 function drawStart(el) {
   const b = (l, k, r) => h('button', { onclick: guard(async () => r()) }, h('kbd', k), l);
-  put(el, h('img', { src: '/icon.svg', alt: '' }), h('h1', 'Parachute'), unsigned ? h('div.connect', h('p', 'Connect your Claude account to begin. A Pro, Max, Team or API account works.'), h('button.primary', { onclick: () => signIn() }, 'Connect your Claude')) : h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
+  put(el, logo(), h('h1', 'Parachute'), unsigned ? h('div.connect', h('p', 'Connect your Claude account to begin. A Pro, Max, Team or API account works.'), h('button.primary', { onclick: () => signIn() }, 'Connect your Claude')) : h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
 }
 
 (async () => {
