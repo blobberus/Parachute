@@ -18,8 +18,9 @@ PORT = int(os.environ.get("PARACHUTE_PORT", "8830"))
 NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW
 
 DEFAULTS = {
-    "theme": "ripstop",
-    "effects": {},
+    "theme": "iridium-night",
+    "effects": {"weave": True},
+    "accent": "",
     "model": "default",
     "effort": "",
     "mode": "manual",
