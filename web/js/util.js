@@ -1,4 +1,6 @@
 // Small helpers shared by every module.
+import { claude, enrich } from './rich.js';
+
 export const $ = (s, r = document) => r.querySelector(s);
 // The same three queries are in app.css. A phone on its side is still a phone.
 export const mobile = matchMedia('(max-width: 700px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px)');
@@ -143,11 +145,13 @@ export function highlight(code, lang) {
       : code.length < 20000 && !lang ? hljs.highlightAuto(code).value : null;
   } catch { return null; }
 }
-/** Renders Markdown into `el`. All HTML passes through DOMPurify. `fix` maps relative image links. */
+/** Renders Markdown into `el`. All HTML passes through DOMPurify. `fix` maps relative image links. `paths` is given for Claude's words:
+ *  true links the file names in them, false is a chat on another computer. */
 export function md(el, text, { fix, live, cwd, paths } = {}) {
+  claude(paths != null);
   el.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['style', 'form', 'iframe'], FORBID_ATTR: ['style'] });
   fileLinks(el, { cwd, paths });
-  if (fix) for (const i of el.querySelectorAll('img')) i.src = fix(i.getAttribute('src') || '');
+  enrich(el, { fix, live, cwd, far: paths === false });
   for (const t of el.querySelectorAll('table')) { const w = h('div.tablewrap'); t.replaceWith(w); w.append(t); }
   if (!live) for (const c of el.querySelectorAll('pre > code')) {
     const lang = (c.className.match(/language-([\w+#-]+)/) || [])[1], src = c.textContent;

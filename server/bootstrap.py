@@ -31,6 +31,9 @@ PACKAGES = [
     ("@highlightjs/cdn-assets", "11.13.0",
      "sha512-MLjGCvvXhQmBPuCFA0UWl7FGwL8mAsHASG6XJ2PdEq2ZGy/bVwEZRejnUIWzvfbtxUFR0ULNYU0jaw6pHjYJPg==",
      {"highlight.min.js": "highlight.js"}),
+    ("katex", "0.19.6",                           # the module: its plain script would hand itself to Monaco's loader
+     "sha512-qGzJuAhb7s45cptNaUWwvDN2gPbsYpCcC5TfJDQGtPPCu4JJAAu15ajiBQUGbSODpgu1ZjDDPJoUEVtAONPdCw==",
+     {"dist/katex.mjs": "katex/katex.js", "dist/katex.min.css": "katex/katex.css", "dist/fonts/": "katex/fonts/", "LICENSE": "katex/LICENSE"}),
 ]
 
 
