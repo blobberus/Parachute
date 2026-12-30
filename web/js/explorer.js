@@ -6,6 +6,7 @@ import { openFile, currentSession, chatMenu } from './chat.js';
 import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
+import { newWeb } from './web.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
 
 export let folder = localStorage.getItem('folder') || '';
@@ -35,7 +36,7 @@ export function chooseFolder(start) {
 export function newMenu(at) {
   const cwd = folder || S.home;
   menu(at, [{ label: 'New chat', hint: 'n', run: () => newChat() }, { label: 'New chat in another folder', run: async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } } }, S.settings.accounts.length > 1 && { head: 'New chat as' }, ...(S.settings.accounts.length > 1 ? S.settings.accounts.map(a => ({ label: a.name, run: () => newChat({ account: a.id }) })) : []), null,
-    { label: 'Terminal', hint: 't', run: () => newTerm(cwd, 'here') }, { label: 'Claude Code in a terminal', run: () => newTerm(cwd, 'here', 'claude') }, { label: 'Git and GitHub', hint: 'g', run: () => openGit(cwd, 'here') }, { label: 'New project', run: () => createProject() }, null, { label: 'Continue an earlier conversation', hint: 'from the terminal', run: past }].filter(x => x !== false));
+    { label: 'Terminal', hint: 't', run: () => newTerm(cwd, 'here') }, { label: 'Claude Code in a terminal', run: () => newTerm(cwd, 'here', 'claude') }, { label: 'Git and GitHub', hint: 'g', run: () => openGit(cwd, 'here') }, { label: 'Web page', hint: 'w', run: () => newWeb() }, { label: 'New project', run: () => createProject() }, null, { label: 'Continue an earlier conversation', hint: 'from the terminal', run: past }].filter(x => x !== false));
 }
 export async function past() {
   toast('Looking for conversations'); const all = await api('history'), list = h('div.flist'), f = h('input', { type: 'search', placeholder: 'Filter', 'aria-label': 'Filter', oninput: () => draw() });
