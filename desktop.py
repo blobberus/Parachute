@@ -187,7 +187,8 @@ def open_link(_, sender, args):
 
 
 def allow_notes(win):
-    """Lets the app itself show Windows notifications. Pages in web tabs have their own control and are not asked for."""
+    """Lets the app itself show Windows notifications, and gives text its right-click menu (Paste, Copy), which pywebview
+    turns off. Pages in web tabs have their own control and are not asked for."""
     from Microsoft.Web.WebView2.Core import CoreWebView2PermissionKind as Kind
     from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState as State
     from System import Action
@@ -197,7 +198,9 @@ def allow_notes(win):
             a.State = State.Allow
 
     def attach():
-        win.native.webview.CoreWebView2.PermissionRequested += asked
+        view = win.native.webview.CoreWebView2
+        view.PermissionRequested += asked
+        view.Settings.AreDefaultContextMenusEnabled = True       # main.js keeps it to text
     win.native.BeginInvoke(Action(attach))                    # waiting for the window's thread here could deadlock
 
 

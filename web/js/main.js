@@ -108,6 +108,8 @@ function drawStart(el) {
   const onScreen = () => watch(L.seen().filter(t => t.kind === 'chat').map(t => t.key)); on('active', onScreen); onScreen();
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active', 'far', 'device']) on(c, drawStatus);
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result' && !document.hidden) getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
+  // The window's own right-click menu is for text: pasting into a box, copying a selection.
+  addEventListener('contextmenu', e => { if (window.pywebview && !e.target.closest?.('input, textarea, [contenteditable]') && getSelection().isCollapsed) e.preventDefault(); });
   openFromLink(); if (iPad && !localStorage.named) api('me', { name: 'iPad' }).then(() => { localStorage.named = 1; }).catch(() => {});
   for (const m of [mobile, tablet]) m.addEventListener('change', () => { document.body.classList.remove('side-open'); refresh(); L.render(); drawStatus(); }); on('side', drawStatus);
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
