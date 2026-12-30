@@ -236,6 +236,7 @@ export async function parallel(sid, o = {}) {
 export function chatMenu(s) {
   const tab = () => L.allTabs().find(t => t.kind === 'chat' && t.key === s.id);
   return [{ label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(s.id) },
+    { label: s.pinned ? 'Unpin' : 'Pin to the top', run: () => api('sessions/' + s.id, { pinned: !s.pinned }, 'PATCH') },
     { label: 'Open beside', run: async () => { const t = tab(); if (t) L.beside(t.id); else L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, { label: 'See its agents', run: () => openAgents(s.id) }, null,
     { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: s.title }], ok: 'Rename' }); if (x) await api('sessions/' + s.id, { title: x.t }, 'PATCH'); } },
     { label: 'Archive', hint: 'hide, keep the record', run: async () => { const t = tab(); if (t) await L.close(t.id); await api('sessions/' + s.id, { archived: true }, 'PATCH'); } },

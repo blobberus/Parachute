@@ -144,7 +144,7 @@ function tabEl(t, pane) {
   const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, draggable: !mobile.matches, title: t.path || t.title,
     onclick: () => show(t.id), onkeydown: e => { if (e.key === 'Enter') show(t.id); }, onauxclick: e => { if (e.button === 1) close(t.id); },
     ondragstart: e => { e.dataTransfer.setData('text/tab', t.id); setTimeout(() => zones(true)); }, ondragend: () => zones(false),
-    oncontextmenu: e => { e.preventDefault(); menu(e, [...(k.menu?.(t).slice(0, 4) || []), { label: 'Close', run: () => close(t.id) },
+    oncontextmenu: e => { e.preventDefault(); menu(e, [...(k.menu?.(t).slice(0, 5) || []), { label: 'Close', run: () => close(t.id) },
       { label: 'Close others here', run: async () => { for (const o of pane.tabs.filter(o => o !== t)) await close(o.id); } }, null,
       { label: 'Move to a new pane on the right', run: () => move(t.id, paneOf(t.id), 'right') }, { label: 'Move to a new pane below', run: () => move(t.id, paneOf(t.id), 'bottom') }]); } },
   icon(k.icon), h('span', t.title), h('button.x', { 'aria-label': 'Close ' + t.title, onclick: e => { e.stopPropagation(); close(t.id); } }, t.dirty ? '●' : icon('x')));
