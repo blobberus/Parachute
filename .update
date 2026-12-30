@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 23. Requests from agents always arrive (2026-12-30)
+Fixes a background agent's request for permission being dropped when the chat's own turn ended, which left the agent waiting
+for ever. The card names the agent, the agent map marks it, and a chat that is out of sight shows a notice and flashes the
+taskbar button.
+- Files: `server/sessions.py`, `server/app.py`, `web/js/asks.js`, `web/js/chat.js`, `web/js/agents.js`, `web/js/main.js`, `web/js/web.js`, `web/css/app.css`, `desktop.py`, `tests/test_requests.py`
+- Check: `def settle` in `server/sessions.py`; `inSight` in `web/js/asks.js`; `def attention` in `desktop.py`
+- Commits: `0330443` `ba93bf4` `0d1ea66`
+
 ### 22. File links in chats open (2026-12-30)
 Fixes links that did nothing or opened the wrong file: full Windows paths, `app.py:42`, names with spaces or ending in a digit.
 A link can name a line or a folder. If several files fit, a menu asks which. The same links work in agent reports, quick
