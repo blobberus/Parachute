@@ -4,16 +4,21 @@ A project is an ordinary folder, so it also works from the plain CLI:
   CLAUDE.md         the instructions, which Claude Code loads by itself
   knowledge/        reference files; Claude is told what is there and reads them when needed,
                     so they cost no context until they matter
-  .parachute.json   {"name": ..., "folders": [...]}
+  .parachute.json   {"name": ..., "only": bool, "folders": [{"path": ..., "access": "edit" | "read"}]}
+
+`limit` enforces the folder access. It runs before every file tool, whatever the permission mode.
 """
 import base64
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 
 HOME = Path(os.environ.get("PARACHUTE_PROJECTS") or Path.home() / "Documents" / "Parachute Projects")
 META = ".parachute.json"
+WRITES = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
+LIMITED = "Read|Edit|MultiEdit|Write|NotebookEdit|Glob|Grep|LSP|Bash|PowerShell|Monitor"
 
 
 def _meta(p):
@@ -21,6 +26,11 @@ def _meta(p):
         return json.loads((p / META).read_text("utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def _folders(m):
+    """Linked folders. Earlier versions stored plain paths, which could be edited."""
+    return [{"path": f, "access": "edit"} if isinstance(f, str) else f for f in m.get("folders", [])]
 
 
 def is_project(p):
@@ -63,7 +73,7 @@ def view(path):
     m, md, k = _meta(p), p / "CLAUDE.md", p / "knowledge"
     files = [{"name": f.name, "size": f.stat().st_size, "path": str(f)}
              for f in sorted(k.iterdir()) if f.is_file()] if k.is_dir() else []
-    return {"path": str(p), "name": m.get("name") or p.name, "folders": m.get("folders", []),
+    return {"path": str(p), "name": m.get("name") or p.name, "folders": _folders(m), "only": bool(m.get("only")),
             "instructions": md.read_text("utf-8", "replace") if md.exists() else "", "files": files}
 
 
@@ -75,11 +85,15 @@ def update(path, b):
     if "name" in b:
         m["name"] = b["name"].strip()[:100] or p.name
     if "folders" in b:
-        bad = [f for f in b["folders"] if not Path(f).is_dir()]
+        new = [{"path": f["path"], "access": "read" if f.get("access") == "read" else "edit"} for f in _folders(b)]
+        had = {f["path"] for f in _folders(m)}
+        bad = [f["path"] for f in new if f["path"] not in had and not Path(f["path"]).is_dir()]
         if bad:
             raise ValueError(f"Folder not found: {bad[0]}")
-        m["folders"] = b["folders"][:20]
-    if "name" in b or "folders" in b:
+        m["folders"] = new[:20]
+    if "only" in b:
+        m["only"] = bool(b["only"])
+    if {"name", "folders", "only"} & set(b):
         (p / META).write_text(json.dumps(m, ensure_ascii=False, indent=1), "utf-8")
     return view(p)
 
@@ -98,13 +112,64 @@ def session_args(cwd):
     """Launch flags for a chat whose folder is a project."""
     if not is_project(cwd) or Path(cwd).parent != HOME:
         return []
-    v, a = view(cwd), []
+    v, a, say = view(cwd), [], []
     for f in v["folders"]:
-        if Path(f).is_dir():
-            a += ["--add-dir", f]
+        if Path(f["path"]).is_dir():
+            a += ["--add-dir", f["path"]]
+    if v["folders"]:
+        say.append("Its linked folders:\n" + "\n".join(f"- {f['path']} ({'read only' if f['access'] == 'read' else 'can edit'})" for f in v["folders"]))
+    if v["only"]:
+        say.append("The user limited this project to its own folder and those linked. Do not work around that.")
     if v["files"]:
         names = "\n".join(f"- knowledge/{f['name']} ({f['size'] // 1024 + 1} KB)" for f in v["files"][:200])
-        a += ["--append-system-prompt",
-              f"This chat belongs to the project \"{v['name']}\". Its reference files are listed here. Read the "
-              f"relevant ones before answering something they may cover, and say which you used.\n{names}"]
+        say.append("Its reference files are listed here. Read the relevant ones before answering something they may "
+                   f"cover, and say which you used.\n{names}")
+    if say:
+        a += ["--append-system-prompt", f"This chat belongs to the project \"{v['name']}\". " + "\n".join(say)]
     return a
+
+
+def _real(cwd, p):
+    p = re.sub(r"^/([a-zA-Z])/", r"\1:/", str(p))                  # Git Bash style
+    return os.path.normcase(os.path.realpath(os.path.join(cwd, os.path.expanduser(p))))
+
+
+def _within(p, root):
+    return p == root or p.startswith(root.rstrip("\\/") + os.sep)
+
+
+def _targets(tool, i, cwd):
+    """The places a file tool would touch."""
+    out = [_real(cwd, i[k]) for k in ("file_path", "notebook_path", "path", "filePath") if i.get(k)]
+    pat = i.get("pattern") if tool == "Glob" else i.get("glob") if tool == "Grep" else ""
+    if pat:                                                       # a pattern can point elsewhere by itself
+        out.append(_real(os.path.join(cwd, i.get("path") or ""), re.split(r"[*?\[{]", pat)[0] or "."))
+    return out or [_real(cwd, ".")]
+
+
+def limit(project, hook, own=()):
+    """None, or ("deny" | "ask", why) for a tool call in a project's chat. `own` are folders Claude Code itself needs."""
+    m = _meta(Path(project))
+    only, folders = bool(m.get("only")), _folders(m)
+    if not only and not any(f["access"] == "read" for f in folders):
+        return None
+    tool, i, cwd = hook.get("tool_name"), hook.get("tool_input") or {}, hook.get("cwd") or project
+    if tool in ("Bash", "PowerShell", "Monitor"):
+        return "ask", "This project limits folder access, and a command can reach any folder. Check it first."
+    roots = [(_real(project, "."), "edit"), *((_real(project, f["path"]), f["access"]) for f in folders), *((_real(project, r), "read") for r in own)]
+    if hook.get("transcript_path"):                               # Claude Code's notes and long results for this project
+        t = os.path.dirname(hook["transcript_path"])
+        roots += [(_real(project, t), "read"), (_real(project, os.path.join(t, "memory")), "edit")]
+    roots.sort(key=lambda r: -len(r[0]))                          # the closest folder decides
+    scratch = _real(project, os.path.join(tempfile.gettempdir(), "claude"))
+    for p in _targets(tool, i, cwd):
+        if tool in WRITES and os.path.basename(p).split(":")[0] == META:
+            return "deny", "Only the user can change this project's folder access."
+        if _within(p, scratch) and str(hook.get("session_id")).lower() in p.split(os.sep):
+            continue
+        access = next((a for r, a in roots if _within(p, r)), None)
+        if access is None and only:
+            return "deny", "Outside the folders this project may use. The user can link the folder on the project page."
+        if access == "read" and tool in WRITES:
+            return "deny", "This folder is read only in this project. The user can change that on the project page."
+    return None
