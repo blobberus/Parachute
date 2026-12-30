@@ -1,14 +1,14 @@
 // Opens the files that chats, reports and documents link to. util.js marks the links; one listener here serves them all.
-import { api, q, menu, guard, base, mobile, toast } from './util.js';
+import { api, q, menu, guard, base, toast } from './util.js';
 import { S, emit } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession } from './chat.js';
-import { folder } from './explorer.js';
+import { folder, toggleSide } from './explorer.js';
 import { deviceName } from './devices.js';
 
 function open(f, where) {
   if (!f.dir) return openFile(f.path, { line: f.line, where });
-  emit('folder', f.path); document.body.classList.remove('side-off'); if (mobile.matches) document.body.classList.add('side-open');
+  emit('folder', f.path); toggleSide(true);
 }
 /** Opens what a link names. When several files fit, it asks which. */
 export const openLink = guard(async (target, from, where, at) => {

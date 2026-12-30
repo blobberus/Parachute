@@ -1,5 +1,5 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
-import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put } from './util.js';
+import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer } from './util.js';
 import { S, on, emit, myChats, saveSetting, loadLimits, todayOf } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession, chatMenu, useAccount } from './chat.js';
@@ -21,6 +21,9 @@ export async function newChat(o = {}) {
   const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); emit('rows'); closeSide();
   return L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here');
 }
+export const sideOpen = () => drawer() ? document.body.classList.contains('side-open') : !document.body.classList.contains('side-off');
+/** Shows or hides the sidebar, whether it stands beside the page or lies over it. */
+export function toggleSide(on = !sideOpen()) { document.body.classList.toggle(drawer() ? 'side-open' : 'side-off', drawer() ? on : !on); emit('side'); }
 export const closeSide = () => { if (document.body.classList.contains('side-open')) { document.body.classList.remove('side-open'); emit('side'); } };
 
 /** A folder browser that works the same on the desktop and the phone. */
@@ -66,15 +69,18 @@ export function mount() {
   $('#side').append(h('header', h('img', { src: '/icon.svg', alt: '' }), h('b', 'parachute'), h('span.grow'), ib('search', 'Search everything (Ctrl+K)', () => emit('palette')), ib('plus', 'New', e => newMenu(e.currentTarget))),
     h('div', { id: 'who' }), views(), h('div.half', chats), h('div.half.files', fhead, tree), use, h('footer', ib('folder', 'Projects (Space P)', () => { closeSide(); emit('openprojects'); }), ib('git', 'Git and GitHub (Space g)', () => { closeSide(); openGit(folder || S.home); }), ib('term', 'Terminal (Space t)', () => { closeSide(); guard(newTerm)(folder || S.home); }), ib('usage', 'Usage (Space u)', () => { closeSide(); openPage('usage'); }), ib('skill', 'Skills', () => { closeSide(); openPage('skills'); }), h('span.grow'), ib('phone', 'Devices (Space d)', () => { closeSide(); openPage('devices'); }), ib('gear', 'Settings', () => { closeSide(); openPage('settings'); })));
   for (const c of ['rows', 'status', 'projects', 'settings', 'far', 'peers']) on(c, drawChats); on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
-  on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(drawTree, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
+  on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(() => { late = true; catchUp(); }, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
   for (const c of ['limits', 'active', 'settings', 'account']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
-  setInterval(() => { if (!document.hidden) askUse(); }, 180000); addEventListener('visibilitychange', () => { if (!document.hidden) askUse(); });
+  every(600000, askUse);
+  // The file list is read again only while someone can see it.
+  const catchUp = () => { if (late && !document.hidden && sideOpen()) { late = false; drawTree(); } };
+  addEventListener('visibilitychange', catchUp); on('side', catchUp);
   drawUse(); loadLimits().catch(() => {});
   drawChats(); drawTree();
 }
 /** On a phone the drawer shows the chats or the files, not both. */
 function views() { const b = (on, name) => h('button', { class: on ? '' : 'on', onclick: e => { document.body.classList.toggle('show-files', on); for (const x of e.currentTarget.parentElement.children) x.classList.toggle('on', x === e.currentTarget); } }, name); return h('div.seg.views', b(false, 'Chats'), b(true, 'Files')); }
-let tm, cq = 0;
+let tm, late = false, cq = 0;
 function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() => {
   if (S.device) return put(chats, farList(closeSide));
   const act = L.activeTab(), by = new Map(), all = myChats().sort((a, b) => b.updated - a.updated), pins = all.filter(s => s.pinned);
