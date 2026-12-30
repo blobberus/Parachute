@@ -11,7 +11,7 @@ import './remote.js';
 import './web.js';
 import './links.js';
 import './asks.js';
-import './touch.js';
+import { measure, measuring } from './touch.js';
 import { openFromLink } from './notify.js';
 import './keys.js';
 import { far, deviceSwitch, deviceMenu, useDevice, deviceName, arrive } from './devices.js';
@@ -75,7 +75,7 @@ function drawBar(waiting) {
   const about = !S.online ? 'offline, reconnecting' : S.device ? `view only, ${deviceName()}` : s && chat ? [s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? 'working' : base(s.cwd), `${num((s.totals.output || 0) + (s.status !== 'idle' ? s.live || 0 : 0))} out`, usd(s.totals.cost), remote && deviceName()].filter(Boolean).join(', ') : [folder && base(folder), remote && deviceName()].filter(Boolean).join(', ');
   $('#tabbar').classList.toggle('many', tabs.length > 1);
   put($('#tabbar'), h('button.hb', { 'aria-label': 'Chats and files', onclick: () => toggleSide(true) }, icon('menu'), waiting ? h('i', String(waiting)) : null),
-    h('button.htitle', { 'aria-label': 'This window', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, [s && chat && !S.device && { label: 'Make a parallel chat', hint: 'same history, opens as another window', run: () => parallel(s.id) }, t && { label: 'Close this', run: () => L.close(t.id) }, s && chat && !S.device && { label: 'What fills the context', hint: s.window ? `${num(s.window - s.context)} left` : '', run: () => contextView(s.id) }, { label: 'Search', run: () => palette() }].filter(x => x !== false && x !== undefined)) },
+    h('button.htitle', { 'aria-label': 'This window', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, [s && chat && !S.device && { label: 'Make a parallel chat', hint: 'same history, opens as another window', run: () => parallel(s.id) }, t && { label: 'Close this', run: () => L.close(t.id) }, s && chat && !S.device && { label: 'What fills the context', hint: s.window ? `${num(s.window - s.context)} left` : '', run: () => contextView(s.id) }, { label: 'Search', run: () => palette() }, { label: 'Screen measurements', hint: 'for layout gaps', on: measuring(), run: () => measure() }].filter(x => x !== false && x !== undefined)) },
       h('b', t?.title || 'Parachute'), h('small', { class: s?.status === 'waiting' ? 'low' : '' }, s && s.status !== 'idle' && s.status !== 'waiting' && chat ? h('span.spin') : null, about)),
     tabs.length > 1 && h('button.hb.wins', { 'aria-label': `Window ${at + 1} of ${tabs.length}. Show all`, onclick: windows }, h('span', String(tabs.length))),
     h('button.hb', { 'aria-label': 'New', onclick: guard(async e => { if (S.device) useDevice(); await newChat(); }), oncontextmenu: e => { e.preventDefault(); newMenu(e.currentTarget); } }, icon('edit')));

@@ -1,5 +1,5 @@
 // What a phone or tablet needs beyond the layout in app.css: swiping the drawer, and the room left by the keyboard.
-import { $, mobile, touch, iPad, drawer } from './util.js';
+import { $, h, mobile, touch, iPad, drawer } from './util.js';
 import { sideOpen, toggleSide, closeSide } from './explorer.js';
 import * as L from './layout.js';
 
@@ -71,9 +71,21 @@ function fit() {
   const full = tall[w] = Math.max(tall[w] || 0, vv.height, innerHeight, document.documentElement.clientHeight), up = full - vv.height > 120 && !!a?.matches('input, textarea, select, [contenteditable]');
   document.body.classList.toggle('typing', up); app.style.height = up ? vv.height + 'px' : ''; app.style.bottom = up ? 'auto' : ''; app.style.top = up ? vv.offsetTop + 'px' : '';
   if (up && (scrollY || vv.offsetTop)) scrollTo(0, 0);
+  shown();
 }
 if (vv) {
   for (const e of ['resize', 'scroll']) vv.addEventListener(e, fit);
+  addEventListener('resize', fit);                    // iOS grows a home-screen app to the whole screen a moment after it starts
   // iOS moves the page while the keyboard slides in and does not always say so afterwards.
   for (const e of ['focusin', 'focusout']) addEventListener(e, () => { if (touch.matches) for (const t of [0, 120, 300, 600]) setTimeout(fit, t); });
 }
+
+// ---- Screen measurements, to find gaps on a real phone. Turned on and off from the title menu. ----
+let readout = null; const probe = h('div.probe');
+export const measuring = () => !!readout;
+export function measure(on = !readout) { localStorage.setItem('measure', on ? '1' : ''); readout?.remove(); probe.remove(); readout = on ? h('div.measure') : null; if (on) document.body.append(probe, readout); shown(); }
+function shown() {
+  if (!readout) return; const p = getComputedStyle(probe), r = n => Math.round(n), a = $('#app').getBoundingClientRect();
+  readout.textContent = `window ${innerWidth}×${innerHeight}  visible ${r(vv?.width)}×${r(vv?.height)} at ${r(vv?.offsetTop)}, zoom ${vv?.scale?.toFixed(2)}\nscreen ${screen.width}×${screen.height}  app ${r(a.top)} to ${r(a.bottom)}  safe ${parseInt(p.paddingTop)}/${parseInt(p.paddingBottom)}  ${navigator.standalone ? 'home screen' : 'browser'}${document.body.classList.contains('typing') ? ', keyboard' : ''}`;
+}
+if (localStorage.getItem('measure')) measure(true);
