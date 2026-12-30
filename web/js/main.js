@@ -52,5 +52,6 @@ function drawEmpty() {
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result') getBranch(); }); getBranch(); drawStatus();
   mobile.addEventListener('change', () => { refresh(); L.render(); });
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
+  on('active', () => window.pywebview?.api?.dirty?.(L.allTabs().filter(t => t.dirty).length));
   addEventListener('beforeunload', e => { if (L.allTabs().some(t => t.dirty)) e.preventDefault(); });
 })();
