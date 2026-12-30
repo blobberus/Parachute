@@ -2,6 +2,7 @@
 
 Desktop harness around the `claude` CLI. Python server, browser interface with no build step, WebView2 window.
 Update **Status** and any table below in the same commit as the change that makes it wrong.
+After adding or changing a feature, add it to [.update](.update), the log agents follow to update copies on other computers.
 
 ## Rules
 
@@ -35,6 +36,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | --- | --- |
 | Window, start and stop | `desktop.py` |
 | Installer, the ZIP to share | `Install Parachute.cmd`, `install.ps1`, `tools/package.py` |
+| Update log for other copies | `.update`, checked by `tests/test_update.py` |
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
 | Talking to `claude`, permissions, status, cost | `server/sessions.py` |

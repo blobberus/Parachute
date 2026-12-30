@@ -17,6 +17,7 @@ PowerPoint is needed for exact slide pictures, and the [GitHub CLI](https://cli.
 Later, open **Parachute** from the Start Menu. To update, do the same with a newer ZIP. Your chats and settings are kept.
 The installer copies the app to `%LOCALAPPDATA%\Programs\Parachute`, so the ZIP and its folder can be deleted afterwards.
 In a Git clone it runs from the clone instead, and `git pull` then the installer updates it.
+Or point an agent at this repository and ask it to follow [.update](.update), which lists every feature and how to update a copy.
 
 ## What it does
 

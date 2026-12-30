@@ -1,0 +1,198 @@
+# Parachute update log
+
+For an agent bringing another copy of Parachute up to date with this repository. Newest feature first.
+
+**Copy the code from Git. Do not rebuild features from the descriptions below**: they say what changed, where it is and how
+to check it. Following "Update a copy" gives the same files as this repository, byte for byte.
+
+**Which version does a copy have?** Its own `.update` file says: the highest number in it is the last feature it has.
+A copy without this file is older than number 19. To see where it stopped, look for the names under "Check" below.
+
+## Update a copy
+
+Windows PowerShell. Read all the steps first. `$repo` is the address of the repository this file came from.
+
+**1. Find the copy and how it was installed.**
+
+```powershell
+$app = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Programs'))\Parachute.lnk").WorkingDirectory
+$app; Test-Path "$app\.git"        # True: a Git clone.  False: installed from the ZIP.
+```
+
+If `$app` is empty, Parachute is not installed: clone the repository to a permanent folder, run `install.ps1` there, and stop here.
+
+**2a. A Git clone.**
+
+```powershell
+git -C $app status --short         # anything listed is a local change: show it to the user and ask before going on
+git -C $app pull --ff-only
+```
+
+If the pull refuses, the copy has commits of its own. Ask the user. Do not reset it.
+
+**2b. Installed from the ZIP.** This replaces the app's files. The backup keeps any local changes.
+
+```powershell
+$repo = '<address of this repository>'
+$new = Join-Path $env:TEMP "parachute-$(Get-Date -Format yyyyMMdd-HHmmss)"
+Copy-Item $app "$new-backup" -Recurse
+git clone --quiet --no-checkout $repo $new
+git --git-dir="$new\.git" --work-tree="$app" reset --hard --quiet origin/main
+git --git-dir="$new\.git" --work-tree="$app" status --short
+```
+
+The last command should print nothing. A line starting with `??` is a file this version does not have: an old
+leftover, or something the user added. Ask before deleting it.
+
+**3. Run the installer.** It updates packages, browser libraries and the shortcut, and skips what is current.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$app\install.ps1" -NoLaunch
+```
+
+If it cannot replace a file in use, ask the user to close Parachute and double-click `Install Parachute.cmd` in `$app`.
+
+**4. Restart.** Ask the user to close and reopen Parachute. Do not stop it yourself: you may be running inside it, and other
+chats may be working. If **Settings, Chats, Keep running when the window closes** is on, it has to be off for this one
+close, or the old server carries on. The database upgrades itself at the first start.
+
+**5. Check.** `git status --short` (with the two options from 2b for a ZIP install) prints nothing, and the features
+the copy was missing are there.
+
+### What does not travel
+
+Chats, accounts, sign-ins, settings, pins, saved themes, installed skills and paired phones live in
+`%LOCALAPPDATA%\Parachute` on each computer. Never delete, copy or commit that folder. An update leaves it alone, so the
+two computers run the same app with their own settings. The user signs in and chooses a look on each one.
+
+## Features
+
+Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
+`git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
+
+### 19. Update log (2026-12-30)
+This file, so another copy can be brought up to date.
+- Files: `.update`, `tests/test_update.py`, the rule in `CLAUDE.md`
+- Commit: the one that added this file
+
+### 18. Settings and usage per account (2026-12-30)
+Each account has its own theme, accent, pattern, effects, text size, chat defaults, plan limits and usage counts. A new
+account starts as a copy of the one in use. The account name sits beside the folder in the status line. The usage page has
+an "All accounts" view.
+- Files: `server/config.py`, `server/db.py`, `server/sessions.py`, `server/app.py`, `web/js/main.js`, `web/js/panels.js`, `web/js/explorer.js`, `web/js/store.js`, `web/js/slash.js`, `tests/test_accounts.py`
+- Check: `OWN` in `server/config.py`; `def adopt` in `server/db.py`
+- Commits: `fc006ab` `ffd0858` `74848f6` `4ada467`
+
+### 17. Web pages in a tab (2026-12-30)
+Right-click a link to open it beside the chat. The address bar takes an address or a Google search. Pages sleep while
+hidden. Desktop window only. `Space` then `w` opens one.
+- Files: `webpane.py`, `web/js/web.js`, `desktop.py`, `web/js/layout.js`, `web/js/main.js`, `web/js/term.js`, `web/js/explorer.js`, `web/js/palette.js`
+- Check: `class Panes` in `webpane.py`; `openWeb` in `web/js/web.js`
+- Commits: `2246ef8` `51e0cbd` `aab48b9` `be79f74`
+
+### 16. Account switch in the status line (2026-12-30)
+One click, or `Space` then `a`, moves every chat to the other account. Chats and tabs stay open and nothing is stopped. One chat can be
+kept on an account of its own.
+- Files: `server/sessions.py`, `server/db.py`, `server/config.py`, `server/app.py`, `web/js/chat.js`, `web/js/main.js`, `web/js/store.js`, `web/js/voice.js`, `web/js/explorer.js`, `web/js/palette.js`, `web/js/panels.js`, `web/js/slash.js`, `tests/test_accounts.py`
+- Check: `def use` in `server/sessions.py`; `useAccount` in `web/js/chat.js`
+- Commits: `b0fa1ff` `baa1033` `07f4c71` `9232fdf`
+
+### 15. Links open in the default browser (2026-12-30)
+Fixes "no app to open that link" for links in terminals and pages.
+- Files: `desktop.py`, `web/js/term.js`
+- Check: `open_link` in `desktop.py`
+- Commit: `b577351`
+
+### 14. Pinned chats and projects (2026-12-29)
+Pin from the right-click menu or with `Space` then `*`. Pinned and Projects have their own sidebar sections.
+- Files: `server/config.py`, `server/db.py`, `server/app.py`, `web/js/explorer.js`, `web/js/chat.js`, `web/js/projects.js`, `web/js/palette.js`
+- Check: `pinned_projects` in `server/config.py`
+- Commits: `6cdfe12` `b7cc669` `3f14c08` `e1e7d12` `fdbdb76`
+
+### 13. Claude can open parts of the window (2026-12-29)
+Ask in a chat for Git, a parallel chat, a file, a terminal, settings or a new look, and the window does it.
+- Files: `server/window.py`, `web/js/remote.js`, `server/sessions.py`, `web/js/main.js`, `tests/test_window.py`
+- Check: `OPENS` in `server/window.py`; `const DO` in `web/js/remote.js`
+- Commits: `8885ba6` `e32ef08` `e1e7d12` `fdbdb76`
+
+### 12. Folder access for projects (2026-12-29)
+Link folders to a project, make one read only, or limit Claude to the linked ones.
+- Files: `server/projects.py`, `server/sessions.py`, `server/app.py`, `web/js/projects.js`, `tests/test_projects.py`
+- Check: `def limit` in `server/projects.py`
+- Commits: `b01f7c4` `e32ef08` `b7cc669`
+
+### 11. Purple logo (2026-12-29)
+The icon also has a new file name, because Windows keeps showing a cached one.
+- Files: `web/app.ico`, `web/icon.svg`, `web/icon-180.png`, `web/icon-512.png`, `tools/icons.py`, `server/shortcut.py`
+- Check: `app.ico` in `server/shortcut.py`
+- Commits: `dff9a0e` `514be11`
+
+### 10. Installer and a ZIP to share (2026-12-29)
+Double-click to install, with an offer to fetch what is missing. `python tools/package.py` makes an empty copy for others.
+- Files: `Install Parachute.cmd`, `install.ps1`, `tools/package.py`, `web/js/main.js`, `web/js/panels.js`, `server/app.py`
+- Check: `Install-Missing` in `install.ps1`; `signIn` in `web/js/panels.js`
+- Commits: `2ba0094` `fbea1af` `febd118` `a07f714` `f8bfd65` `c2e8626` `41648d1`
+
+### 9. Background patterns (2026-12-29)
+Twelve choices, including plain, with size, strength, line width and colour in Settings, Look.
+- Files: `web/js/theme.js`, `web/js/panels.js`, `web/css/app.css`, `server/config.py`, `server/db.py`
+- Check: `PATTERNS` in `web/js/theme.js`
+- Commits: `85d642f` `d202cd1` `febd118`
+
+### 8. Parallel chats (2026-12-29)
+Right-click any chat, or expand a highlight, to carry on in a second chat beside it.
+- Files: `server/sessions.py`, `server/images.py`, `server/app.py`, `server/db.py`, `web/js/chat.js`, `web/js/ask.js`, `web/js/explorer.js`, `web/js/palette.js`, `web/js/slash.js`, `tests/test_parallel.py`
+- Check: `def parallel` in `server/sessions.py`
+- Commits: `dff9a0e` `85d642f` `f42c1b0` `fbea1af` `9b30e44` `d9d9ff2` `39a1288` `c2e8626`
+
+### 7. Agent map (2026-12-29)
+Send several subagents, watch them on a live flowchart, read each report and stop one.
+- Files: `server/agents.py`, `server/sessions.py`, `server/app.py`, `server/db.py`, `web/js/agents.js`, `tests/test_agents.py`
+- Check: `def graph` in `server/agents.py`
+- Commits: `c3dce13` `d4cba1e` `cec2385` `923267c` `3fbc589` `985fe54` `db6d843`
+
+### 6. Quick menus and start keys (2026-12-29)
+`/model`, `/effort`, `/usage`, `/agents` and more, by keyboard or mouse. `n` and the other keys work on the start screen, and `Alt` with
+a key works while typing.
+- Files: `web/js/slash.js`, `web/js/chat.js`, `web/js/palette.js`
+- Check: `COMMANDS` in `web/js/slash.js` and in `web/js/palette.js`
+- Commits: `f0b37e5` `ecf18c3` `3fbc589`
+
+### 5. Plan limits, all-time usage and default model (2026-12-29)
+Plan limits stay in the sidebar and cost no tokens to read. Usage covers all time. New chats start on Opus 5.5 at medium
+effort, which Settings, Chats can change.
+- Files: `server/limits.py`, `server/config.py`, `server/app.py`, `web/js/explorer.js`, `web/js/main.js`, `web/js/store.js`, `web/js/panels.js`
+- Check: `class Limits` in `server/limits.py`; `claude-opus-5-5` in `server/config.py`
+- Commits: `5ec2901` `2fea91d` `cec2385` `2608d35` `c1b579d` `fbea1af` `febd118`
+
+### 4. One icon on the taskbar (2026-12-29)
+The window and its shortcut share an application id, so Windows shows Parachute's icon and pinning works.
+- Files: `server/shortcut.py`, `desktop.py`, `install.ps1`, `tools/icons.py`
+- Check: `APP_ID` in `server/shortcut.py`
+- Commits: `2ebb46b` `a777997` `07d6dae`
+
+### 3. Dictation, pictures and projects (2026-12-29)
+Speech becomes text on the computer. Paste or take a picture, circle a part and send it. Projects hold shared instructions and
+reference files. Chats take several prompts ahead and can point back at earlier messages.
+- Files: `server/voice.py`, `server/images.py`, `server/projects.py`, `server/ask.py`, `server/sessions.py`, `web/js/voice.js`, `web/js/pictures.js`, `web/js/projects.js`, `web/js/chat.js`, `web/js/ask.js`, `requirements.txt`
+- Check: `markup` in `web/js/pictures.js`
+- Commits: `0df7308` to `8209b73`, then `9845099` `0747e9a`
+
+### 2. Desktop window (2026-12-29)
+Parachute runs in its own window, keeps its place, and warns about unsaved files.
+- Files: `desktop.py`, `server/app.py`, `server/phone.py`, `web/js/main.js`
+- Check: `def main` in `desktop.py`
+- Commits: `19f7ba2` `754af53` `25cfc55`
+
+### 1. First version (2026-12-29)
+Chats with approvals, highlight to ask, files side by side, code editor, slides, Word and Excel, Git and GitHub, terminals,
+skills, themes and effects, several accounts, usage counts, the search palette and the phone layout.
+- Files: `server/`, `web/`, `themes/`. The Map in `CLAUDE.md` says which file does what.
+- Check: `class Session` in `server/sessions.py`
+- Commits: `ef7a5d5` to `e8d643b`
+
+## Adding an entry
+
+Put new features at the top with the next number, in the same shape. Name every file it touched and one thing to search
+for. Add the entry in a commit after the feature's own, so its hashes are known. `tests/test_update.py` checks the
+numbers, files, names and commits.
