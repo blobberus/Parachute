@@ -8,10 +8,11 @@ A project is an ordinary folder, so it also works from the plain CLI:
 """
 import base64
 import json
+import os
 import re
 from pathlib import Path
 
-HOME = Path.home() / "Documents" / "Parachute Projects"
+HOME = Path(os.environ.get("PARACHUTE_PROJECTS") or Path.home() / "Documents" / "Parachute Projects")
 META = ".parachute.json"
 
 
