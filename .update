@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 57. Menus stay on their button (2026-12-30)
+A menu follows its button while open, scrolls when long, and closes on a second tap. A held finger opens it under its row.
+On a phone the list of open windows drops from its button.
+- Files: `web/js/util.js`, `web/css/app.css`
+- Check: `function hang` in `web/js/util.js`
+- Commits: `ae28867`
+
 ### 56. Phone: no band at the bottom, buttons by the thumb (2026-12-30)
 A home-screen app on iOS 26 starts with a viewport short by the status bar; `html` and `body` at `100vh` make it fill the screen.
 The +, microphone and send buttons sit at the bottom of the message box. Screen measurements, in the title menu on a phone,
