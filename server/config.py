@@ -1,0 +1,52 @@
+"""Paths and constants. Private state lives outside the repo, in DATA."""
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "web"
+THEMES = ROOT / "themes"
+DATA = Path(os.environ.get("PARACHUTE_DATA") or
+            Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Parachute")
+VENDOR = DATA / "vendor"
+CACHE = DATA / "cache"
+ACCOUNTS = DATA / "accounts"
+USER_THEMES = DATA / "themes"
+SKILL_PLUGIN = DATA / "skills-plugin"      # passed to claude with --plugin-dir
+DB = DATA / "parachute.db"
+LAUNCH_KEY = DATA / "launch.key"           # lets the desktop shell mint a login code
+PORT = int(os.environ.get("PARACHUTE_PORT", "8830"))
+NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW
+
+DEFAULTS = {
+    "theme": "ripstop",
+    "effects": {},
+    "model": "default",
+    "effort": "",
+    "mode": "manual",
+    "lean": True,
+    "ask_model": "haiku",
+    "idle_minutes": 20,
+    "keep_running": False,
+    "font_size": 13,
+    "allowed_hosts": [],
+    "recent_folders": [],
+    "accounts": [{"id": "main", "name": "Main", "dir": ""}],
+}
+
+# Built-in tools a lean session keeps. Measured on CLI 2.1.358: a new session starts at
+# about 19k context tokens with these against about 28.5k with the full set.
+LEAN_TOOLS = ("Bash,Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Skill,Agent,"
+              "AskUserQuestion,EnterPlanMode,ExitPlanMode,NotebookEdit")
+
+for d in (DATA, CACHE, ACCOUNTS, USER_THEMES):
+    d.mkdir(parents=True, exist_ok=True)
+
+
+def child_env(account_dir=""):
+    """Environment for a claude child: nothing inherited from an outer Claude session."""
+    env = {k: v for k, v in os.environ.items()
+           if k != "CLAUDECODE" and not k.startswith("CLAUDE_CODE_")}
+    env.pop("CLAUDE_CONFIG_DIR", None)
+    if account_dir:
+        env["CLAUDE_CONFIG_DIR"] = account_dir
+    return env
