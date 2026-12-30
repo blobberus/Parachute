@@ -1,5 +1,5 @@
 // Starts the app and draws the status line.
-import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, q, put } from './util.js';
+import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, tablet, iPad, q, put } from './util.js';
 import { S, on, emit, mine, myChats, load, connect, watch, loadPeers, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
@@ -19,7 +19,7 @@ import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
 import { openPage, signIn } from './panels.js';
-import { mount, newChat, newMenu, folder, chooseFolder, setFolder, past, closeSide } from './explorer.js';
+import { mount, newChat, newMenu, folder, chooseFolder, setFolder, past, closeSide, toggleSide } from './explorer.js';
 import { palette, leader } from './palette.js';
 
 // ---- the canopy: ten panels that empty as the context fills -------------------
@@ -44,7 +44,7 @@ async function getBranch() { const f = folder; if (!f) return; const g = await a
 function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() => {
   const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = S.limits[s?.account || S.settings.account]?.limits?.[0];
   const out = (s?.totals.output || 0) + (busy ? s.live || 0 : 0), mode = !S.online ? 'OFFLINE' : S.device ? 'VIEW ONLY' : !s ? 'READY' : s.status === 'waiting' ? 'NEEDS YOU' : busy ? 'WORKING' : { manual: 'ASK FIRST', acceptEdits: 'EDITS OK', plan: 'PLAN', auto: 'AUTO' }[s.mode];
-  put(st, ...[h('span.mode', { class: !S.online ? 'bad' : s?.status === 'waiting' ? 'warn' : busy ? 'busy' : '' }, mode), folder && !S.device && h('button', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)),
+  put(st, ...[tablet.matches && h('button.sidebtn', { 'aria-label': 'Show or hide the sidebar', onclick: () => toggleSide() }, icon('menu')), h('span.mode', { class: !S.online ? 'bad' : s?.status === 'waiting' ? 'warn' : busy ? 'busy' : '' }, mode), folder && !S.device && h('button', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)),
     accountSwitch(), deviceSwitch(),
     branch.repo && !S.device && h('button.branch', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
     h('button.keys', { title: 'Leader keys', onclick: leader }, 'Space keys'),
@@ -54,15 +54,31 @@ function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() 
     lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`)].filter(Boolean));
   const waiting = [...S.sessions.values()].filter(x => x.status === 'waiting').length; document.title = (waiting ? `(${waiting}) ` : '') + 'Parachute'; drawBar(myChats().filter(x => x.status === 'waiting').length);
 }); }
+/** Everything open on the phone. Parallel chats and files side by side on the desktop are one behind the other here. */
+let sheet;
+function windows() {
+  sheet?.close(); const list = h('div.wlist'), d = sheet = h('dialog.wins', { 'aria-label': 'Open windows' }, h('div.row', h('h2.grow', 'Open windows'), h('button', { onclick: () => d.close() }, 'Done')), list, h('p.muted', 'Swipe the title, or from the right edge, to move between them.'));
+  const draw = () => {
+    const all = L.allTabs(), now = L.activeTab(); if (!all.length) return d.close();
+    put(list, all.map(t => { const s = t.kind === 'chat' ? S.sessions.get(t.key) : null;
+      return h('div.wrow', { class: t === now ? 'on' : '' }, h('button.wopen', { 'aria-current': t === now ? 'true' : null, onclick: () => { d.close(); L.show(t.id); } }, icon(L.iconOf(t)), h('span', h('b', t.title), h('small', { class: s?.status === 'waiting' ? 'low' : 'muted' }, s && s.status !== 'idle' && s.status !== 'waiting' ? h('span.spin') : null, s ? s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? ' working' : base(s.cwd) : t.path || ''))),
+        ib('x', 'Close ' + t.title, async () => { await L.close(t.id); draw(); })); }),
+      all.length > 2 ? h('button.wopen.muted', { onclick: async () => { for (const t of all) if (t !== now) await L.close(t.id); d.close(); } }, icon('x'), h('span', 'Close all but this one')) : null);
+  };
+  const offs = [on('status', draw), on('rows', draw)];
+  d.onclick = e => { if (e.target === d) d.close(); }; d.onclose = () => { offs.forEach(f => f()); d.remove(); sheet = null; }; document.body.append(d); draw(); d.showModal();
+}
 /** The phone's header: chats on the left, what is open in the middle, a new chat on the right. */
 function drawBar(waiting) {
   if (!mobile.matches) return;
-  const t = L.activeTab(), s = currentSession(), chat = ['chat', 'far', undefined, 'blank'].includes(t?.kind), tabs = L.allTabs(), side = document.body.classList.contains('side-open');
+  const t = L.activeTab(), s = currentSession(), chat = ['chat', 'far', undefined, 'blank'].includes(t?.kind), tabs = L.allTabs(), at = tabs.indexOf(t), side = document.body.classList.contains('side-open');
   const about = !S.online ? 'offline, reconnecting' : S.device ? `view only, ${deviceName()}` : s && chat ? [s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? 'working' : base(s.cwd), `${num((s.totals.output || 0) + (s.status !== 'idle' ? s.live || 0 : 0))} out`, usd(s.totals.cost)].join(', ') : folder ? base(folder) : '';
   const flip = on => { document.body.classList.toggle('side-open', on); drawBar(waiting); };
+  $('#tabbar').classList.toggle('many', tabs.length > 1);
   put($('#tabbar'), h('button.hb', { 'aria-label': side ? 'Close the list' : 'Chats and files', 'aria-expanded': String(side), onclick: () => flip(!side) }, icon(side ? 'x' : 'menu'), waiting && !side ? h('i', String(waiting)) : null),
-    h('button.htitle', { 'aria-label': 'What is open', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, [...tabs.map(x => ({ label: x.title, on: x === t, run: () => { flip(false); L.show(x.id); } })), tabs.length ? null : false, t && { label: 'Close this', run: () => L.close(t.id) }, s && chat && !S.device && { label: 'What fills the context', hint: s.window ? `${num(s.window - s.context)} left` : '', run: () => contextView(s.id) }, { label: 'Search', run: () => palette() }].filter(x => x !== false && x !== undefined)) },
+    h('button.htitle', { 'aria-label': 'This window', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, [s && chat && !S.device && { label: 'Make a parallel chat', hint: 'same history, opens as another window', run: () => { flip(false); return parallel(s.id); } }, t && { label: 'Close this', run: () => L.close(t.id) }, s && chat && !S.device && { label: 'What fills the context', hint: s.window ? `${num(s.window - s.context)} left` : '', run: () => contextView(s.id) }, { label: 'Search', run: () => palette() }].filter(x => x !== false && x !== undefined)) },
       h('b', side ? 'Parachute' : t?.title || 'Parachute'), h('small', { class: s?.status === 'waiting' ? 'low' : '' }, s && s.status !== 'idle' && s.status !== 'waiting' && chat ? h('span.spin') : null, about)),
+    tabs.length > 1 && h('button.hb.wins', { 'aria-label': `Window ${at + 1} of ${tabs.length}. Show all`, onclick: () => { flip(false); windows(); } }, h('span', String(tabs.length))),
     h('button.hb', { 'aria-label': 'New', onclick: guard(async e => { if (S.device) useDevice(); await newChat(); }), oncontextmenu: e => { e.preventDefault(); newMenu(e.currentTarget); } }, icon('edit')));
   put($('#who'), deviceSwitch(), S.settings.accounts.length > 1 ? accountSwitch() : h('span.muted', S.settings.accounts[0]?.name));
 }
@@ -91,9 +107,9 @@ function drawStart(el) {
   on('peers', () => { for (const p of had) if (!S.peers.some(x => x.id === p)) L.forget(acct + '~' + p); had = S.peers.map(p => p.id); drawStatus(); }); let had = S.peers.map(p => p.id);
   const onScreen = () => watch(L.seen().filter(t => t.kind === 'chat').map(t => t.key)); on('active', onScreen); onScreen();
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active', 'far', 'device']) on(c, drawStatus);
-  on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result') getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
-  openFromLink();
-  mobile.addEventListener('change', () => { refresh(); L.render(); drawStatus(); }); on('side', drawStatus);
+  on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result' && !document.hidden) getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
+  openFromLink(); if (iPad && !localStorage.named) api('me', { name: 'iPad' }).then(() => { localStorage.named = 1; }).catch(() => {});
+  for (const m of [mobile, tablet]) m.addEventListener('change', () => { document.body.classList.remove('side-open'); refresh(); L.render(); drawStatus(); }); on('side', drawStatus);
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
   on('active', () => window.pywebview?.api?.dirty?.(L.dirtyTabs()));
   addEventListener('beforeunload', e => { if (L.dirtyTabs()) e.preventDefault(); });
