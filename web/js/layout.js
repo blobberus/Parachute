@@ -1,7 +1,7 @@
 // Tiling panes with tabs, like Neovim windows.
 // Views are absolutely placed over their pane and never re-parented, so a frame, terminal or
 // editor keeps its state when the layout changes.
-import { $, h, icon, ib, menu, mobile } from './util.js';
+import { $, h, icon, ib, menu, mobile, tablet, touch as coarse } from './util.js';
 import { emit } from './store.js';
 
 const kinds = {};
@@ -13,7 +13,7 @@ let okay = () => true;               // whether a tab can be shown: its chat may
 const away = new Map();             // the tabs of the others: account -> {root, active}. Their views stay alive, hidden
 const views = new Map();            // tab id -> {el, api}
 const area = () => $('#panes');
-const GAP = 8, BAR = 34;
+const gap = () => tablet.matches ? 14 : 8, bar = () => tablet.matches ? 45 : 34;
 
 const leaf = tabs => ({ id: 'p' + seq++, tabs, cur: tabs[0]?.id });
 const leaves = (n = root) => !n ? [] : n.kids ? n.kids.flatMap(leaves) : [n];
@@ -24,6 +24,7 @@ export const allTabs = () => leaves().flatMap(l => l.tabs);
 export const dirtyTabs = () => [root, ...[...away.values()].map(a => a.root)].flatMap(r => leaves(r).flatMap(l => l.tabs)).filter(t => t.dirty).length;
 /** The tabs on screen now. */
 export const seen = () => allTabs().filter(t => views.get(t.id) && !views.get(t.id).el.hidden);
+export const iconOf = t => kinds[t.kind].icon;
 export const viewOf = tid => views.get(tid)?.api;
 const same = (a, b) => a.kind === b.kind && a.key && String(a.key).toLowerCase() === String(b.key).toLowerCase();
 
@@ -57,15 +58,25 @@ export function show(tid) { const p = paneOf(tid); if (!p) return; p.cur = tid; 
 export async function close(tid) {
   const p = paneOf(tid), v = views.get(tid); if (!p) return;
   if (v?.api?.canClose && !await v.api.canClose()) return;
-  const i = p.tabs.findIndex(t => t.id === tid), [t] = p.tabs.splice(i, 1); if (!['blank', 'term'].includes(t.kind)) closed.push({ space, tab: { kind: t.kind, key: t.key, title: t.title, path: t.path } });
-  v?.api?.close?.(); v?.el.remove(); views.delete(tid);
+  const i = p.tabs.findIndex(t => t.id === tid), [t] = p.tabs.splice(i, 1); remember([t]); drop(t);
   if (p.cur === tid) p.cur = (p.tabs[i] || p.tabs[i - 1])?.id;
   if (!p.tabs.length) prune(p);
   render(); viewOf(active?.cur)?.focus?.();
 }
+const drop = t => { const v = views.get(t.id); v?.api?.close?.(); v?.el.remove(); views.delete(t.id); };
+/** The tabs of one pane, or of the one in use. */
+export const tabsOf = id => (leaves().find(l => l.id === id) || active)?.tabs || [];
+/** Closes a pane and everything in it. A file with unsaved changes asks first, and keeping it keeps the pane. */
+export async function closePane(id) {
+  const p = leaves().find(l => l.id === id) || active; if (!p) return;
+  for (const t of [...p.tabs]) { const c = viewOf(t.id)?.canClose; if (c && t.dirty) { show(t.id); if (!await c()) return; } }
+  if (!leaves().includes(p)) return;
+  remember(p.tabs, leaves().length > 1); p.tabs.forEach(drop); p.tabs = []; prune(p); render(); viewOf(active?.cur)?.focus?.();
+}
 const closed = [];
-/** Brings back the tab closed last on this account. Terminals are gone for good. */
-export function reopen() { for (let i = closed.length - 1; i >= 0; i--) if (closed[i].space === space) { const [{ tab }] = closed.splice(i, 1); if (okay(tab)) return open(tab); } }
+function remember(tabs, pane) { const keep = tabs.filter(t => !['blank', 'term'].includes(t.kind)).map(({ kind, key, title, path }) => ({ kind, key, title, path })); if (keep.length) closed.push({ space, tabs: keep, pane }); }
+/** Brings back what was closed last on this account: a tab, or a pane with all its tabs. Terminals are gone for good. */
+export function reopen() { for (let i = closed.length - 1; i >= 0; i--) if (closed[i].space === space) { const [{ tabs, pane }] = closed.splice(i, 1), back = tabs.filter(okay); if (!back.length) continue; back.forEach((t, n) => open(t, pane && !n ? 'right' : 'here')); return; } }
 /** Shows the nth tab of this pane, or the last one. */
 export const nth = n => { const t = active && (n === 9 ? active.tabs.at(-1) : active.tabs[n - 1]); if (t) show(t.id); };
 function prune(p) {
@@ -102,6 +113,11 @@ export function focusDir(d) {
     .sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy))[0];
   if (best) show(best.l.cur);
 }
+/** On a phone each tab fills the screen. Moves to the next or the one before, sliding in from that side. */
+export function slide(n) {
+  const all = allTabs(), i = all.findIndex(t => t.id === active?.cur), t = all[i + n]; if (!t) return false;
+  show(t.id); const el = views.get(t.id).el; el.animate?.([{ transform: `translateX(${n * 40}%)`, opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170, easing: 'ease-out' }); return true;
+}
 export const cycle = n => { if (!active) return; const i = active.tabs.findIndex(t => t.id === active.cur), l = active.tabs.length; show(active.tabs[(i + n + l) % l].id); };
 export function retitle(tid, title, dirty) {
   const p = paneOf(tid), t = (p ? p.tabs : [...away.values()].flatMap(a => leaves(a.root).flatMap(l => l.tabs))).find(x => x.id === tid);
@@ -111,13 +127,13 @@ export function retitle(tid, title, dirty) {
 // ---- drawing ---------------------------------------------------------------
 function place(n, x, y, w, hh, out) {
   if (!n.kids) { n.rect = { x, y, w, h: hh }; out.push(n); return; }
-  const row = n.dir === 'row', total = (row ? w : hh) - GAP * (n.kids.length - 1); let at = row ? x : y;
+  const row = n.dir === 'row', total = (row ? w : hh) - gap() * (n.kids.length - 1); let at = row ? x : y;
   n.kids.forEach((k, i) => {
     const s = Math.round(total * n.sizes[i]);
     row ? place(k, at, y, s, hh, out) : place(k, x, at, w, s, out);
     at += s;
-    if (i < n.kids.length - 1) out.push({ grip: n, i, row, rect: row ? { x: at, y, w: GAP, h: hh } : { x, y: at, w, h: GAP } });
-    at += GAP;
+    if (i < n.kids.length - 1) out.push({ grip: n, i, row, rect: row ? { x: at, y, w: gap(), h: hh } : { x, y: at, w, h: gap() } });
+    at += gap();
   });
 }
 export function render() {
@@ -128,12 +144,13 @@ export function render() {
   for (const o of out) {
     const { x, y, w, h: hh } = o.rect, st = { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px' };
     if (o.grip) { a.append(h('div.grip', { class: o.row ? 'v' : 'h', style: st, onpointerdown: e => drag(e, o) })); continue; }
-    const many = mobile.matches ? allTabs() : o.tabs;
+    const many = mobile.matches ? [] : o.tabs, alone = leaves().length < 2;
     a.prepend(h('section.pane', { class: o === active ? 'on' : '', style: st, onpointerdown: () => activate(o), data: { id: o.id } },
       h('div.tabs', { role: 'tablist' }, h('div.tabrow', many.map(t => tabEl(t, o))),
         h('div.tabacts', !mobile.matches && ib('splitr', 'Split right (Space v)', () => { active = o; splitActive('row'); }),
           !mobile.matches && ib('splitd', 'Split down (Space s)', () => { active = o; splitActive('col'); }),
-          ib('plus', 'New (Space n)', e => { active = o; emit('newmenu', e.currentTarget); })))));
+          ib('plus', 'New (Space n)', e => { active = o; emit('newmenu', e.currentTarget); }),
+          !mobile.matches && !alone && ib('x', 'Close this window and its tabs (Ctrl+Shift+W)', () => emit('closepane', o.id), 'shut')))));
     const t = o.tabs.find(t => t.id === o.cur); if (!t) continue;
     let v = views.get(t.id);
     if (!v) {
@@ -158,15 +175,15 @@ function activate(p) {
   for (const e of area().querySelectorAll(':scope > .pane')) e.classList.toggle('on', e.dataset.id === p.id);
   save(); emit('active', activeTab());
 }
-const setBox = (el, r) => { const [x, bar] = mobile.matches ? [0, 1] : [1, BAR]; Object.assign(el.style, { left: r.x + x + 'px', top: r.y + bar + 'px', width: r.w - 2 * x + 'px', height: r.h - bar - x + 'px' }); };
+const setBox = (el, r) => { const [x, top] = mobile.matches ? [0, 1] : [1, bar()]; Object.assign(el.style, { left: r.x + x + 'px', top: r.y + top + 'px', width: r.w - 2 * x + 'px', height: r.h - top - x + 'px' }); };
 function tabEl(t, pane) {
   const k = kinds[t.kind], onNow = paneOf(t.id)?.cur === t.id && (!mobile.matches || t.id === active.cur);
-  const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, draggable: !mobile.matches, title: t.path || t.title,
+  const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, draggable: !coarse.matches, title: t.path || t.title,
     onclick: () => show(t.id), onkeydown: e => { if (e.key === 'Enter') show(t.id); }, onauxclick: e => { if (e.button === 1) close(t.id); },
     ondragstart: e => { e.dataTransfer.setData('text/tab', t.id); setTimeout(() => zones(true)); }, ondragend: () => zones(false),
     oncontextmenu: e => { e.preventDefault(); menu(e, [...(k.menu?.(t).slice(0, 5) || []), { label: 'Close', run: () => close(t.id) },
-      { label: 'Close others here', run: async () => { for (const o of pane.tabs.filter(o => o !== t)) await close(o.id); } }, null,
-      { label: 'Move to a new pane on the right', run: () => move(t.id, paneOf(t.id), 'right') }, { label: 'Move to a new pane below', run: () => move(t.id, paneOf(t.id), 'bottom') }]); } },
+      { label: 'Close others here', run: async () => { for (const o of pane.tabs.filter(o => o !== t)) await close(o.id); } }, leaves().length > 1 && { label: 'Close this window', hint: 'Ctrl+Shift+W', run: () => emit('closepane', pane.id) }, null,
+      { label: 'Move to a new pane on the right', run: () => move(t.id, paneOf(t.id), 'right') }, { label: 'Move to a new pane below', run: () => move(t.id, paneOf(t.id), 'bottom') }].filter(x => x !== false)); } },
   icon(k.icon), h('span', t.title), h('button.x', { 'aria-label': 'Close ' + t.title, onclick: e => { e.stopPropagation(); close(t.id); } }, t.dirty ? '●' : icon('x')));
   return el;
 }

@@ -4,7 +4,7 @@ import { dialog, guard } from './util.js';
 import { S, on } from './store.js';
 import * as L from './layout.js';
 import { palette, KEYS } from './palette.js';
-import { newChat, chooseFolder, setFolder, folder } from './explorer.js';
+import { newChat, chooseFolder, setFolder, folder, toggleSide } from './explorer.js';
 import { openPage } from './panels.js';
 import { newTerm } from './term.js';
 import { help } from './help.js';
@@ -16,16 +16,23 @@ async function closeTab() {
   if (t.kind === 'term' && L.viewOf(t.id)?.running?.() && !await dialog({ title: `Close ${t.title}?`, text: 'Whatever runs in this terminal stops.', ok: 'Close', bad: true, enter: true })) return L.viewOf(t.id)?.focus?.();
   return L.close(t.id);
 }
+/** Closes a whole pane with all its tabs. Its chats stay in the sidebar and go on working. */
+export async function closePane(id) {
+  const busy = L.tabsOf(id).filter(t => t.kind === 'term' && L.viewOf(t.id)?.running?.());
+  if (busy.length && !await dialog({ title: 'Close this window?', text: `${busy.length > 1 ? busy.length + ' terminals stop' : 'The terminal in it stops'}, with whatever runs there.`, ok: 'Close', bad: true, enter: true })) return;
+  return L.closePane(id);
+}
+on('closepane', id => guard(closePane)(id));
 const elsewhere = async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } };
 const DO = {
-  n: () => newChat(), 'shift+n': elsewhere, t: newTab, 'shift+t': () => L.reopen(), w: closeTab,
+  n: () => newChat(), 'shift+n': elsewhere, t: newTab, 'shift+t': () => L.reopen(), w: closeTab, 'shift+w': () => closePane(),
   tab: () => L.cycle(1), 'shift+tab': () => L.cycle(-1), pagedown: () => L.cycle(1), pageup: () => L.cycle(-1),
-  p: () => palette(), 'shift+f': () => palette('>'), o: async () => setFolder(await chooseFolder()), b: () => document.body.classList.toggle('side-off'),
+  p: () => palette(), 'shift+f': () => palette('>'), o: async () => setFolder(await chooseFolder()), b: () => toggleSide(),
   ',': () => openPage('settings'), h: help, '\\': () => L.splitActive('row'), '`': () => newTerm(folder || S.home),
 };
 for (let i = 1; i < 10; i++) DO[i] = () => L.nth(i);
 const SHELL = new Set(['p', 'o', 'b', '\\', 'pagedown', 'pageup']);          // a terminal needs these itself
-KEYS.push(['Ctrl+H', 'All shortcuts', help], ['Ctrl+K', 'Search everything', () => palette()], ['Ctrl+N', 'New chat', DO.n], ['Ctrl+Shift+N', 'New chat in another folder', elsewhere], ['Ctrl+T', 'Empty tab', newTab], ['Ctrl+W', 'Close tab', closeTab], ['Ctrl+Shift+T', 'Reopen closed tab', DO['shift+t']],
+KEYS.push(['Ctrl+H', 'All shortcuts', help], ['Ctrl+K', 'Search everything', () => palette()], ['Ctrl+N', 'New chat', DO.n], ['Ctrl+Shift+N', 'New chat in another folder', elsewhere], ['Ctrl+T', 'Empty tab', newTab], ['Ctrl+W', 'Close tab', closeTab], ['Ctrl+Shift+W', 'Close the whole window (pane)', () => closePane()], ['Ctrl+Shift+T', 'Reopen what was closed', DO['shift+t']],
   ['Ctrl+Tab', 'Next tab', DO.tab], ['Ctrl+Shift+Tab', 'Previous tab', DO['shift+tab']], ['Ctrl+1 to 9', 'Go to a tab'], ['Ctrl+P', 'Find a file', DO.p], ['Ctrl+Shift+F', 'Search text in files', DO['shift+f']], ['Ctrl+O', 'Open a folder', DO.o], ['Ctrl+B', 'Show or hide the sidebar', DO.b], ['Ctrl+`', 'Terminal', DO['`']], ['Ctrl+,', 'Settings', DO[',']], ['Ctrl+\\', 'Split', DO['\\']]);
 
 const run = k => { if (!document.querySelector('dialog[open]')) guard(async () => DO[k]())(); };

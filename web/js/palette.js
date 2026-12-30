@@ -3,7 +3,7 @@ import { $, h, api, q, base, join, guard, toast, mobile, put } from './util.js';
 import { S, on, emit, myChats, saveSetting } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession, nextAccount, useAccount, parallel } from './chat.js';
-import { folder, newChat, newMenu, past, chooseFolder, setFolder } from './explorer.js';
+import { folder, newChat, newMenu, past, chooseFolder, setFolder, toggleSide } from './explorer.js';
 import { openGit } from './git.js';
 import { openPage } from './panels.js';
 import { newTerm } from './term.js';
@@ -18,7 +18,7 @@ const slashIn = t => currentSession() ? emit('slash', t) : toast('Open a chat fi
 const cwd = () => folder || S.home;
 export const COMMANDS = [
   ['f', 'Find a file', () => palette()], ['/', 'Search text in files', () => palette('>')], ['n', 'New chat', () => newChat()], ['p', 'Continue an earlier conversation', past], ['t', 'Terminal', () => newTerm(cwd())], ['w', 'Web page beside this one', () => newWeb('side')], ['m', 'Model of this chat', () => slashIn('/model ')], ['r', 'Effort of this chat', () => slashIn('/effort ')], ['b', 'Parallel chat from this one', () => { const s = currentSession(); return s ? parallel(s.id) : toast('Open a chat first.'); }], ['A', 'Agents of this chat', () => { const s = currentSession(); s ? openAgents(s.id) : toast('Open a chat first.'); }], ['g', 'Git and GitHub', () => openGit(cwd())],
-  ['v', 'Split right', () => L.splitActive('row')], ['s', 'Split down', () => L.splitActive('col')], ['q', 'Close tab', () => { const t = L.activeTab(); if (t) return L.close(t.id); }], ['e', 'Show or hide the sidebar', () => document.body.classList.toggle('side-off')],
+  ['v', 'Split right', () => L.splitActive('row')], ['s', 'Split down', () => L.splitActive('col')], ['q', 'Close tab', () => { const t = L.activeTab(); if (t) return L.close(t.id); }], ['Q', 'Close this window (pane)', () => emit('closepane')], ['e', 'Show or hide the sidebar', () => toggleSide()],
   ['h', 'Pane left', () => L.focusDir('h')], ['j', 'Pane below', () => L.focusDir('j')], ['k', 'Pane above', () => L.focusDir('k')], ['l', 'Pane right', () => L.focusDir('l')], [']', 'Next tab', () => L.cycle(1)], ['[', 'Previous tab', () => L.cycle(-1)],
   ['P', 'Projects', openProjects], ['*', 'Pin or unpin this chat', () => { const s = currentSession(); return s ? api('sessions/' + s.id, { pinned: !s.pinned }, 'PATCH') : toast('Open a chat first.'); }], ['o', 'Open a folder', async () => setFolder(await chooseFolder())], ['u', 'Usage', () => openPage('usage')], ['x', 'Skills', () => openPage('skills')], ['c', 'Settings', () => openPage('settings')], ['a', 'Switch to the next account', () => nextAccount()], ['d', 'Devices', () => openPage('devices')], ['D', 'Switch device', () => deviceMenu($('.dev') || $('#side header'))], ['?', 'All shortcuts', help],
   ['T', 'Next theme', () => { const i = S.themes.findIndex(t => t.id === S.settings.theme), n = S.themes[(i + 1) % S.themes.length]; toast(parse(n.text).name || n.id); return pick(n.id); }],
