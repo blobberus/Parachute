@@ -49,8 +49,16 @@ export function apply(text) {
   t.v = v; pattern();
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]').content = v.frame;
-  hooks.forEach(f => f(t));
+  titleBar(); hooks.forEach(f => f(t));
 }
+/** The desktop window's title bar takes the frame's colour (desktop.py).
+ *  It waits a moment: pywebview may set up its bridge twice at the start, and a call in between loses its reply. */
+let barTimer;
+function titleBar() {
+  if (!window.pywebview) return;
+  clearTimeout(barTimer); barTimer = setTimeout(() => { const api = window.pywebview.api; if (!api?.frame || !T.v) return; document.body.classList.add('desk'); api.frame(T.v.frame, T.v.edge, T.dark); }, 100);
+}
+addEventListener('pywebviewready', titleBar);
 export const current = () => S.themes.find(t => t.id === S.settings.theme) || S.themes[0];
 export function refresh() {
   if (current()) apply(current().text);

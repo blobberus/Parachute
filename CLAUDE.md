@@ -35,6 +35,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Want to change | Look in |
 | --- | --- |
 | Window, start and stop | `desktop.py` |
+| Title bar colours | `TitleBar` in `desktop.py`, `titleBar` in `theme.js` |
 | Installer, the ZIP to share | `Install Parachute.cmd`, `install.ps1`, `tools/package.py` |
 | Update log for other copies | `.update`, checked by `tests/test_update.py` |
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |

@@ -4,6 +4,7 @@ Run with the installed Python:  pythonw desktop.py     (install.ps1 makes a Star
 """
 import ctypes
 import json
+import re
 import subprocess
 import sys
 import time
@@ -23,6 +24,7 @@ from server.shortcut import APP_ID, ICON
 URL = f"http://127.0.0.1:{PORT}"
 LOG = DATA / "server.log"
 PLACE = DATA / "window.json"
+FRAME = DATA / "frame.json"
 TITLE = "Parachute"
 
 
@@ -73,10 +75,50 @@ def stop_server():
                 return
 
 
+class TitleBar:
+    """Windows' own title bar in the theme's colours, so snapping and the window buttons work as usual.
+
+    Colours need Windows 11; Windows 10 ignores them. The last ones are kept, so the window opens in them.
+    """
+    def __init__(self):
+        self.hwnd, self.look = None, {"bar": "#17211e", "edge": "#2a3a35", "dark": True}
+        try:
+            self.set(**json.loads(FRAME.read_text()))
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def set(self, bar, edge, dark):
+        if not all(re.fullmatch("#[0-9a-fA-F]{6}", str(c)) for c in (bar, edge)):
+            raise ValueError("Not a colour.")
+        self.look = {"bar": bar, "edge": edge, "dark": bool(dark)}
+        self.paint()
+
+    def attach(self, form):
+        self.hwnd = form.Handle.ToInt32()
+        form.update_title_bar_theme = self.paint              # else a change of Windows theme undoes ours
+        # The sidebar already shows the icon and name. The taskbar keeps both.
+        ctypes.windll.uxtheme.SetWindowThemeAttribute(self.hwnd, 1, (ctypes.c_uint32 * 2)(3, 3), 8)
+        self.paint()
+
+    def paint(self):
+        if not self.hwnd:
+            return
+        bgr = [int(c[5:7] + c[3:5] + c[1:3], 16) for c in (self.look["bar"], self.look["edge"])]
+        for attr, v in ((20, int(self.look["dark"])), (35, bgr[0]), (34, bgr[1])):      # buttons, bar, outline
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(self.hwnd, attr, ctypes.byref(ctypes.c_int(v)), 4)
+
+    def save(self):
+        FRAME.write_text(json.dumps(self.look))
+
+
 class Bridge:
     """The page tells the window when a file has unsaved changes."""
     def __init__(self):
         self._dirty = 0
+        self._bar = TitleBar()
+
+    def frame(self, bar, edge, dark):
+        self._bar.set(bar, edge, dark)
 
     def dirty(self, n):
         self._dirty = int(n)
@@ -136,12 +178,13 @@ def main():
     start_server()
     bridge = Bridge()
     win = webview.create_window(TITLE, f"{URL}/pair?code={shell_call(window=True)['code']}", js_api=bridge, text_select=True,
-                                min_size=(420, 480), background_color="#101413", **place())
+                                min_size=(420, 480), background_color=bridge._bar.look["bar"], **place())
 
     def closing():
         if bridge._dirty and say("A file has unsaved changes. Close anyway?",
                                  win32con.MB_YESNO | win32con.MB_ICONWARNING) != 6:
             return False
+        bridge._bar.save()
         hwnd = win.native.Handle.ToInt32()                    # win.width here would deadlock
         if win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWNORMAL:
             x, y, x2, y2 = win32gui.GetWindowRect(hwnd)
@@ -150,6 +193,7 @@ def main():
                                          "height": round((y2 - y) / k)}))
 
     win.events.closing += closing
+    win.events.before_show += lambda: bridge._bar.attach(win.native)
     from webview.platforms.edgechromium import EdgeChrome      # loads .NET, so not before the window is needed
     EdgeChrome.on_new_window_request = open_link
     from webpane import Panes
