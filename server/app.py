@@ -960,6 +960,11 @@ async def static_cache(req, handler):
     return res
 
 
+async def hang_up(app):
+    for ws in list(app["hub"].clients):
+        asyncio.ensure_future(ws.close(code=1001, message=b"restarting"))
+
+
 def make_app():
     claude = find_claude()
     if not claude:
@@ -991,10 +996,6 @@ def make_app():
         await app["peers"].close()
         await m.close()
     app.cleanup_ctx.append(life)
-
-    async def hang_up(app):
-        for ws in list(app["hub"].clients):
-            asyncio.ensure_future(ws.close(code=1001, message=b"restarting"))
     app.on_shutdown.append(hang_up)
     return app
 
