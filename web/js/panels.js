@@ -1,6 +1,7 @@
 // Usage, skills and settings.
 import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base, put } from './util.js';
 import { S, on, saveSetting, emit, loadLimits } from './store.js';
+import { devicesPage } from './devices.js';
 import * as L from './layout.js';
 import { FX, PATTERNS, tile, pattern, parse, pick, apply, refresh, current } from './theme.js';
 import { openFile, useAccount } from './chat.js';
@@ -60,7 +61,7 @@ L.register('skills', { icon: 'skill', open(tab, el) {
 
 // ---- settings --------------------------------------------------------------------
 L.register('settings', { icon: 'gear', open(tab, el) {
-  const b = page(el); let tabn = tab.key2 || 'chats', acc = null;
+  const b = page(el); let tabn = 'chats', acc = null, dev = null; const devBox = h('div');
   const seg = (k, opts) => h('div.seg', opts.map(([v, n]) => h('button', { class: S.settings[k] === v ? 'on' : '', onclick: guard(async () => { await saveSetting(k, v); }) }, n)));
   const field = (name, about, ctl) => h('div.field', h('div', h('b', name), about && h('p.muted', about)), ctl);
   const swatch = t => { const p = parse(t.text); return h('button.theme', { class: S.settings.theme === t.id ? 'on' : '', style: { background: p.background, color: p.foreground, '--a': p.accent }, onclick: guard(() => pick(t.id)), onpointerenter: e => { if (e.pointerType === 'mouse') apply(t.text); }, onpointerleave: refresh }, h('b', p.name || t.id), h('span.dots', [1, 2, 3, 4, 5, 6].map(i => h('i', { style: { background: p['color' + i] } }))), h('small', p.blurb || '')); };
@@ -88,13 +89,15 @@ L.register('settings', { icon: 'gear', open(tab, el) {
     const login = r => { acc = null; signInTab(r); };
     return [h('p.muted', 'Each account has its own chats, tabs, look and usage. Switching never signs you out, and work on the other account carries on. To move a chat, right-click it. Projects, folders and skills are shared.'), ...S.settings.accounts.map(a => { const s = acc?.find(x => x.id === a.id); return h('div.srow', h('div', h('b', a.name), h('p.muted', a.id === S.settings.account ? 'In use. ' : '', !s ? 'Checking' : s.signed_in ? [s.email, s.plan].filter(Boolean).join(', ') : 'Not signed in')), s && !s.signed_in ? h('button.primary', { onclick: guard(async () => login(await api('accounts/' + a.id, { login: true }, 'PATCH'))) }, 'Sign in') : s && a.id !== S.settings.account ? h('button', { onclick: () => useAccount(a.id) }, 'Use') : null, ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Rename', run: async () => { const r = await dialog({ title: 'Rename account', fields: [{ name: 'n', label: 'Name', value: a.name }], ok: 'Rename' }); if (r) await api('accounts/' + a.id, { name: r.n }, 'PATCH'); } }, { label: 'Sign in again', run: async () => login(await api('accounts/' + a.id, { login: true }, 'PATCH')) }, a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: 'Its sign-in and history folder goes to the Recycle Bin. Its chats move to Main, and its devices are unpaired.', ok: 'Remove', bad: true })) { await api('accounts/' + a.id, undefined, 'DELETE'); acc = null; draw(); } } }].filter(Boolean)))); }),
       h('div.row', h('button', { onclick: async () => { await addAccount(); acc = null; draw(); } }, 'Add an account'), h('button', { onclick: () => { acc = null; draw(); } }, 'Check again'))]; };
-  const pages = { chats: ['Chats', chats], look: ['Look', look], accounts: ['Accounts', accounts] };
-  function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), S.settings.accounts.length > 1 && ['look', 'chats'].includes(tabn) ? h('p.muted', `These are for ${S.settings.accounts.find(a => a.id === S.settings.account)?.name}. Each account keeps its own look and chat defaults.${tabn === "chats" ? " Closing idle chats, notifications and running in the background are shared." : ""}`) : null, h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); } }, n)), h('button', { onclick: () => openPage('devices') }, 'Devices')), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
-  const offs = [on('settings', draw), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { tabn = t; draw(); })]; draw(); return { close: () => { offs.forEach(f => f()); refresh(); } };          // a theme under the pointer was only a preview
+  const pages = { chats: ['Chats', chats], look: ['Look', look], accounts: ['Accounts', accounts], devices: ['Devices', () => { if (dev) dev.show(); else dev = devicesPage(devBox); return [devBox]; }] };
+  function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), S.settings.accounts.length > 1 && ['look', 'chats'].includes(tabn) ? h('p.muted', `These are for ${S.settings.accounts.find(a => a.id === S.settings.account)?.name}. Each account keeps its own look and chat defaults.${tabn === "chats" ? " Closing idle chats, notifications and running in the background are shared." : ""}`) : null, h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); b.scrollTop = 0; } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
+  const offs = [on('settings', () => tabn !== 'devices' && draw()), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { if (tabn === t && t === 'devices') return; tabn = t; draw(); })]; draw(); return { show: () => tabn === 'devices' && dev?.show(), close: () => { dev?.close(); offs.forEach(f => f()); refresh(); } };          // a theme under the pointer was only a preview
 } });
 const signInTab = r => { S.terms.push({ id: r.term, title: 'Sign in' }); L.open({ kind: 'term', key: r.term, title: 'Sign in' }, 'side'); toast('Finish signing in in the terminal and your browser'); };
 export const signIn = guard(async (id = 'main') => signInTab(await api('accounts/' + id, { login: true }, 'PATCH')));
 on('signin', signIn);
 const addAccount = guard(async () => { const r = await dialog({ title: 'Add an account', text: 'Claude’s own sign-in opens next. Then switch with the account button in the status line.', fields: [{ name: 'n', label: 'Name it', placeholder: 'Work' }], ok: 'Add' }); if (r?.n) signInTab(await api('accounts', { name: r.n })); });
 on('addaccount', addAccount);
-export const openPage = (k, sub) => { L.open({ kind: k, key: k, title: { usage: 'Usage', skills: 'Skills', settings: 'Settings', devices: 'Devices' }[k] }, 'here'); if (sub) emit('settab', sub); };
+export const openPage = (k, sub) => {
+  if (k === 'devices') [k, sub] = ['settings', 'devices'];
+  L.open({ kind: k, key: k, title: { usage: 'Usage', skills: 'Skills', settings: 'Settings' }[k] }, 'here'); if (sub) emit('settab', sub); };
