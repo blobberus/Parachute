@@ -1,0 +1,95 @@
+// Highlight anything, ask about it, or have it rewritten, without spending the main conversation.
+import { $, h, api, toast, guard, md, ib, usd, num, copy, change, diffView, touch } from './util.js';
+import { S, emit } from './store.js';
+
+let bar, card, sel = null;
+const mark = r => { if (window.Highlight && CSS.highlights) r ? CSS.highlights.set('asked', new Highlight(r)) : CSS.highlights.delete('asked'); };
+
+/** Streams a quick ask. onText gets the whole answer so far. */
+export async function stream(body, onText) {
+  const ctl = new AbortController();
+  const r = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The question failed.');
+  const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '', text = '', cost = null;
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    buf += value; const lines = buf.split('\n'); buf = lines.pop();
+    for (const l of lines) { const m = JSON.parse(l); if (m.error) throw new Error(m.error); if (m.d) { text += m.d; onText?.(text); } if ('cost' in m) cost = m; }
+  }
+  return { text, cost };
+}
+
+/** Shows the small bar at a highlight. ctx: {text, rect, range, source, sid, context(), edit(newText), path, lines} */
+export function offer(ctx) {
+  sel = ctx; bar?.remove();
+  bar = h('div.askbar', { role: 'toolbar', 'aria-label': 'Highlighted text', onpointerdown: e => e.preventDefault() },
+    h('button', { onclick: () => openCard(ctx) }, 'Ask'), h('button', { onclick: () => openCard(ctx, 'Explain this.') }, 'Explain'),
+    ctx.edit && h('button', { onclick: () => openCard(ctx, null, 'edit') }, 'Rewrite'), h('button', { onclick: () => quote(ctx) }, 'Send to chat'));
+  document.body.append(bar);
+  const r = ctx.rect;
+  if (touch.matches) { bar.classList.add('dock'); return; }      // iOS puts its own menu at the selection
+  const y = r.top - bar.offsetHeight - 6;
+  bar.style.left = Math.max(8, Math.min(r.left, innerWidth - bar.offsetWidth - 8)) + 'px';
+  bar.style.top = (y < 8 ? r.bottom + 6 : y) + 'px';
+}
+export const dismiss = () => { bar?.remove(); bar = null; };
+export function quote(ctx) {
+  dismiss();
+  const where = ctx.path ? `${ctx.path}${ctx.lines ? ':' + ctx.lines : ''}` : '';
+  emit('quote', { text: (where ? `From \`${where}\`:\n` : '') + (ctx.path ? '```\n' + ctx.text + '\n```\n' : ctx.text.split('\n').map(l => '> ' + l).join('\n') + '\n') });
+}
+
+export function openCard(ctx, first, kind = 'explain') {
+  dismiss(); card?.remove(); mark(ctx.range);
+  const log = h('div.asklog'), history = [];
+  let useChat = false, busy = false;
+  const input = h('textarea', { rows: 1, 'aria-label': kind === 'edit' ? 'What to change' : 'Your question', placeholder: kind === 'edit' ? 'What should change?' : 'Ask about this passage',
+    oninput: () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; },
+    onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(input.value); } e.stopPropagation(); if (e.key === 'Escape') shut(); } });
+  const foot = h('small.muted', kind === 'edit' ? 'You approve the change before it is applied.' : 'Answered outside the conversation by ' + S.settings.ask_model + '.');
+  const deep = ctx.sid && kind !== 'edit' && h('label.check', h('input', { type: 'checkbox', onchange: e => { useChat = e.target.checked; foot.textContent = useChat ? 'Uses the conversation’s context and model. Nothing is added to it.' : 'Answered outside the conversation by ' + S.settings.ask_model + '.'; } }), 'Use this chat’s context');
+  const shut = () => { card?.remove(); card = null; mark(null); };
+  const el = card = h('div.askcard', { role: 'dialog', 'aria-label': 'Ask about the highlight' },
+    h('div.row', h('strong', kind === 'edit' ? 'Rewrite' : 'Ask'), h('span.grow.src', ctx.lines ? `${ctx.source}, line${/-/.test(ctx.lines) ? 's' : ''} ${ctx.lines}` : ctx.source || ''), ib('x', 'Close', shut)),
+    h('blockquote', ctx.text.length > 280 ? ctx.text.slice(0, 280) + '…' : ctx.text), log, h('div.askin', input, ib('up', 'Send', () => go(input.value))), deep, foot);
+  document.body.append(el);
+  if (!touch.matches) {
+    const r = ctx.rect; el.style.left = Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + 'px';
+    const below = innerHeight - r.bottom; if (below > 340 || below > r.top) el.style.top = Math.min(r.bottom + 8, innerHeight - 260) + 'px'; else el.style.bottom = innerHeight - r.top + 8 + 'px';
+  }
+  const go = guard(async question => {
+    question = question.trim(); if (!question || busy) return;
+    busy = true; input.value = ''; const out = h('div.md.live', h('span.spin')); log.append(h('p.q', question), out);
+    try {
+      const body = { kind, text: ctx.text, question, source: ctx.source, sid: ctx.sid, account: S.sessions.get(ctx.sid)?.account, history: kind === 'edit' ? [] : history };
+      if (kind === 'edit' || !useChat) body.context = ctx.context?.(); if (useChat) body.side = ctx.sid;
+      const { text, cost } = await stream(body, t => { kind === 'edit' ? out.textContent = t : md(out, t, { live: true }); log.scrollTop = 1e9; });
+      if (!el.isConnected) return;
+      out.classList.remove('live');
+      if (cost) foot.textContent = `${num(cost.output)} tokens out, ${usd(cost.cost)}`;
+      if (kind === 'edit') {
+        const next = text.replace(/^```[\w-]*\n([\s\S]*?)\n?```\s*$/, '$1');
+        out.replaceWith(h('div', diffView(change(ctx.text, next)), h('div.row.end', h('button', { onclick: () => input.focus() }, 'Try again'),
+          h('button.primary', { onclick: guard(async () => { await ctx.edit(next); shut(); toast('Applied. Save to keep it.'); }) }, 'Apply'))));
+      } else { history.push({ q: question, a: text }); md(out, text); out.append(h('div.row', h('button.link', { onclick: () => copy(text) }, 'Copy'), h('button.link', { onclick: () => { shut(); emit('quote', { text: `About "${ctx.text.slice(0, 200)}":\n${text}\n` }); } }, 'Send answer to chat'))); }
+      log.scrollTop = 1e9;
+    } catch (e) { out.textContent = e.message; out.classList.add('err'); } finally { busy = false; }
+  });
+  first ? go(first) : input.focus();
+}
+
+// Any element with data-ask is highlightable. data-ask holds the source name.
+let timer;
+function check() {
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed || card?.contains(s.anchorNode)) { if (sel && !sel.sticky) dismiss(); return; }
+  const n = s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement, host = n?.closest('[data-ask]');
+  const text = s.toString().trim(); if (!host || !text) return;
+  const range = s.getRangeAt(0).cloneRange();
+  offer({ text, range, rect: range.getBoundingClientRect(), source: host.dataset.ask, sid: host.dataset.sid, path: host.dataset.path,
+    context: () => (n.closest('.msg, section, article') || host).textContent.slice(0, 6000) });
+}
+document.addEventListener('pointerup', e => { if (!touch.matches && !e.target.closest('.askbar,.askcard')) setTimeout(check, 10); });
+document.addEventListener('selectionchange', () => { clearTimeout(timer); timer = setTimeout(() => { if (touch.matches || getSelection().isCollapsed) check(); }, 350); });
+addEventListener('keydown', e => { if (e.key === 'Escape') dismiss(); if ((e.ctrlKey || e.metaKey) && e.key === 'i' && bar && sel) { e.preventDefault(); openCard(sel, null, sel.edit ? 'edit' : 'explain'); } });
