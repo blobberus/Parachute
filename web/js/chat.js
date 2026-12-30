@@ -4,6 +4,8 @@ import { S, on, wsSend } from './store.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup } from './pictures.js';
 import { start as dictate } from './voice.js';
+import { slash, models, efforts, modes, COMMANDS as SLASH } from './slash.js';
+import { openAgents } from './agents.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
 const abs = (cwd, p) => isAbs(p) ? p : join(cwd, p);
@@ -48,10 +50,15 @@ L.register('chat', { icon: 'chat', open(tab, el) {
       const d = h('details.msg.tool', { class: ev.parent ? 'sub' : '' }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
       const t = { ev, d }; tools.set(ev.id, t);
       d.addEventListener('toggle', () => { if (d.open && !t.drawn) { t.drawn = true; d.append(h('div.tbody', toolBody(ev, t.done, cwd))); } });
+      const up = ev.parent && tools.get(ev.parent);                       // an agent's steps go inside its own line
+      if (up) { up.subs ||= up.d.appendChild(h('div.subs')); up.subs.append(d); up.d.querySelector('.count').textContent = `${up.subs.children.length} step${up.subs.children.length > 1 ? 's' : ''}`; return null; }
+      if (['Agent', 'Task'].includes(ev.name)) d.firstChild.append(h('small.muted.count'), h('button.link', { onclick: e => { e.preventDefault(); openAgents(sid); } }, 'map'));
       return d;
     }
+    if (ev.t === 'agent') { const t = tools.get(ev.id); if (t) { t.state = ev.status; const st = t.d.querySelector('.st'); if (ev.status === 'running') put(st, h('span.spin')); else { st.textContent = ev.status === 'completed' ? '✓' : ev.status === 'failed' ? '✗' : '–'; st.className = 'st ' + (ev.status === 'completed' ? 'ok' : ev.status === 'failed' ? 'bad' : ''); } } return null; }
     if (ev.t === 'done') {
       const t = tools.get(ev.id); if (!t) return null; t.done = ev;
+      if (t.state === 'running' && !ev.error) return null;                 // launched in the background: its own end marks it
       const st = t.d.querySelector('.st'); st.textContent = ev.error ? '✗' : '✓'; st.className = 'st ' + (ev.error ? 'bad' : 'ok');
       if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd)); }
       return null;
@@ -61,11 +68,11 @@ L.register('chat', { icon: 'chat', open(tab, el) {
     return null;
   }
   /** A tool with no result by the end of a turn was interrupted: its spinner must not run on. */
-  const settle = () => tools.forEach(t => { if (!t.done) { t.done = {}; const s = t.d.querySelector('.st'); s.textContent = '–'; s.className = 'st'; } });
+  const settle = () => tools.forEach(t => { if (!t.done || (t.state === 'running' && !row().agents)) { t.done = {}; const s = t.d.querySelector('.st'); s.textContent = '–'; s.className = 'st'; } });
   function add(ev) {
     const n = node(ev);
     if (ev.t === 'user' && live) { live.el.before(n); bottom(); return; }        // typed ahead: the reply being written goes on
-    if (ev.t !== 'done') dropLive(); if (n) list.append(n); bottom();
+    if (ev.t !== 'done' && ev.t !== 'agent' && !ev.parent) dropLive(); if (n) list.append(n); bottom();
   }
   const dropLive = () => { live?.el.remove(); live = null; };
 
@@ -123,12 +130,12 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   function draw() {
     const r = row(), busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
     const halt = busy && !input.value.trim() && !images.length && !refs.length; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
-    const set = (k, v) => guard(() => api('sessions/' + sid, { [k]: v }, 'PATCH'))();
     put(chips, 
-      h('button.chip', { title: 'Model. Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, S.catalog.models.length ? S.catalog.models.map(m => ({ label: m.displayName, hint: m.description, on: m.value === r.model, run: () => set('model', m.value) })) : ['default', 'opus', 'sonnet', 'haiku'].map(m => ({ label: m, on: m === r.model, run: () => set('model', m) }))) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
-      h('button.chip', { title: 'Effort: how long Claude thinks', onclick: e => menu(e.currentTarget, ['low', 'medium', 'high', 'xhigh', 'max'].filter(x => !model?.supportedEffortLevels || model.supportedEffortLevels.includes(x)).map(x => ({ label: x, on: x === r.effort, run: () => set('effort', x) }))) }, r.effort ? r.effort + ' effort' : 'auto effort'),
-      h('button.chip', { title: 'What Claude may do without asking', onclick: e => menu(e.currentTarget, [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']].map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set('mode', v) }))) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
-      h('button.chip', { title: 'Tools loaded at the start of the chat', onclick: e => menu(e.currentTarget, [{ label: 'Lean tools', hint: 'about 9,000 fewer tokens at the start', on: !!r.lean, run: () => set('lean', true) }, { label: 'All tools', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set('lean', false) }]) }, r.lean ? 'lean tools' : 'all tools'),
+      h('button.chip', { title: 'Model (/model). Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, models(r)) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
+      h('button.chip', { title: 'Effort (/effort): how long Claude thinks', onclick: e => menu(e.currentTarget, efforts(r)) }, r.effort ? r.effort + ' effort' : 'auto effort'),
+      h('button.chip', { title: 'What Claude may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
+      h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
+      h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
       S.settings.accounts.length > 1 && h('button.chip', { title: 'Account for this chat', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
       ib('more', 'More', e => menu(e.currentTarget, [
         { label: 'Compact now', hint: 'summarise to free context', run: () => wsSend({ do: 'send', sid, text: '/compact' }) }, { label: 'What fills the context', run: () => contextView(sid) },
@@ -137,6 +144,7 @@ L.register('chat', { icon: 'chat', open(tab, el) {
         { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: r.title }], ok: 'Rename' }); if (x) await api('sessions/' + sid, { title: x.t }, 'PATCH'); } }])));
   }
   async function submit() {
+    if (!images.length && !refs.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
     const text = input.value.trim(), busy = row().status && row().status !== 'idle';
     if (!text && !images.length && !refs.length) { if (busy) wsSend({ do: 'interrupt', sid }); return; }
     wsSend({ do: 'send', sid, text, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; put(thumbs); put(refbox); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
@@ -146,10 +154,10 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   input.oninput = () => { grow(); suggest(); draw(); input.value ? localStorage.setItem('draft-' + sid, input.value) : localStorage.removeItem('draft-' + sid); };
   input.onkeydown = e => {
     if (!sug.hidden) {
-      const o = [...sug.children], i = o.findIndex(x => x.classList.contains('on'));
+      const o = [...sug.querySelectorAll('button')], i = o.findIndex(x => x.classList.contains('on'));
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); o[i]?.classList.remove('on'); const n = o[(i + (e.key === 'ArrowDown' ? 1 : -1) + o.length) % o.length]; n.classList.add('on'); n.scrollIntoView({ block: 'nearest' }); return; }
       if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); (o[i] || o[0]).click(); return; }
-      if (e.key === 'Escape') { sug.hidden = true; e.stopPropagation(); return; }
+      if (e.key === 'Escape') { sug.hidden = true; if (/^\/\w+ /.test(input.value) && slash(input.value, ctx)) ctx.done(); e.stopPropagation(); return; }
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !(touch.matches && mobile.matches)) { e.preventDefault(); submit(); }
     else if (e.key === 'Escape' && row().status !== 'idle') wsSend({ do: 'interrupt', sid });
@@ -165,16 +173,24 @@ L.register('chat', { icon: 'chat', open(tab, el) {
   input._mirror = () => { const c = getComputedStyle(input), m = h('div', { style: { position: 'absolute', visibility: 'hidden', 'white-space': 'pre-wrap', 'overflow-wrap': 'break-word', width: input.clientWidth + 'px', font: c.font, 'line-height': c.lineHeight, padding: c.padding } }, input.value.slice(0, input.selectionEnd)), s = h('span', '\u200b'); m.append(s); document.body.append(m); const b = input.getBoundingClientRect(), r = { left: b.left + s.offsetLeft, top: b.top + s.offsetTop - input.scrollTop, width: 2, height: s.offsetHeight }; m.remove(); return { ...r, right: r.left + 2, bottom: r.top + r.height }; };
 
   let sq = 0;
+  const ctx = { row: () => ({ ...row(), id: sid }), set: t => { input.value = t; input.focus(); grow(); suggest(); draw(); }, done: () => { input.value = ''; localStorage.removeItem('draft-' + sid); sug.hidden = true; input.focus(); grow(); draw(); } };
   async function suggest() {
     const at = input.selectionEnd, before = input.value.slice(0, at), c = before.match(/^\/([\w:-]*)$/), f = before.match(/(?:^|\s)@([\w./\\-]*)$/), my = ++sq;
     let items = [];
-    if (c) { const n = c[1].toLowerCase(); items = S.catalog.commands.filter(x => x.name.toLowerCase().includes(n)).sort((a, b) => a.name.toLowerCase().indexOf(n) - b.name.toLowerCase().indexOf(n) || a.name.length - b.name.length).slice(0, 40).map(x => ({ label: '/' + x.name, hint: x.description, put: '/' + x.name + ' ', from: 0 })); }
+    const own = at === input.value.length ? slash(before, ctx) : null;
+    if (own && !c) { showOwn(own); if (own.before) own.before().then(() => { if (my === sq && !sug.hidden) showOwn(slash(input.value, ctx)); }).catch(() => {}); return; }
+    if (c) { const n = c[1].toLowerCase(); items = S.catalog.commands.filter(x => x.name.toLowerCase().includes(n) && !Object.hasOwn(SLASH, x.name)).sort((a, b) => a.name.toLowerCase().indexOf(n) - b.name.toLowerCase().indexOf(n) || a.name.length - b.name.length).slice(0, 40).map(x => ({ label: '/' + x.name, hint: x.description, put: '/' + x.name + ' ', from: 0 })); items = [...(own?.items || []), ...items]; }
     else if (f) { const r = await api('find?' + q({ root: row().cwd, q: f[1] })).catch(() => []); items = r.slice(0, 20).map(p => ({ label: p, put: '@' + p + ' ', from: at - f[1].length - 1 })); }
     if (my !== sq) return;
     sug.hidden = !items.length;
-    put(sug, ...items.map((i, n) => h('button', { class: n ? '' : 'on', onclick: () => { input.value = input.value.slice(0, i.from) + i.put + input.value.slice(at); sug.hidden = true; input.focus(); grow(); draw(); } }, h('span', i.label), i.hint && h('small', i.hint))));
+    put(sug, ...items.map((i, n) => h('button', { class: n ? '' : 'on', onclick: () => { if (i.run) { guard(i.run)(); return; } input.value = input.value.slice(0, i.from) + i.put + input.value.slice(at); sug.hidden = true; input.focus(); grow(); draw(); } }, h('span', i.label), i.hint && h('small', i.hint))));
   }
 
+  function showOwn(o) {
+    if (!o) { sug.hidden = true; return; }
+    const first = Math.max(0, input.value.trim().includes(' ') ? 0 : o.items.findIndex(i => i.on)); sug.hidden = false;
+    put(sug, o.head, ...o.items.map((i, n) => h('button', { class: n === first ? 'on' : '', onclick: guard(i.run) }, h('span', (i.on ? '✓ ' : '') + i.label), i.hint && h('small', i.hint)))); sug.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  }
   // ---- loading
   async function reload() {
     const d = await api(`sessions/${sid}/events`); if (dead) return;
@@ -190,7 +206,7 @@ L.register('chat', { icon: 'chat', open(tab, el) {
     on('perm_done', m => { if (m.sid === sid) [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
     on('catalog', draw), on('settings', draw), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
-    on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
+    on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
   reload().catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
   return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => bottom(), close() { dead = true; offs.forEach(f => f()); } };
 } });

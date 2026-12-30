@@ -1,0 +1,47 @@
+// Slash commands Parachute answers itself: a small menu over the message box, driven by the keyboard or the mouse.
+// Everything else that starts with / goes to Claude Code.
+import { h, api, guard, toast, num } from './util.js';
+import { S, emit, loadLimits, saveSetting } from './store.js';
+import * as L from './layout.js';
+import { openPage, meter } from './panels.js';
+import { openAgents } from './agents.js';
+import { parse, pick } from './theme.js';
+import { switchAccount, contextView } from './chat.js';
+
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const MODES = [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']];
+const set = (r, k, v) => api('sessions/' + r.id, { [k]: v }, 'PATCH');
+const modelOf = r => S.catalog.models.find(m => m.value === r.model);
+/** Choices for one chat. Each: {label, hint, on, run} */
+export const models = r => (S.catalog.models.length ? S.catalog.models.map(m => [m.value, m.displayName, m.description]) : [['claude-opus-5-5', 'Opus 5.5'], ['opus', 'Opus, newest'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]).map(([v, label, hint]) => ({ label, hint, on: v === r.model, run: () => set(r, 'model', v) }));
+export const efforts = r => EFFORTS.filter(x => !modelOf(r)?.supportedEffortLevels || modelOf(r).supportedEffortLevels.includes(x)).map(x => ({ label: x, on: x === r.effort, run: () => set(r, 'effort', x) }));
+export const modes = r => MODES.map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set(r, 'mode', v) }));
+
+export const COMMANDS = {
+  model: { hint: 'switch this chat’s model', items: models },
+  effort: { hint: 'how long Claude thinks', items: efforts },
+  usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[r.account], t = S.today; return h('div.sughead', ...(x?.limits || []).map(meter), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
+    items: r => [{ label: 'Open the usage page', run: () => openPage('usage') }, { label: 'What fills this chat’s context', run: () => contextView(r.id) }] },
+  agents: { hint: 'see, send and stop subagents', run: r => openAgents(r.id) },
+  agent: { hint: 'send one now: /agent then the job', arg: true, run: async (r, text) => { if (text) await api(`sessions/${r.id}/agents`, { jobs: [{ task: text }] }); openAgents(r.id); if (!text) emit('sendagents', r.id); } },
+  mode: { hint: 'what Claude may do without asking', items: modes },
+  account: { hint: 'use another account for this chat', items: r => [...S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(r.id, a) })), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
+  tools: { hint: 'lean or all tools', items: r => [{ label: 'Lean', hint: 'about 10,000 fewer tokens at the start', on: !!r.lean, run: () => set(r, 'lean', true) }, { label: 'All', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set(r, 'lean', false) }] },
+  theme: { hint: 'change the look', items: () => S.themes.map(t => ({ label: parse(t.text).name || t.id, on: t.id === S.settings.theme, run: () => pick(t.id) })) },
+  context: { hint: 'what fills the context', run: r => contextView(r.id) },
+  clear: { hint: 'start fresh in the same folder', run: async r => { const s = await api('sessions', { cwd: r.cwd, account: r.account, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean }); L.open({ kind: 'chat', key: s.id, title: s.title }); } },
+  skills: { hint: 'add or turn off skills', run: () => openPage('skills') },
+  settings: { hint: 'defaults, look, accounts, phone', run: () => openPage('settings') },
+};
+
+/** Suggestions for what is typed, or null when it is not one of ours. ctx: {row, set(text), done()} */
+export function slash(text, ctx) {
+  const m = text.match(/^\/([\w-]*)(?:\s([\s\S]*))?$/); if (!m) return null;
+  const [, name, arg] = m, c = Object.hasOwn(COMMANDS, name) && COMMANDS[name], r = ctx.row();
+  if (arg === undefined) return { items: Object.entries(COMMANDS).filter(([k]) => k.startsWith(name)).sort((a, b) => name ? a[0].length - b[0].length : 0).map(([k, x]) => ({ label: '/' + k, hint: x.hint, run: () => { if (x.items || x.arg) ctx.set(`/${k} `); else { ctx.done(); return x.run(r); } } })) };
+  if (!c) return null;
+  const go = f => () => { ctx.done(); return f(); };
+  if (!c.items) return { items: c.arg && !arg.trim() ? [{ label: 'Type the job, then Enter', hint: 'or Enter now for the form', run: go(() => c.run(r, '')) }] : [{ label: `/${name}`, hint: c.hint, run: go(() => c.run(r, arg.trim())) }] };
+  const w = arg.trim().toLowerCase(), items = c.items(r).filter(i => !w || (i.label + ' ' + (i.hint || '')).toLowerCase().includes(w)).sort((a, b) => w ? b.label.toLowerCase().startsWith(w) - a.label.toLowerCase().startsWith(w) : 0);
+  return { head: c.head?.(r), before: c.before, items: items.length ? items.map(i => ({ ...i, run: go(i.run) })) : [{ label: 'No match', hint: 'Backspace to see all', run: () => ctx.set(`/${name} `) }] };
+}
