@@ -1,0 +1,165 @@
+// Small helpers shared by every module.
+export const $ = (s, r = document) => r.querySelector(s);
+export const mobile = matchMedia('(max-width: 760px)');
+export const touch = matchMedia('(pointer: coarse)');
+
+/** h('button.primary', {onclick}, 'Save') -> element. Strings are always text, never HTML. */
+export function h(sel, props, ...kids) {
+  const [tag, ...cls] = sel.split('.');
+  const e = document.createElement(tag || 'div');
+  if (cls.length) e.className = cls.join(' ');
+  if (props && (props.nodeType || typeof props !== 'object' || Array.isArray(props))) { kids.unshift(props); props = null; }
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'class') e.classList.add(...v.split(' ').filter(Boolean));
+    else if (k === 'style' && typeof v === 'object') for (const [a, b] of Object.entries(v)) e.style.setProperty(a, b);
+    else if (k === 'data') Object.assign(e.dataset, v);
+    else if (k in e && !k.startsWith('aria') && k !== 'list' && k !== 'form') e[k] = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.flat(3).filter(k => k != null && k !== false));
+  return e;
+}
+
+export async function api(path, body, method) {
+  const r = await fetch('/api/' + path, body === undefined && !method ? {} : {
+    method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
+  });
+  if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
+  const d = await r.json().catch(() => ({ error: `Request failed (${r.status})` }));
+  if (!r.ok) throw Object.assign(new Error(d.error || `Request failed (${r.status})`), { conflict: d.conflict });
+  return d;
+}
+export const q = o => new URLSearchParams(o).toString();
+
+export function toast(text, bad) {
+  const t = h('div.toast', { role: bad ? 'alert' : 'status', class: bad ? 'bad' : '' }, text);
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), bad ? 7000 : 2600);
+}
+/** Runs an async handler and shows what went wrong instead of failing silently. */
+export const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
+
+// ---- numbers ---------------------------------------------------------------
+export const num = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k'
+  : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n || 0));
+export const usd = n => '$' + (n >= 100 ? n.toFixed(0) : n >= 0.1 || !n ? (n || 0).toFixed(2) : n.toFixed(3));
+export const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+export function ago(ts) {
+  const s = Date.now() / 1000 - ts;
+  return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
+}
+export const base = p => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+export const join = (d, f) => d.replace(/[\\/]+$/, '') + '\\' + f.replace(/\//g, '\\');
+export const isAbs = p => /^([a-z]:[\\/]|\\\\|\/)/i.test(p);
+export const samePath = (a, b) => a.replace(/\//g, '\\').toLowerCase() === b.replace(/\//g, '\\').toLowerCase();
+
+// ---- icons (one outline set, 16px) ----------------------------------------
+const P = {
+  plus: 'M8 3v10M3 8h10', x: 'M4 4l8 8M12 4l-8 8', file: 'M4 2h5l3 3v9H4zM9 2v3h3', folder: 'M2 4h4l1.5 2H14v7H2z',
+  term: 'M3 4l4 4-4 4M8 12h5', git: 'M5 5v6M5 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM5 14a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11 7a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11 7c0 3-6 1.5-6 4',
+  usage: 'M3 13V8M8 13V3M13 13V6', skill: 'M8 2l1.8 4.2L14 8l-4.2 1.8L8 14l-1.8-4.2L2 8l4.2-1.8z',
+  gear: 'M8 10.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4',
+  phone: 'M5 1.5h6v13H5zM7 12.5h2', splitr: 'M2 3h12v10H2zM8 3v10', splitd: 'M2 3h12v10H2zM2 8h12', chat: 'M2 3h12v8H7l-3 3v-3H2z',
+  more: 'M3.5 8h.01M8 8h.01M12.5 8h.01', up: 'M8 13V3M4 7l4-4 4 4', stop: 'M4.5 4.5h7v7h-7z', ext: 'M9 3h4v4M13 3L7 9M11 9v4H3V5h4',
+  search: 'M7 12A5 5 0 107 2a5 5 0 000 10zM11 11l3 3', right: 'M6 3l5 5-5 5', edit: 'M3 13l.500-3L11 2.5 13.5 5 6 12.5zM2 14.5h12', sun: 'M8 11a3 3 0 100-6 3 3 0 000 6zM8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15',
+  reload: 'M13 8a5 5 0 11-1.5-3.6M13 2v3h-3', menu: 'M2 4h12M2 8h12M2 12h12', trash: 'M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.500 9h6l.500-9',
+};
+export function icon(name) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', P[name] || P.file); s.append(p);
+  return s;
+}
+export const ib = (name, label, onclick, cls = '') => h('button.ib', { title: label, 'aria-label': label, onclick, class: cls }, icon(name));
+
+// ---- markdown ----------------------------------------------------------------
+marked.use({ gfm: true, breaks: false });
+export function highlight(code, lang) {
+  try {
+    return lang && hljs.getLanguage(lang) ? hljs.highlight(code, { language: lang, ignoreIllegals: true }).value
+      : code.length < 20000 && !lang ? hljs.highlightAuto(code).value : null;
+  } catch { return null; }
+}
+/** Renders Markdown into `el`. All HTML passes through DOMPurify. `fix` maps relative image links. */
+export function md(el, text, { fix, live } = {}) {
+  el.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['style', 'form', 'iframe'], FORBID_ATTR: ['style'] });
+  for (const a of el.querySelectorAll('a[href]')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  if (fix) for (const i of el.querySelectorAll('img')) i.src = fix(i.getAttribute('src') || '');
+  for (const t of el.querySelectorAll('table')) { const w = h('div.tablewrap'); t.replaceWith(w); w.append(t); }
+  if (!live) for (const c of el.querySelectorAll('pre > code')) {
+    const lang = (c.className.match(/language-([\w+#-]+)/) || [])[1], src = c.textContent;
+    const html = highlight(src, lang);
+    if (html) c.innerHTML = html;
+    c.parentElement.append(h('button.copy', { onclick: () => copy(src) }, 'copy'));
+  }
+  return el;
+}
+export async function copy(s) {
+  try { await navigator.clipboard.writeText(s); } catch {           // clipboard API needs https on a phone
+    const t = h('textarea', { value: s, style: { position: 'fixed', opacity: 0 } });
+    document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
+  }
+  toast('Copied');
+}
+
+// ---- menus and dialogs -------------------------------------------------------
+let openMenu;
+export function closeMenu() { openMenu?.remove(); openMenu = null; }
+/** items: {label, hint, on, run, bad} or null for a gap. Anchored to an element or a mouse event. */
+export function menu(at, items) {
+  closeMenu();
+  const m = openMenu = h('div.menu', { role: 'menu' }, items.map(i => !i ? h('div.gap') : i.head ? h('div.head', i.head)
+    : h('button', { role: 'menuitem', class: (i.on ? 'on ' : '') + (i.bad ? 'bad' : ''), onclick: () => { closeMenu(); guard(i.run)(); } },
+      h('span', i.label), i.hint && h('small', i.hint))));
+  document.body.append(m);
+  const r = at.getBoundingClientRect ? at.getBoundingClientRect() : { left: at.clientX, bottom: at.clientY, top: at.clientY };
+  const x = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8));
+  const y = r.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, r.top - m.offsetHeight - 4) : r.bottom + 4;
+  m.style.left = x + 'px'; m.style.top = y + 'px';
+  m.querySelector('button')?.focus({ preventScroll: true });
+  m.onkeydown = e => {
+    const b = [...m.querySelectorAll('button')], i = b.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'j') b[(i + 1) % b.length].focus();
+    else if (e.key === 'ArrowUp' || e.key === 'k') b[(i - 1 + b.length) % b.length].focus();
+    else if (e.key === 'Escape') closeMenu();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+}
+addEventListener('pointerdown', e => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }, true);
+
+/** In-page dialog. Resolves with the field values, or null when dismissed. */
+export function dialog({ title, text, fields = [], ok = 'OK', bad }) {
+  return new Promise(res => {
+    const inputs = fields.map(f => f.type === 'area' ? h('textarea', { name: f.name, value: f.value || '', rows: f.rows || 6 })
+      : h('input', { name: f.name, type: f.type || 'text', value: f.value || '', placeholder: f.placeholder || '' }));
+    const d = h('dialog', h('form', { method: 'dialog' }, h('h2', title), text && h('p', text),
+      fields.map((f, i) => h('label', f.label, inputs[i])),
+      h('div.row.end', h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'),
+        h('button.primary', { value: 'ok', class: bad ? 'bad' : '' }, ok))));
+    d.onclose = () => { d.remove(); res(d.returnValue === 'ok' ? Object.fromEntries(inputs.map(i => [i.name, i.value])) : null); };
+    document.body.append(d); d.showModal(); inputs[0]?.focus();
+  });
+}
+
+/** A unified diff, coloured. Long diffs are cut so the page stays quick. */
+export function diffView(text, max = 3000) {
+  const lines = text.split('\n'), pre = h('pre.diff');
+  for (const l of lines.slice(0, max)) {
+    const c = l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del'
+      : l.startsWith('@@') ? 'hunk' : l.startsWith('diff ') ? 'fileh' : '';
+    pre.append(h('span', { class: c }, l + '\n'));
+  }
+  if (lines.length > max) pre.append(h('span.hunk', `${lines.length - max} more lines not shown`));
+  return pre;
+}
+/** Old and new text as a minimal line diff (common prefix and suffix trimmed). */
+export function change(a, b) {
+  const x = a.split('\n'), y = b.split('\n'); let s = 0, e = 0;
+  while (s < x.length && s < y.length && x[s] === y[s]) s++;
+  while (e < x.length - s && e < y.length - s && x[x.length - 1 - e] === y[y.length - 1 - e]) e++;
+  return [...x.slice(Math.max(0, s - 2), s).map(l => ' ' + l), ...x.slice(s, x.length - e).map(l => '-' + l),
+    ...y.slice(s, y.length - e).map(l => '+' + l), ...x.slice(x.length - e, x.length - e + 2).map(l => ' ' + l)].join('\n');
+}
