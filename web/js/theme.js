@@ -38,7 +38,6 @@ export function apply(text) {
     'accent-text': readable(t.accent, bg, fg),
     // Iridium's idea: the frame around the panes is the ground stained with the accent.
     frame: mix(t.dark ? mix(bg, '#000000', .35) : bg, t.accent, t.dark ? .1 : .16),
-    weave: mix(t.dark ? bg : '#ffffff', t.accent, t.dark ? .2 : .3),
     edge: mix(bg, mix(fg, t.accent, .5), t.dark ? .17 : .2), rule: mix(bg, fg, .09), control: mix(bg, fg, .24),
     raised: mix(bg, fg, .045), hover: mix(bg, fg, .075), active: mix(bg, mix(fg, t.accent, .5), .14),
     muted: readable(mix(bg, fg, .66), mix(bg, fg, .075), fg), sel: t.selection_background,
@@ -47,7 +46,7 @@ export function apply(text) {
   };
   ['red', 'green', 'yellow', 'blue', 'pink', 'teal'].forEach((n, i) => { v[n] = readable(t['color' + (i + 1)], bg, fg); });
   for (const [k, c] of Object.entries(v)) r.setProperty('--' + k, c);
-  t.v = v;
+  t.v = v; pattern();
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]').content = v.frame;
   hooks.forEach(f => f(t));
@@ -61,10 +60,37 @@ export function refresh() {
 on('settings', refresh); on('themes', refresh);
 export const pick = id => { S.settings.theme = id; refresh(); return saveSetting('theme', id); };
 
+// ---- background pattern -------------------------------------------------------
+// One small SVG tile repeated behind the panes. s is its size, w the line width.
+const line = (d, w) => `<path d="${d}" fill="none" stroke-width="${w}"/>`;
+export const PATTERNS = {
+  none: ['Plain', null],
+  ripstop: ['Ripstop', (s, w) => line(`M-1 -1L${s + 1} ${s + 1}M${s + 1} -1L-1 ${s + 1}`, w)],
+  twill: ['Twill', (s, w) => line(`M-1 ${s + 1}L${s + 1} -1M-1 1L1 -1M${s - 1} ${s + 1}L${s + 1} ${s - 1}`, w)],
+  grid: ['Grid', (s, w) => line(`M0 ${s / 2}H${s}M${s / 2} 0V${s}`, w)],
+  pinstripe: ['Pinstripe', (s, w) => line(`M${s / 2} 0V${s}`, w)],
+  scanline: ['Lines', (s, w) => line(`M0 ${s / 2}H${s}`, w)],
+  dots: ['Dots', (s, w) => `<circle cx="${s / 2}" cy="${s / 2}" r="${w}" class="f"/>`],
+  plus: ['Plus', (s, w) => line(`M${s / 2} ${s * .3}V${s * .7}M${s * .3} ${s / 2}H${s * .7}`, w)],
+  chevron: ['Chevron', (s, w) => line(`M-1 ${s * .75 + 1}L${s / 2} ${s * .25}L${s + 1} ${s * .75 + 1}`, w)],
+  waves: ['Waves', (s, w) => line(`M0 ${s / 2}Q${s / 4} ${s * .15} ${s / 2} ${s / 2}T${s} ${s / 2}`, w)],
+  scales: ['Scales', (s, w) => line(`M0 ${s / 2}A${s / 2} ${s / 2} 0 0 0 ${s} ${s / 2}M${-s / 2} 0A${s / 2} ${s / 2} 0 0 0 ${s / 2} 0A${s / 2} ${s / 2} 0 0 0 ${s * 1.5} 0M${-s / 2} ${s}A${s / 2} ${s / 2} 0 0 0 ${s / 2} ${s}A${s / 2} ${s / 2} 0 0 0 ${s * 1.5} ${s}`, w)],
+  canopies: ['Canopies', (s, w) => line(`M${s * .2} ${s * .45}A${s * .3} ${s * .3} 0 0 1 ${s * .8} ${s * .45}ZM${s * .2} ${s * .45}L${s / 2} ${s * .85}L${s * .8} ${s * .45}M${s / 2} ${s * .45}V${s * .85}`, w)],
+};
+const num = (v, lo, hi, d) => Math.min(hi, Math.max(lo, Number.isFinite(+v) ? +v : d));
+/** CSS for a pattern: {image, size}. p: {kind, size, strength, line, color} */
+export function tile(p) {
+  const f = Object.hasOwn(PATTERNS, p.kind) && PATTERNS[p.kind][1]; if (!f) return { image: 'none', size: 'auto' };
+  const s = num(p.size, 4, 80, 10), w = num(p.line, .5, 8, 1), k = num(p.strength, 0, 100, 20) / 100 * (T.dark ? 1 : 1.5);
+  const c = mix(T.v?.frame || T.background, HEX.test(p.color) ? p.color : T.accent, Math.min(1, k));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" stroke="${c}"><style>.f{fill:${c};stroke:none}</style>${f(s, w)}</svg>`;
+  return { image: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`, size: `${s}px ${s}px` };
+}
+export function pattern(p = S.settings.pattern || {}) { const t = tile(p), r = document.documentElement.style; r.setProperty('--pattern', t.image); r.setProperty('--pattern-size', t.size); }
+
 // ---- effects ------------------------------------------------------------------
 // Each is off unless chosen, sits above the app without taking clicks, and stops drawing when idle.
 export const FX = [
-  ['weave', 'Ripstop weave', 'The parachute-cloth pattern behind the panes'],
   ['trail', 'Cursor trail', 'The caret glides and leaves a tail, like kitty'],
   ['scan', 'Scanlines', 'A tube screen'],
   ['grain', 'Film grain', 'A still, fine noise'],
