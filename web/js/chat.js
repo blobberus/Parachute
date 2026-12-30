@@ -102,7 +102,10 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
   function drawRefs() { put(refbox, refs.map(r => h('span.ref', { title: r.text.slice(0, 600) }, h('span', '↩ ' + r.label), h('button', { 'aria-label': 'Remove reference', onclick: () => { refs = refs.filter(x => x !== r); drawRefs(); } }, '×')))); draw(); }
 
   // ---- permission requests and questions
+  let news = [];                                          // requests that arrive while the chat loads
+  const answered = new Set();
   function permCard(p) {
+    if ([...perms.children].some(x => x.dataset.rid === p.rid)) return;
     const ans = (allow, o = {}) => { wsSend({ do: 'answer', sid, rid: p.rid, allow, ...o }); c.remove(); input.focus(); };
     let c;
     if (p.tool === 'AskUserQuestion') {
@@ -123,6 +126,7 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
         h('div.row.end', h('button', { onclick: () => ans(false) }, 'Deny'), h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Deny and explain', fields: [{ name: 'why', label: 'Tell Claude what to do instead', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why }); }) }, 'Deny, and say why'),
           always && h('button', { title: always, onclick: () => ans(true, { always: true }) }, 'Allow, and ' + (always.length > 46 ? 'stop asking' : always)), h('button.primary', { onclick: () => ans(true) }, 'Allow')));
     }
+    if (p.agent) c.prepend(h('small.muted', p.agent_name ? `From the agent “${p.agent_name}”` : 'From an agent'));
     c.dataset.rid = p.rid; perms.append(c); bottom();
   }
 
@@ -194,17 +198,17 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
   }
   // ---- loading
   async function reload() {
-    const d = await api(`sessions/${sid}/events`); if (dead) return;
+    news = []; const d = await api(`sessions/${sid}/events`); if (dead) return;
     S.sessions.set(sid, d.row); tools = new Map(); live = null; first = d.events[0]?.seq || 0; older.hidden = first <= 1;
-    put(list, ...d.events.map(node).filter(Boolean)); put(perms, ); d.perms.forEach(permCard);
+    put(list, ...d.events.map(node).filter(Boolean)); put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
     if (d.row.status === 'idle') settle();
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
     if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
     L.retitle(tab.id, d.row.title); draw(); bottom();
   }
   older.onclick = guard(async () => { const d = await api(`sessions/${sid}/events?before=${first}`), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...d.events.map(node).filter(Boolean)); scroller.scrollTop += scroller.scrollHeight - at; });
-  const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); add(m.ev); } }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) permCard(m.perm); }),
-    on('perm_done', m => { if (m.sid === sid) [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
+  const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); add(m.ev); } }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
+    on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
     on('catalog', draw), on('settings', draw), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
     on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];

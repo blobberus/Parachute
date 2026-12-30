@@ -12,14 +12,14 @@ export const openAgents = sid => L.open({ kind: 'agents', key: sid, title: 'Agen
 
 L.register('agents', { icon: 'agents', open(tab, el) {
   const sid = tab.key, map = h('div.amap', { tabIndex: 0, 'aria-label': 'Agent map. Arrow keys move between agents.' }), side = h('div.adetail', { hidden: true }), form = h('div.aform'), note = h('span.grow.muted');
-  let turns = [], live = {}, sel = null, dead = false, jobs = [{ task: '', type: '', model: '' }], asking = false, auto = false, last = '';
+  let turns = [], live = {}, asking4 = new Set(), sel = null, dead = false, jobs = [{ task: '', type: '', model: '' }], asking = false, auto = false, last = '';
   el.append(h('div.vbar', note, h('button', { onclick: () => { asking = !asking; drawForm(); } }, 'Send agents')), form, h('div.abody', map, side));
   const all = () => turns.flatMap(t => t.agents), byId = id => all().find(a => a.id === id);
-  const now = a => live[a.task] || {};
+  const now = a => live[a.task] || {}, asks = a => a.status === 'running' && asking4.has(a.task);
 
   const load = async () => {
     const d = await api(`sessions/${sid}/agents`); if (dead) return;
-    turns = d.turns; live = Object.fromEntries(d.live.map(a => [a.task, a])); draw(); detail();
+    turns = d.turns; live = Object.fromEntries(d.live.map(a => [a.task, a])); asking4 = new Set(d.asking); draw(); detail();
     if (auto && all().length && !jobs.some(j => j.task.trim())) { auto = asking = false; drawForm(); }
   };
   let t; const soon = () => { clearTimeout(t); t = setTimeout(() => load().catch(() => {}), 120); };
@@ -49,9 +49,9 @@ L.register('agents', { icon: 'agents', open(tab, el) {
       }
       const at = id => { const p = pos.get(id); return { left: p.x + 'px', top: p.y + 'px', width: W + 'px', height: H + 'px' }; };
       const card = a => { const v = now(a), span = t1 - t0, e = a.end || t1;
-        return h('button.agent', { class: a.status + (a.id === sel ? ' on' : ''), style: at(a.id), data: { id: a.id }, onclick: () => pick(a.id), 'aria-pressed': String(a.id === sel), title: a.name },
-          h('span.an', h('span.dot', a.status === 'running' ? h('span.spin') : { completed: '✓', failed: '✗' }[a.status] || '–'), h('b', a.name)),
-          h('small', a.status === 'running' ? v.now || a.steps.at(-1)?.name || 'starting' : `${a.type}${a.model ? ', ' + a.model : ''}`),
+        return h('button.agent', { class: a.status + (asks(a) ? ' asks' : '') + (a.id === sel ? ' on' : ''), style: at(a.id), data: { id: a.id }, onclick: () => pick(a.id), 'aria-pressed': String(a.id === sel), title: a.name },
+          h('span.an', h('span.dot', asks(a) ? '?' : a.status === 'running' ? h('span.spin') : { completed: '✓', failed: '✗' }[a.status] || '–'), h('b', a.name)),
+          h('small', asks(a) ? 'needs your answer' : a.status === 'running' ? v.now || a.steps.at(-1)?.name || 'starting' : `${a.type}${a.model ? ', ' + a.model : ''}`),
           h('small', [secs((a.end || Date.now() / 1000) - a.start), `${v.tools || a.tools || a.steps.length} steps`, `${num(v.tokens || a.tokens)} tokens`].join('  ')),
           h('i.span', { title: 'When it ran, against the others in this turn' }, h('b', { style: { left: 100 * (a.start - t0) / span + '%', width: Math.max(2, 100 * (e - a.start) / span) + '%' } }))); };
       return h('section.aturn', h('p.muted', { title: turn.prompt }, turn.prompt.startsWith('Use the Agent tool to send') ? 'Agents you sent' : turn.prompt.slice(0, 160)), h('div.aflow', { style: { width: w + 'px', height: hh + 'px' } }, svg,
@@ -70,7 +70,7 @@ L.register('agents', { icon: 'agents', open(tab, el) {
   function detail() {
     const a = byId(sel); side.hidden = !a; if (!a) return;
     const y = side.scrollTop, msgs = turns.flatMap(t => t.messages).filter(m => m.to === a.id), task = a.status === 'running' && a.task && live[a.task];
-    put(side, h('div.row', h('h2', a.name), h('span.grow'), task && h('button', { onclick: guard(async () => { await api(`sessions/${sid}/agents`, { stop: a.task }); toast('Stopping ' + a.name); }) }, 'Stop'),
+    put(side, h('div.row', h('h2', a.name), h('span.grow'), asks(a) && h('button.primary', { onclick: () => L.open({ kind: 'chat', key: sid, title: S.sessions.get(sid)?.title || 'Chat' }) }, 'Answer it'), task && h('button', { onclick: guard(async () => { await api(`sessions/${sid}/agents`, { stop: a.task }); toast('Stopping ' + a.name); }) }, 'Stop'),
       a.report && h('button', { onclick: () => { emit('quote', { ref: { label: 'agent ' + a.name, text: a.report } }); } }, 'Refer to this'), ib('x', 'Close', () => pick(a.id))),
       h('p.muted', [a.type, a.model, STATE[a.status] || a.status, a.background && 'in the background'].filter(Boolean).join(', ')),
       h('h3', 'What it was asked'), h('p.brief', a.prompt), ...msgs.flatMap(m => [h('h3', 'Follow-up'), h('p.brief', m.text)]),
@@ -91,7 +91,7 @@ L.register('agents', { icon: 'agents', open(tab, el) {
   }
 
   const tick = setInterval(() => { if (!el.hidden && !document.hidden && all().some(a => a.status === 'running')) draw(); }, 1000);
-  const offs = [on('session', m => { if (m.sid === sid && ['agent', 'tool', 'done', 'user'].includes(m.ev.t)) soon(); }), on('agent', m => { if (m.sid === sid) { live[m.agent.task] = m.agent; draw(); } }), on('rows', () => { if (all().some(a => a.status === 'running') && !S.sessions.get(sid)?.agents) soon(); }), on('resync', soon), on('gone', m => { if (m.sid === sid) L.close(tab.id); }), on('sendagents', s => { if (s === sid) { asking = true; drawForm(); } })];
+  const offs = [on('session', m => { if (m.sid === sid && ['agent', 'tool', 'done', 'user'].includes(m.ev.t)) soon(); }), on('agent', m => { if (m.sid === sid) { live[m.agent.task] = m.agent; draw(); } }), on('rows', () => { if (all().some(a => a.status === 'running') && !S.sessions.get(sid)?.agents) soon(); }), on('resync', soon), on('perm', m => { if (m.sid === sid) soon(); }), on('perm_done', m => { if (m.sid === sid) soon(); }), on('gone', m => { if (m.sid === sid) L.close(tab.id); }), on('sendagents', s => { if (s === sid) { asking = true; drawForm(); } })];
   drawForm(); load().then(() => { if (!all().length) { asking = auto = true; drawForm(); } }).catch(e => put(map, h('p.err', e.message)));
   return { focus: () => { if (asking) form.querySelector('textarea')?.focus(); else map.focus({ preventScroll: true }); }, show: soon, close() { dead = true; clearInterval(tick); offs.forEach(f => f()); } };
 } });
