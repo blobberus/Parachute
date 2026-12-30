@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 54. Solid sidebar on touch screens (2026-12-30)
+With Clear panes on, the sidebar stays opaque on any touch screen, including an iPad held sideways.
+- Files: `web/css/app.css`
+- Check: `Side menus stay solid` in `web/css/app.css`
+- Commits: `93cc2b6`
+
 ### 53. Delete a project (2026-12-30)
 Delete project, in a project's menu and at the bottom of its page. Its folder goes to the Recycle Bin, linked folders stay,
 its chats are archived. Refused while one of its chats is working.
