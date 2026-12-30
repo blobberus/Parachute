@@ -29,7 +29,9 @@ In a Git clone it runs from the clone instead, and `git pull` then the installer
 - **Parallel chats.** Right-click any chat, or expand a highlight, to carry on in a second chat beside it.
 - **Agents.** Send several to work at once, watch them on a live map, read each report, and stop one.
 - **Quick menus.** `/model`, `/effort`, `/usage`, `/agents` and more, from the keyboard or the mouse.
-- **Projects.** Shared instructions, reference files and linked folders for a set of chats.
+- **Projects.** Shared instructions, reference files and folders for a set of chats. Make a folder read only, or limit Claude to the linked ones.
+- **Pins.** Keep chats and projects at the top of the sidebar.
+- **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
 - **Git and GitHub.** Stage, commit, publish, read and open pull requests.
 - **Accounts.** Each keeps its own sign-in, so switching never signs you out.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.

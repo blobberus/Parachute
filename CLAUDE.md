@@ -52,7 +52,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py` |
 | Parallel chats | `Manager.parallel`, `snapshot`, `seed` in `sessions.py`; `parallel`, `chatMenu` in `chat.js`; the card in `ask.js` |
-| Projects | `server/projects.py`, `web/js/projects.js` |
+| Projects, their folder limits | `server/projects.py` (`limit`), `folders()` in `sessions.py`, `web/js/projects.js` |
+| What Claude can open in the window | `server/window.py`, `web/js/remote.js` |
+| Pins | `pinned` in `sessions`, the `pinned_projects` setting, `drawChats` in `explorer.js` |
 | Importing earlier conversations | `server/history.py` |
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
 | Usage, settings, accounts, phone pages | `web/js/panels.js` |
@@ -73,6 +75,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **A theme:** drop a kitty `.conf` in `themes/` with `## name:` and `## blurb:` lines.
 - **A background pattern:** a line in `PATTERNS` in `theme.js`: a name and an SVG tile. Size, strength, width and colour come from the `pattern` setting.
 - **An effect:** a line in `FX` in `theme.js` and a `.fx-name` rule in `app.css`.
+- **Something Claude can open:** a name in `OPENS` in `window.py`, any checks in `call`, and an entry in `DO` in `remote.js`.
 - **A leader key:** the list in `palette.js`. It then works as Space then key, Alt with key, and alone on the start screen.
 - **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once. Names here hide the CLI's own.
 - **A skill in the picked list:** `catalog.json`. `starter: true` puts it in the one-click set.
@@ -89,6 +92,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Subagents: `task_started`, `task_progress` and `task_notification` give state and tokens; `parent_tool_use_id` gives the edges. Stopping uses `stop_task`. Sending goes through the chat as an ordinary message, because the CLI has no direct request for it.
 - New chats use Opus 5.5 at medium effort, chosen by the owner. Change it in Settings, Chats.
 - A parallel chat is `--resume <copy> --fork-session --session-id <new>`. The transcript is copied when it is made (`DATA/forks`), so later messages in the original do not leak in, and removed once the new chat has started. It reads its history from cache. A chat opened from a highlight has no history: its passage and answers wait in `sessions.seed` for the first message.
+- Claude controls the window through one MCP tool of type `sdk`, answered in `Session.request`, so there is no extra process. It is always loaded: deferred, Claude never looked for it and said it could not open things. A chat Claude started with a prompt cannot open further chats until the user writes in it.
+- Folder limits of a project are a `PreToolUse` hook callback, which runs in every permission mode and for subagents. Shell commands cannot be confined, so they ask first. The limits stop file tools and mistakes; they are not a sandbox.
 - There is deliberately no way to skip permissions, and deleting goes to the Recycle Bin.
 
 ## Measured, CLI 2.1.358 (one run each)
@@ -113,7 +118,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone layout at 390 px, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone layout at 390 px, window start, single instance and close.
 
 Not yet tried for real:
 
