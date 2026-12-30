@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from . import agents, ask, files, gitops, history, images, limits, office, phone, projects, skills, slides, voice
-from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
+from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import Store
 from .hub import Hub
 from .phone import WINDOW
@@ -155,6 +155,13 @@ async def drop_theme(req):
     return json_out({})
 
 
+def find_claude():
+    """Also looks where its installers put it, for when Windows has not passed on the new PATH yet."""
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    return shutil.which("claude") or next((str(p) for p in (Path.home() / ".local/bin/claude.exe",
+                                                            local / "Microsoft/WinGet/Links/claude.exe") if p.is_file()), None)
+
+
 # ---- accounts ---------------------------------------------------------------
 async def auth_status(mgr, a):
     from .config import child_env
@@ -238,6 +245,17 @@ async def new_session(req):
     return json_out(m.create(cwd, b.get("account") or "main", **opts))
 
 
+@routes.post("/api/sessions/{id}/parallel")
+async def parallel(req):
+    b, m = await req.json(), req.app["mgr"]
+    thread = [{"q": str(x.get("q", "")), "a": str(x.get("a", ""))} for x in b.get("thread") or []]
+    cwd = str(files.norm(b["cwd"])) if b.get("cwd") else ""
+    if req.match_info["id"] == "new" and not Path(cwd or "?").is_dir():
+        raise ValueError("Open a folder first.")
+    return json_out(m.parallel(req.match_info["id"], str(b.get("passage", "")), str(b.get("source", "")), thread,
+                               bool(b.get("keep", True)), cwd))
+
+
 @routes.get("/api/history")
 async def past(req):
     m = req.app["mgr"]
@@ -300,6 +318,7 @@ async def delete_session(req):
     m.db.run("delete from events where sid=?", sid)          # usage rows stay, so totals stay true
     m.db.run("delete from sessions where id=?", sid)
     images.forget(sid)
+    shutil.rmtree(FORKS / str(uuid.UUID(sid)), ignore_errors=True)
     m.hub.send(ch="gone", sid=sid)
     return json_out({})
 
@@ -627,7 +646,8 @@ async def skill_action(req):
 @routes.get("/api/usage")
 async def usage(req):
     db = req.app["db"]
-    since = time.time() - 86400 * min(365, int(req.query.get("days", 30)))
+    days = int(req.query.get("days", 30))
+    since = time.time() - 86400 * days if days > 0 else 0               # 0 is all time
     cols = "sum(input) input, sum(output) output, sum(cache_read) cache_read, sum(cache_write) cache_write, sum(cost) cost"
     return json_out({
         "days": db.all(f"select date(ts,'unixepoch','localtime') day, {cols} from turns where ts>? group by day order by day", since),
@@ -774,7 +794,7 @@ async def static_cache(req, handler):
 
 
 def make_app():
-    claude = shutil.which("claude")
+    claude = find_claude()
     if not claude:
         raise SystemExit("Claude Code is not installed. See https://code.claude.com/docs")
     app = web.Application(middlewares=[guard, static_cache], client_max_size=60 * 1024 * 1024)
