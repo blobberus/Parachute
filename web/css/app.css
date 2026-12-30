@@ -70,6 +70,7 @@ kbd { font: inherit; color: var(--accent-text); display: inline-block; min-width
 .canopy { width: 34px; height: 14px; } .canopy path { fill: var(--control); } .canopy .full { fill: var(--accent); } .canopy.low .full { fill: var(--yellow); }
 #status .acct { color: var(--muted); gap: 8px; flex: none; } .acct span { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; } .acct .on { color: var(--accent-text); font-weight: 700; }
 #tabbar { display: none; }
+.k-web { display: flex; flex-direction: column; } .webbox { flex: 1; min-height: 0; } .vbar.web { gap: 2px; padding-left: 6px; position: relative; } .vbar.web input { flex: 1; min-width: 0; margin: 0 6px; } .vbar.web .ib:disabled { opacity: .35; } .k-web.busy .vbar::after { content: ''; position: absolute; left: 0; bottom: -1px; height: 2px; width: 30%; background: var(--accent); animation: webload 1.1s linear infinite; } @keyframes webload { to { transform: translateX(233%); } } @media (prefers-reduced-motion: reduce) { .k-web.busy .vbar::after { animation: none; width: 100%; } }
 
 /* chat */
 .scroll { flex: 1; overflow-y: auto; overflow-anchor: none; padding: 14px 18px 10px; } .msgs { max-width: 92ch; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; } .msg { min-width: 0; overflow-wrap: break-word; position: relative; } .older { display: block; margin: 0 auto 12px; }

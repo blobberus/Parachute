@@ -131,6 +131,8 @@ export function render() {
   a.querySelectorAll('.tab.on').forEach(e => e.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
   save(); emit('active', activeTab());
 }
+/** The tab's own page took the keyboard. */
+export const touch = tid => activate(paneOf(tid));
 /** Focus without redrawing: rebuilding the tabs mid-press would swallow the click. */
 function activate(p) {
   if (!p || p === active) return;
@@ -172,7 +174,7 @@ function drag(e, o) {
 const KEY = 'parachute-layout';
 const slim = n => n.kids ? { dir: n.dir, sizes: n.sizes, kids: n.kids.map(slim) } : { cur: n.tabs.findIndex(t => t.id === n.cur), on: n === active, tabs: n.tabs.map(({ kind, key, title, path }) => ({ kind, key, title, path })) };
 let ready = false;      // the first redraw comes before restore() and must not save an empty layout
-function save() { if (!ready) return; try { localStorage.setItem(KEY, root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
+export function save() { if (!ready) return; try { localStorage.setItem(KEY, root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
 export function restore(ok) {
   const grow = n => {
     if (n.kids) { const kids = n.kids.map(grow), keep = kids.map((k, i) => [k, n.sizes[i]]).filter(k => k[0]); if (!keep.length) return null; if (keep.length === 1) return keep[0][0]; const s = keep.reduce((a, k) => a + k[1], 0); return { dir: n.dir, kids: keep.map(k => k[0]), sizes: keep.map(k => k[1] / s) }; }

@@ -81,6 +81,19 @@ class Bridge:
     def dirty(self, n):
         self._dirty = int(n)
 
+    # Web pages in a tab: see webpane.py. Names with an underscore stay out of the page's reach.
+    def web_open(self, pid, url):
+        self._panes.open(pid, url)
+
+    def web_place(self, pid, *at):
+        self._panes.place(pid, *at)
+
+    def web_go(self, pid, what):
+        self._panes.go(pid, what)
+
+    def web_close(self, pid=None):
+        self._panes.close(pid)
+
 
 def place():
     """Last window position, if it is still on a screen."""
@@ -139,6 +152,8 @@ def main():
     win.events.closing += closing
     from webview.platforms.edgechromium import EdgeChrome      # loads .NET, so not before the window is needed
     EdgeChrome.on_new_window_request = open_link
+    from webpane import Panes
+    bridge._panes = Panes(win)
     webview.start(private_mode=False, storage_path=str(DATA / "webview"), icon=str(ICON))
     stop_server()
     mutex.Close()

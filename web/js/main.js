@@ -8,6 +8,7 @@ import './viewer.js';
 import './term.js';
 import './voice.js';
 import './remote.js';
+import './web.js';
 import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
