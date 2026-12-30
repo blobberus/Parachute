@@ -1,5 +1,6 @@
 // Small helpers shared by every module.
-import { claude, enrich } from './rich.js';
+import { enrich } from './rich.js';
+import { lift, land } from './math.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 // The same three queries are in app.css. A phone on its side is still a phone.
@@ -148,9 +149,10 @@ export function highlight(code, lang) {
 /** Renders Markdown into `el`. All HTML passes through DOMPurify. `fix` maps relative image links. `paths` is given for Claude's words:
  *  true links the file names in them, false is a chat on another computer. */
 export function md(el, text, { fix, live, cwd, paths } = {}) {
-  claude(paths != null); if (live) text = text.replace(/<\/?(?:[a-z][^<>\n]{0,24})?$/i, '');          // a tag still being written
-  el.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['style', 'form', 'iframe'], FORBID_ATTR: ['style'] });
-  fileLinks(el, { cwd, paths });
+  if (live) text = text.replace(/<\/?(?:[a-z][^<>\n]{0,24})?$/i, '');          // a tag still being written
+  const math = lift(text, { loose: paths != null, live });
+  el.innerHTML = DOMPurify.sanitize(marked.parse(math.text), { FORBID_TAGS: ['style', 'form', 'iframe'], FORBID_ATTR: ['style'] });
+  land(el, math.list); fileLinks(el, { cwd, paths });
   enrich(el, { fix, live, cwd, far: paths === false });
   for (const t of el.querySelectorAll('table')) { const w = h('div.tablewrap'); t.replaceWith(w); w.append(t); }
   if (!live) for (const c of el.querySelectorAll('pre > code')) {

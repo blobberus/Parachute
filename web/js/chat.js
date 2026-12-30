@@ -1,6 +1,7 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
 import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put, via, remote } from './util.js';
 import { S, on, emit, wsSend, unsent } from './store.js';
+import { words } from './math.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
 import { start as dictate } from './voice.js';
@@ -83,9 +84,9 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const pics = (names, alt) => Array.isArray(names) && names.length ? h('div.pics', names.map(n => h('button', { title: 'Open' }, h('img', { src: away ? farImage(sid, n) : `${via}/api/image/${sid}/${n}`, alt })))) : null;
   function node(ev) {
     const cwd = row().cwd || '';
-    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
+    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), words(h('span.ut'), ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
     if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
-    if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
+    if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), words(h('div'), ev.text));
     if (ev.t === 'tool') {
       const d = h('details.msg.tool', { class: (ev.parent ? 'sub' : '') + (/^(AskUserQuestion|ExitPlanMode)$/.test(ev.name) || ev.parent ? '' : ' quiet'), data: { kind: ev.input?.command ? 'cmd' : EDITS.test(ev.name) ? 'edit' : AGENTS.test(ev.name) ? 'agent' : '' } }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
       const t = { ev, d }; tools.set(ev.id, t);
