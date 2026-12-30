@@ -15,6 +15,21 @@ const SHORT = { Bash: i => i.command, PowerShell: i => i.command, Read: i => i.f
   Glob: i => i.pattern, Grep: i => i.pattern + (i.path ? ' in ' + i.path : ''), WebFetch: i => i.url, WebSearch: i => i.query, Skill: i => i.skill || i.command, Agent: i => i.description, Task: i => i.description, AskUserQuestion: i => (i.questions || []).map(q => q.question).join('  ') };
 const brief = (t, cwd) => { let s = SHORT[t.name]?.(t.input) ?? Object.values(t.input || {}).find(v => typeof v === 'string') ?? ''; s = String(s).split('\n')[0]; const c = cwd + '\\'; return s.toLowerCase().startsWith(c.toLowerCase()) ? s.slice(c.length) : s; };
 
+// Commands, reads and searches in a row fold into one line. Changes to files, agents and questions keep their own.
+const quiet = e => e?.classList.contains('quiet'), isRun = e => e?.classList.contains('run');
+function tally(run) {
+  const all = [...run.querySelectorAll(':scope > .steps > .tool')], cmd = all.every(d => d.dataset.cmd), bad = all.filter(d => d.querySelector('.st.bad')).length, last = all.at(-1), busy = all.some(d => d.querySelector(':scope > summary .st .spin')), st = run.querySelector('.st');
+  put(st, busy ? h('span.spin') : bad ? '✗' : '✓'); st.className = 'st ' + (busy ? '' : bad ? 'bad' : 'ok');
+  run.querySelector('b').textContent = `${all.length} ${cmd ? 'commands' : 'steps'}`; run.querySelector('.arg').textContent = (bad ? `${bad} failed, last: ` : '') + last.querySelector('.arg').textContent;
+}
+/** Adds a message to a list, folding it into the run of steps before it if it belongs there. */
+function fold(list, n) {
+  let at = list.lastElementChild; const thought = at?.matches('.think') ? at : null; if (thought && quiet(n)) at = at.previousElementSibling;
+  if (!quiet(n) || !(isRun(at) || quiet(at))) return list.append(n);
+  if (!isRun(at)) { const run = h('details.msg.tool.run', h('summary', h('span.st'), h('b'), h('span.arg')), h('div.steps')); at.replaceWith(run); run.lastChild.append(at); at = run; }
+  at.lastChild.append(...[thought, n].filter(Boolean)); tally(at);
+}
+
 function toolBody(t, done, cwd, away) {
   const i = t.input || {}, out = [];
   if (t.name === 'Edit' && i.old_string != null) out.push(diffView(change(i.old_string, i.new_string || '')));
@@ -35,12 +50,20 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
   const micB = ib('mic', 'Dictate (hold Ctrl+Space)', () => dictate(input, input._voice())), refbox = h('div.refs');
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
   const box = h('div.composer', perms, sug, refbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
-  const scroller = h('div.scroll', older, list), note = h('div.viewonly'); el.append(scroller, down, away ? note : box);
+  const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { stick = false; above?.scrollIntoView({ block: 'start' }); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
   let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], hist = -1, dead = false;
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
-  scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60; down.hidden = stick; }, { passive: true });
-  new ResizeObserver(bottom).observe(list);
+  scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60; down.hidden = stick; pin(); }, { passive: true });
+  // The message being answered stays in sight: one line at the top once the message itself has scrolled away.
+  let above = null, pq = 0;
+  const pin = () => { pq ||= requestAnimationFrame(() => {
+    pq = 0; const top = scroller.getBoundingClientRect().top, mine = list.querySelectorAll(':scope > .user'); let i = mine.length - 1;
+    while (i >= 0 && mine[i].getBoundingClientRect().top >= top + 30) i--;
+    above = mine[i]; const show = !!above && above.getBoundingClientRect().bottom < top + 30;
+    pinned.hidden = !show; if (show) { const t = above.querySelector('.ut').textContent.trim().split('\n')[0]; if (pinned.lastChild.textContent !== t) pinned.lastChild.textContent = t; }
+  }); };
+  new ResizeObserver(() => { bottom(); pin(); }).observe(list);
 
   scroller.oncontextmenu = e => {
     if (touch.matches || e.target.closest('a, img, input, textarea')) return; e.preventDefault();
@@ -54,7 +77,7 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
     if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
     if (ev.t === 'tool') {
-      const d = h('details.msg.tool', { class: ev.parent ? 'sub' : '' }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
+      const d = h('details.msg.tool', { class: (ev.parent ? 'sub' : '') + (/^(Edit|Write|NotebookEdit|Agent|Task|AskUserQuestion|ExitPlanMode)$/.test(ev.name) || ev.parent ? '' : ' quiet'), data: { cmd: ev.input?.command ? 1 : '' } }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
       const t = { ev, d }; tools.set(ev.id, t);
       d.addEventListener('toggle', () => { if (d.open && !t.drawn) { t.drawn = true; d.append(h('div.tbody', toolBody(ev, t.done, cwd, away))); } });
       const up = ev.parent && tools.get(ev.parent);                       // an agent's steps go inside its own line
@@ -66,7 +89,7 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
     if (ev.t === 'done') {
       const t = tools.get(ev.id); if (!t) return null; t.done = ev;
       if (t.state === 'running' && !ev.error) return null;                 // launched in the background: its own end marks it
-      const st = t.d.querySelector('.st'); st.textContent = ev.error ? '✗' : '✓'; st.className = 'st ' + (ev.error ? 'bad' : 'ok');
+      const st = t.d.querySelector('.st'); st.textContent = ev.error ? '✗' : '✓'; st.className = 'st ' + (ev.error ? 'bad' : 'ok'); const run = t.d.closest('.run'); if (run) tally(run);
       if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd, away)); }
       return null;
     }
@@ -75,12 +98,13 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
     return null;
   }
   /** A tool with no result by the end of a turn was interrupted: its spinner must not run on. */
-  const settle = () => tools.forEach(t => { if (!t.done || (t.state === 'running' && !row().agents)) { t.done = {}; const s = t.d.querySelector('.st'); s.textContent = '–'; s.className = 'st'; } });
+  const settle = () => tools.forEach(t => { if (!t.done || (t.state === 'running' && !row().agents)) { t.done = {}; const s = t.d.querySelector('.st'); s.textContent = '–'; s.className = 'st'; const run = t.d.closest('.run'); if (run) tally(run); } });
   function add(ev) {
     const n = node(ev);
     if (ev.t === 'user' && live) { live.el.before(n); bottom(); return; }        // typed ahead: the reply being written goes on
-    if (ev.t !== 'done' && ev.t !== 'agent' && !ev.parent) dropLive(); if (n) list.append(n); bottom();
+    if (ev.t !== 'done' && ev.t !== 'agent' && !ev.parent) dropLive(); if (n) fold(list, n); bottom();
   }
+  const laid = events => { const box = h('div'); for (const e of events) { const n = node(e); if (n) fold(box, n); } return [...box.children]; };
   const dropLive = () => { live?.el.remove(); live = null; };
 
   // Streaming text is re-rendered at most every 60ms, and only the message being written.
@@ -202,10 +226,10 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
     const page = async () => {
       const d = await farEvents(sid); if (dead) return; tools = new Map(); first = d.events[0]?.seq || 0; last = d.events.at(-1)?.seq || 0; older.hidden = first <= 1;
       if (!far.rows.has(sid)) far.rows.set(sid, d.row);
-      put(list, d.events.map(node), d.events.length ? null : h('p.msg.hint', 'Nothing in this chat yet.')); if (d.row.status === 'idle') settle(); L.retitle(tab.id, d.row.title); drawNote(); bottom();
+      put(list, ...laid(d.events), d.events.length ? null : h('p.msg.hint', 'Nothing in this chat yet.')); if (d.row.status === 'idle') settle(); L.retitle(tab.id, d.row.title); drawNote(); bottom();
       far.views.set(sid, { seq: () => last, gone: () => L.close(tab.id), add: evs => { list.querySelector('.hint')?.remove(); for (const e of evs) if (e.seq > last) { last = e.seq; add(e); } } });
     };
-    older.onclick = guard(async () => { const d = await farEvents(sid, first), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...d.events.map(node).filter(Boolean)); scroller.scrollTop += scroller.scrollHeight - at; });
+    older.onclick = guard(async () => { const d = await farEvents(sid, first), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...laid(d.events)); scroller.scrollTop += scroller.scrollHeight - at; });
     const off = on('far', () => { if (row().title) L.retitle(tab.id, row().title); drawNote(); }), load = () => page().catch(e => put(list, h('p.msg.notice.err', e.message), h('p', h('button.link', { onclick: load }, 'Try again'))));
     drawNote(); load();
     return { show: bottom, close() { dead = true; off(); far.views.delete(sid); } };
@@ -213,13 +237,13 @@ const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(
   async function reload() {
     news = []; const d = await api(`sessions/${sid}/events`); if (dead) return;
     S.sessions.set(sid, d.row); tools = new Map(); live = null; first = d.events[0]?.seq || 0; older.hidden = first <= 1;
-    put(list, ...d.events.map(node).filter(Boolean)); put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
+    put(list, ...laid(d.events)); put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
     if (d.row.status === 'idle') settle();
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
     if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
     L.retitle(tab.id, d.row.title); draw(); bottom();
   }
-  older.onclick = guard(async () => { const d = await api(`sessions/${sid}/events?before=${first}`), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...d.events.map(node).filter(Boolean)); scroller.scrollTop += scroller.scrollHeight - at; });
+  older.onclick = guard(async () => { const d = await api(`sessions/${sid}/events?before=${first}`), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...laid(d.events)); scroller.scrollTop += scroller.scrollHeight - at; });
   const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); add(m.ev); } }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
     on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
     on('catalog', draw), on('settings', draw), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
