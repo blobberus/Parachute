@@ -53,8 +53,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$app\install.ps1" -NoLaunch
 If it cannot replace a file in use, ask the user to close Parachute and double-click `Install Parachute.cmd` in `$app`.
 
 **4. Restart.** Ask the user to close and reopen Parachute. Do not stop it yourself: you may be running inside it, and other
-chats may be working. If **Settings, Chats, Keep running when the window closes** is on, it has to be off for this one
-close, or the old server carries on. The database upgrades itself at the first start.
+chats may be working. Copies older than number 32 with **Settings, Chats, Keep running when the window closes** on have to turn
+it off for this one close, or the old server carries on. The database upgrades itself at the first start.
 
 **5. Check.** `git status --short` (with the two options from 2b for a ZIP install) prints nothing, and the features
 the copy was missing are there.
@@ -69,6 +69,84 @@ two computers run the same app with their own settings. The user signs in and ch
 
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
+
+### 36. iPad layout (2026-12-30)
+The desktop's panes with room for fingers, over the same link as the phone: **Devices, Connect a phone or iPad**. Held upright the
+sidebar becomes a drawer. A swipe from the left edge or the button in the status line shows it, a drag on the handle resizes panes,
+and holding a finger on a tab, chat or file opens its menu. In a narrow split view it uses the phone's layout.
+- Files: `web/js/util.js`, `web/js/touch.js`, `web/js/explorer.js`, `web/js/layout.js`, `web/js/main.js`, `web/css/app.css`, `server/app.py`
+- Check: `tablet` in `web/js/util.js`; `toggleSide` in `web/js/explorer.js`; `name_me` in `server/app.py`
+- Commits: `b93a649`
+
+### 35. Moving between windows on a phone (2026-12-30)
+Whatever sits side by side on the desktop is one behind the other on a phone. The number in the header counts what is open and lists
+it, with what each chat is doing and a button to close it. A swipe on the title, or from the right edge, moves to the next one.
+- Files: `web/js/main.js`, `web/js/touch.js`, `web/js/layout.js`
+- Check: `windows` in `web/js/main.js`; `slide` in `web/js/layout.js`
+- Commits: `86a9ce7` `4a0f435`
+
+### 34. Close a whole window at once (2026-12-30)
+With panes side by side, the cross at the right of a pane's tabs closes it with everything in it. Also Ctrl+Shift+W, Space then Q, and
+a tab's menu. Chats go on working. Ctrl+Shift+T brings the pane back with its tabs. Unsaved files and running terminals ask first.
+- Files: `web/js/layout.js`, `web/js/keys.js`, `web/js/palette.js`, `webpane.py`
+- Check: `closePane` in `web/js/layout.js`; `remember` in `web/js/layout.js`
+- Commits: `86a9ce7`
+
+### 33. Less work in the background (2026-12-30)
+Replies stream only to the screens that show them. A running chat answers for the plan limits, instead of a new process each time.
+Timers rest while the page is hidden, a minimised window gives memory back, and phones get scripts compressed and only once.
+- Files: `server/limits.py`, `server/hub.py`, `server/app.py`, `web/js/util.js`, `desktop.py`, `web/index.html`, `tests/test_speed.py`
+- Check: `_chat` in `server/limits.py`; `zipped` in `server/app.py`; `every` in `web/js/util.js`; `MemoryUsageTargetLevel` in `desktop.py`
+- Commits: `759fc0c` `aef730d` `1a10f08` `3aea688` `2c731f9` `2725d36`
+
+### 32. Restart after an update (2026-12-30)
+Pages are read fresh, but a running server keeps its old code. The page now says so and offers a restart, and opening the window
+replaces an outdated server that was kept running for a phone.
+- Files: `server/app.py`, `desktop.py`, `web/js/notify.js`, `web/js/store.js`
+- Check: `stale` in `server/app.py`; `hang_up` in `server/app.py`
+- Commits: `4848690` `18acfbf` `7672ce0`
+
+### 31. Autocontinue, and settings open on Chats (2026-12-30)
+A button under the message box. When a usage limit stops the chat, it goes on by itself after the limit resets. Off by default, set
+per chat. It needs Parachute to be running at that time.
+- Files: `server/sessions.py`, `server/limits.py`, `web/js/chat.js`, `web/js/panels.js`
+- Check: `carry_on` in `server/sessions.py`; `autocontinue` in `web/js/chat.js`
+- Commits: `b6fb9aa`
+
+### 30. Questions with choices (2026-12-30)
+Claude's questions come as a card, one at a time, with number keys, arrows, several answers, previews and an answer of your own.
+- Files: `web/js/question.js`, `web/js/chat.js`
+- Check: `asking` in `web/js/question.js`
+- Commits: `ef05686`
+
+### 29. Notifications (2026-12-30)
+When Claude asks something, finishes, or is asked to ping you, unless that chat is on the screen. From Windows on the desktop, by
+encrypted push on phones. Each kind has a switch in Settings, Chats. Phones need HTTPS certificates from Tailscale, and an iPhone or
+iPad needs Parachute on its Home Screen. `cryptography` is a new package: the installer adds it.
+- Files: `server/notify.py`, `web/js/notify.js`, `web/sw.js`, `server/window.py`, `desktop.py`, `requirements.txt`, `tests/test_notify.py`
+- Check: `Notifier` in `server/notify.py`; `allow_notes` in `desktop.py`
+- Commits: `4848690` `18acfbf`
+
+### 28. All shortcuts on Ctrl+H (2026-12-30)
+One page with every key, filtered as you type. A click runs it.
+- Files: `web/js/help.js`, `web/js/keys.js`, `webpane.py`
+- Check: `help` in `web/js/help.js`
+- Commits: `04f24fe`
+
+### 27. Phone layout like a chat app (2026-12-30)
+A header with the chat's name and state, and a solid drawer opened by a button or a swipe from the left edge. Text never slides
+sideways, and the app fits above the keyboard and around the notch.
+- Files: `web/js/touch.js`, `web/js/main.js`, `web/css/app.css`
+- Check: `drawBar` in `web/js/main.js`; `fit` in `web/js/touch.js`
+- Commits: `8506096` `0659833` `3473143`
+
+### 26. Devices (2026-12-30)
+The Devices page lists phones and computers, per account. Phones have full control. Another computer running Parachute can be
+connected by a link: its chats can be read, and copied here to continue, and nothing can be changed there. The switch is in the
+status line, where this computer is Home Base.
+- Files: `server/peers.py`, `server/phone.py`, `server/hub.py`, `server/db.py`, `web/js/devices.js`, `tests/test_devices.py`
+- Check: `WHO` in `server/db.py`; `Peers` in `server/peers.py`; `deviceSwitch` in `web/js/devices.js`
+- Commits: `759fc0c` `18b502f` `f26a796`
 
 ### 25. Ctrl shortcuts and empty tabs (2026-12-30)
 Ctrl+N new chat, Ctrl+T empty tab, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab and Ctrl+1 to 9 to move, and others listed under
