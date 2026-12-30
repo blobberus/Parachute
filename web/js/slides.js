@@ -1,6 +1,7 @@
 // PowerPoint decks: exact pictures of each slide, with the text boxes on top to edit in place.
 import { h, api, q, ib, toast, guard, icon, put } from './util.js';
 import { offer } from './ask.js';
+import { emit } from './store.js';
 
 export async function slidesView(el, f, tab) {
   const stage = h('div.stage'), strip = h('div.strip'), note = h('p.notes'), bar = h('div.vbar'); let d, at = 0, dead = false;
@@ -13,7 +14,7 @@ export async function slidesView(el, f, tab) {
   };
   function draw() {
     if (!d.slides.length) { put(stage, h('p.muted', 'This deck has no slides.')); return; }
-    put(bar, h('span.muted', `Slide ${at + 1} of ${d.slides.length}`), h('span.grow'), h('small.muted', 'Click text to edit it'), ib('right', 'Present full screen', present));
+    put(bar, h('span.muted', `Slide ${at + 1} of ${d.slides.length}`), h('span.grow'), h('small.muted', 'Click text to edit it'), d.slides[at].img && h('button', { onclick: () => emit('picture', d.slides[at].img) }, 'Circle for Claude'), ib('right', 'Present full screen', present));
     put(strip, ...d.slides.map((s, i) => h('button.sthumb', { class: i === at ? 'on' : '', 'aria-label': `Slide ${i + 1}`, onclick: () => { at = i; draw(); } }, h('small', String(i + 1)), s.img ? h('img', { src: s.img, alt: '', loading: 'lazy' }) : h('span', s.shapes.find(x => x.text)?.text || 'Empty'))));
     strip.children[at].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const s = d.slides[at]; note.textContent = s.notes ? 'Notes: ' + s.notes : '';

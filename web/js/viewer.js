@@ -22,6 +22,7 @@ L.register('file', { icon: 'file', open(tab, el) {
   function tools() {
     const text = f.text != null, p = tab.path, away = !['127.0.0.1', 'localhost'].includes(location.hostname);
     put(bar, h('span.path', { title: p }, p), h('span.grow'), stale && h('button.warn', { onclick: async () => { stale = false; setDirty(false); await load(); } }, 'Changed on disk. Reload'),
+      f.kind === 'image' && h('button', { onclick: () => emit('picture', f.raw) }, 'Circle for Claude'),
       RENDERED[f.kind] && h('div.seg', ['view', 'code'].map(m => h('button', { class: mode === m ? 'on' : '', onclick: guard(async () => { if (mode === m) return; if (ed) f.text = ed.value(); mode = m; await draw(); }) }, m === 'view' ? 'Preview' : 'Code'))),
       text && mode === 'code' && touch.matches && h('button', { onclick: e => { e.target.textContent = ed.toggle() ? 'Done' : 'Edit'; } }, 'Edit'),
       text && mode === 'code' && h('button', { title: 'Ctrl+S', onclick: save }, 'Save'),
