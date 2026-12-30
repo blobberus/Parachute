@@ -23,7 +23,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1     # set up or update
 & $py -m pip install -r requirements-dev.txt; & $py -m pytest -q tests    # about 3 s, no tokens spent
 ```
 
-To make the ZIP for other people: `python tools/package.py` (puts it on the Desktop, from the last commit only).
+`python tools/package.py` makes a ZIP for other people. The owner does not want one kept: make it only when asked.
 To try the installer without touching this one, set `PARACHUTE_HOME`, `PARACHUTE_DATA` and `PARACHUTE_START` and pass `-NoLaunch`.
 
 For a separate copy while the real one runs, set `PARACHUTE_PORT`, `PARACHUTE_DATA` and `PARACHUTE_PROJECTS`, and copy `vendor/` into the new data folder.
@@ -40,6 +40,14 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Update log for other copies | `.update`, checked by `tests/test_update.py` |
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
+| Devices page, pairing, the Tailscale link | `web/js/devices.js`, `server/phone.py` |
+| Chats of other computers | `server/peers.py`, `far` in `devices.js`, `receive` in `sessions.py` |
+| Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js` |
+| Claude's questions | `web/js/question.js` |
+| Autocontinue | `carry_on` in `sessions.py`, `.auto` in `chat.js` |
+| Swipes, holding a finger, the phone keyboard | `web/js/touch.js` |
+| Phone header and open windows | `drawBar`, `windows` in `main.js` |
+| Phone and tablet layout | the media queries in `app.css`, the same ones in `util.js` (`mobile`, `tablet`, `drawer`) |
 | Talking to `claude`, permissions, status, cost | `server/sessions.py` |
 | Settings and defaults, lean tool list | `server/config.py` |
 | Tables: sessions, events, turns, devices | `server/db.py` |
@@ -63,12 +71,13 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Pins | `pinned` in `sessions`, the `pinned_projects` setting, `drawChats` in `explorer.js` |
 | Importing earlier conversations | `server/history.py` |
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
-| Usage, settings, accounts, phone pages | `web/js/panels.js` |
+| Usage, settings, accounts pages | `web/js/panels.js` |
 | Tabs and split panes | `web/js/layout.js` |
 | Sidebar, new chats | `web/js/explorer.js` |
 | Leader keys, search | `web/js/palette.js` |
+| All shortcuts (Ctrl+H) | `web/js/help.js`, filled from the lists the keys run from |
 | Ctrl shortcuts | `web/js/keys.js`; `KEYS` in `webpane.py` while a web page has the keyboard |
-| Status bar, phone tab bar, start screen | `web/js/main.js` |
+| Status bar, start screen | `web/js/main.js` |
 | Colours, effects | `web/js/theme.js`, `themes/*.conf`, `web/css/app.css` |
 | Shared state and live updates | `web/js/store.js`, `server/hub.py` |
 | DOM helpers, Markdown, menus, dialogs, icons | `web/js/util.js` |
@@ -96,9 +105,15 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - One account is in use (`kv.account`), and a chat belongs to one account (`sessions.account`). `Manager.use` changes only what is on show; nothing is stopped. The page knows every chat, so a hidden one can ask for an answer, but lists `myChats()`. Tabs are kept per account in `layout.js` (`use`, `away`), with their views alive. Moving a chat by hand restarts its process on the new account at its next message. Usage is booked to `ran_as`, the account that really answered.
 - A web page tab is a second WebView2 control laid over its tab, in the window's own browser process with a separate profile (`web`), so sites never get Parachute's cookie. It covers anything HTML draws, so it hides while a menu or dialog overlaps it: add new overlays to `OVER` in `web.js`. Hidden tabs are suspended. Claude's window tool cannot open pages on purpose: an address can carry data out without a permission prompt.
 - Settings in `OWN` (`config.py`) are kept per account: Main under the plain name, others as `name@account`. `Store.get` and `set` pick the account in use. A new account starts with a copy. Usage is filtered by `turns.account`.
+- A device has a role and an account (`devices` table). `guard` puts its account in `db.WHO`; settings, chats and events follow it. `view` devices reach only `/api/peer/*`.
+- Another computer is reached through the local server (`/api/peers/...`), which waits on one long poll for news, so looking on costs almost nothing. Its tabs are of kind `far`, in a tab space named `account~computer`.
+- Words of a reply go only to pages that show the chat (`watch`). Hidden pages watch nothing.
+- `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping.
+- Use `every()` from `util.js` for a repeating job in the page, not `setInterval`: it rests while hidden.
+- Phones and tablets use the same page as the window. A phone shows one tab at a time, whatever the panes are.
 - Skills live in one private plugin folder passed with `--plugin-dir`, so every account has them.
 - Every request needs a device cookie from a single-use code, a known Host, and a matching Origin. Previews run in a sandbox with an opaque origin.
-- Plan limits come from the `get_usage` control request on a short-lived `claude` process. No message is sent, so it costs no tokens.
+- Plan limits come from the `get_usage` control request, answered by any running chat of that account, else by a short-lived `claude` process, at most every 5 minutes (30 for accounts not in use). No message is sent, so it costs no tokens.
 - Subagents: `task_started`, `task_progress` and `task_notification` give state and tokens; `parent_tool_use_id` gives the edges. Stopping uses `stop_task`. Sending goes through the chat as an ordinary message, because the CLI has no direct request for it.
 - New chats use Opus 5.5 at medium effort, chosen by the owner. Change it in Settings, Chats.
 - A parallel chat is `--resume <copy> --fork-session --session-id <new>`. The transcript is copied when it is made (`DATA/forks`), so later messages in the original do not leak in, and removed once the new chat has started. It reads its history from cache. A chat opened from a highlight has no history: its passage and answers wait in `sessions.seed` for the first message.
@@ -113,7 +128,14 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Changing model in the middle of a chat reads the whole context again.
 - `result.model_usage_since_last_result` is per turn. `modelUsage` is cumulative.
 
+- Asking for plan limits with a process of its own: 0.8 s, 1.1 s of processor time, 190 MB for that moment. A running chat answers without any of it.
+- Scripts and styles for a phone: 550 KB plain, 194 KB compressed, nothing on the next visit.
+
 ## Traps
+
+- Pages are fresh, the server is not: after a Python change the page of a running copy says it was updated (`stale`).
+- iPad Safari calls itself a Mac (`iPad` in `util.js`), and iOS has no `contextmenu` event (`touch.js` makes one).
+- An open page never closes its WebSocket. `hang_up` does, or stopping would wait for it.
 
 - Claude Code does not load CLAUDE.md in folders under the system temp folder. Test instructions elsewhere.
 - pywebview: reading `win.width` in the closing event deadlocks. `text_select=True` is needed for highlighting.
@@ -124,18 +146,20 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Never find our window by title alone. A File Explorer tab on this folder has the same title.
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
-- iPhone Safari allows the microphone button only over HTTPS, which needs Tailscale certificates.
+- iPhone Safari allows the microphone button and notifications only over HTTPS, which needs Tailscale certificates.
 - The sanitizer drops links it takes for unknown schemes, such as `C:\notes.md` and `app.py:42`. `util.js` turns them into `#file:` first.
 - Slide pictures come from PowerPoint in a separate process. Without it the outline is shown.
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone layout at 390 px, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at and copying chats of a second server, question cards, notifications in the window, restart after an update, window start, single instance and close.
 
 Not yet tried for real:
 
 - [ ] Adding a second account and moving a chat to it
-- [ ] Pairing an actual iPhone over Tailscale
+- [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture on a real iPad
+- [ ] Autocontinue after a real usage limit (covered by unit tests)
+- [ ] A second real computer as a device
 - [ ] Camera and screen capture on real devices
 - [ ] Agents that send their own agents (covered by a unit test only)
 - [ ] Creating a pull request or posting a comment from the app
