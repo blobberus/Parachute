@@ -50,14 +50,14 @@ Press `Space` outside a text box to see the keys. `Alt` with the same key works 
 
 ## iPhone, iPad and other computers
 
-Install Tailscale on the computer and the phone or iPad. Open **Devices** in Parachute, turn on the switch, press **Connect a phone or iPad**
+Install Tailscale on the computer and the phone or iPad. Open **Settings, Devices** in Parachute, turn on the switch, press **Connect a phone or iPad**
 and scan the code. In Safari, choose Share, then Add to Home Screen. Only devices on your own Tailscale network can reach it, and each must be paired.
 
 Swipe from the left edge for chats and files. On a phone, swipe the title to move between open windows, or tap the number to list them.
 Notifications and the microphone button need HTTPS: turn on HTTPS Certificates in the Tailscale admin console under DNS, turn the switch
 in Devices off and on, and pair again at the new address.
 
-A second computer with Parachute gives you a link under **Devices, Let a computer look at this one**. Paste it here to read its chats.
+A second computer with Parachute gives you a link under **Settings, Devices, Let a computer look at this one**. Paste it here under **Connect a computer** to read its chats.
 
 ## Privacy
 

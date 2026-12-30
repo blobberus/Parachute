@@ -40,7 +40,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Update log for other copies | `.update`, checked by `tests/test_update.py` |
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
-| Devices page, pairing, the Tailscale link | `web/js/devices.js`, `server/phone.py` |
+| Settings, Devices: pairing, links, the Tailscale switch | `devicesPage` in `web/js/devices.js`, `server/phone.py` |
 | Chats of other computers | `server/peers.py`, `far` in `devices.js`, `receive` in `sessions.py` |
 | Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js` |
 | Claude's questions | `web/js/question.js` |
@@ -73,7 +73,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
 | Usage, settings, accounts pages | `web/js/panels.js` |
 | Tabs and split panes | `web/js/layout.js` |
-| Sidebar, new chats | `web/js/explorer.js` |
+| Sidebar, new chats, folding the files away | `web/js/explorer.js` |
 | Leader keys, search | `web/js/palette.js` |
 | All shortcuts (Ctrl+H) | `web/js/help.js`, filled from the lists the keys run from |
 | Ctrl shortcuts | `web/js/keys.js`; `KEYS` in `webpane.py` while a web page has the keyboard |
@@ -138,6 +138,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - An open page never closes its WebSocket. `hang_up` does, or stopping would wait for it.
 
 - Claude Code does not load CLAUDE.md in folders under the system temp folder. Test instructions elsewhere.
+- pywebview turns off the right-click menu. `allow_notes` turns it on and `main.js` limits it to text.
 - pywebview: reading `win.width` in the closing event deadlocks. `text_select=True` is needed for highlighting.
 - The window and the shortcut must share `APP_ID`, or a pinned button shows Python's icon. Rename the `.ico` if Windows keeps an old one cached.
 - A background agent's tool call returns at once. Only `task_notification` means it finished.
