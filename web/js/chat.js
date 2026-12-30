@@ -61,7 +61,8 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
   list.addEventListener('load', bottom, true);             // a picture, a formula or a graph takes its height late
-  scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60; down.hidden = stick; pin(); }, { passive: true });
+  let topWas = 0;                                          // only going up counts as leaving the end: late pictures also move it away
+  scroller.addEventListener('scroll', () => { const y = scroller.scrollTop, up = y < topWas - 1; topWas = y; if (scroller.scrollHeight - y - scroller.clientHeight < 60) stick = true; else if (up) stick = false; down.hidden = stick; pin(); }, { passive: true });
   // The message being answered stays in sight: one line at the top once the message itself has scrolled away.
   let above = null, pq = 0;
   const pin = () => { pq ||= requestAnimationFrame(() => {
