@@ -1,0 +1,731 @@
+"""HTTP and WebSocket API. Start with:  python -m server.app"""
+import asyncio
+import json
+import mimetypes
+import os
+import re
+import shutil
+import subprocess
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from aiohttp import WSMsgType, web
+
+from . import ask, files, gitops, history, office, phone, skills, slides
+from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
+from .db import Store
+from .hub import Hub
+from .sessions import MODES, Manager
+from .terminal import Terminals
+
+COOKIE = "parachute"
+OPEN_PATHS = {"/pair", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/api/health",
+              "/api/launch"}
+routes = web.RouteTableDef()
+json_out = lambda d, **k: web.json_response(d, dumps=lambda o: json.dumps(o, ensure_ascii=False), **k)
+off = asyncio.to_thread          # blocking work leaves the event loop free
+
+
+# ---- security ---------------------------------------------------------------
+@web.middleware
+async def guard(req, handler):
+    app = req.app
+    allowed = {f"127.0.0.1:{PORT}", f"localhost:{PORT}", *app["db"].get("allowed_hosts")}
+    if req.host not in allowed:                                  # DNS rebinding
+        return web.Response(status=421, text="Unknown host")
+    raw = req.path.startswith("/raw/")
+    if not raw and req.path not in OPEN_PATHS and not app["auth"].check(req.cookies.get(COOKIE)):
+        if req.path == "/":
+            return web.FileResponse(WEB / "locked.html", status=401)
+        return web.Response(status=401, text="Not signed in")
+    origin = req.headers.get("Origin")
+    if origin and (req.method not in ("GET", "HEAD") or req.headers.get("Upgrade")):
+        if urlsplit(origin).netloc != req.host:                  # another site driving this one
+            return web.Response(status=403, text="Wrong origin")
+    try:
+        res = await handler(req)
+    except web.HTTPException:
+        raise
+    except (KeyError, FileNotFoundError) as e:
+        return json_out({"error": f"Not found: {e.args[-1] if e.args else ''}"}, status=404)
+    except FileExistsError as e:
+        return json_out({"error": str(e), "conflict": True}, status=409)
+    except PermissionError as e:
+        return json_out({"error": str(e) or "Not allowed"}, status=403)
+    except (ValueError, RuntimeError, OSError, asyncio.TimeoutError, subprocess.TimeoutExpired) as e:
+        return json_out({"error": str(e) or "Timed out"}, status=400)
+    if not res.prepared:
+        res.headers.setdefault("X-Content-Type-Options", "nosniff")
+        res.headers.setdefault("Referrer-Policy", "no-referrer")
+    return res
+
+
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+       "font-src 'self' data:; media-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; "
+       "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+@routes.get("/")
+async def index(req):
+    return web.FileResponse(WEB / "index.html", headers={"Content-Security-Policy": CSP, "Cache-Control": "no-cache"})
+
+
+@routes.get("/pair")
+async def pair(req):
+    token = req.app["auth"].redeem(req.query.get("code", ""))
+    if not token:
+        return web.FileResponse(WEB / "locked.html", status=401)
+    # A Strict cookie set on a redirect from a QR scan is not sent on that redirect, so land via a page.
+    page = web.Response(content_type="text/html", text='<!doctype html><meta http-equiv="refresh" content="0;url=/">')
+    page.set_cookie(COOKIE, token, max_age=400 * 86400, httponly=True, samesite="Strict", path="/")
+    return page
+
+
+@routes.get("/api/health")
+async def health(req):
+    return json_out({"parachute": True})
+
+
+@routes.post("/api/launch")
+async def launch(req):
+    """The desktop shell proves it can read launch.key and gets a single-use code."""
+    import hmac
+    b = await req.json()
+    if not hmac.compare_digest(str(b.get("key", "")), req.app["auth"].key):
+        raise PermissionError("Bad key")
+    if b.get("stop"):
+        asyncio.get_running_loop().call_later(0.2, req.app["stop"].set)
+        return json_out({})
+    return json_out({"code": req.app["auth"].code("This computer", 60),
+                     "keep": req.app["db"].get("keep_running")})
+
+
+# ---- boot and settings ------------------------------------------------------
+def themes():
+    out = {}
+    for base, mine in ((THEMES, False), (USER_THEMES, True)):
+        for f in sorted(base.glob("*.conf")):
+            out[f.stem] = {"id": f.stem, "text": f.read_text("utf-8", "replace"), "mine": mine}
+    return list(out.values())
+
+
+@routes.get("/api/boot")
+async def boot(req):
+    a = req.app
+    m = a["mgr"]
+    return json_out({"settings": a["db"].settings(), "sessions": m.views(), "themes": themes(),
+                     "catalog": m.catalog, "limits": m.limits, "terms": a["terms"].view(),
+                     "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES})
+
+
+@routes.patch("/api/settings")
+async def set_settings(req):
+    b = await req.json()
+    editable = set(DEFAULTS) - {"accounts", "allowed_hosts"}
+    if bad := set(b) - editable:
+        raise ValueError(f"Not a setting: {', '.join(bad)}")
+    for k, v in b.items():
+        if not isinstance(v, type(DEFAULTS[k])) and not (isinstance(v, (int, float)) and isinstance(DEFAULTS[k], int)):
+            raise ValueError(f"Wrong type for {k}")
+        req.app["db"].set(k, v)
+    s = req.app["db"].settings()
+    req.app["hub"].send(ch="settings", settings=s)
+    return json_out(s)
+
+
+@routes.put("/api/themes/{id}")
+async def save_theme(req):
+    tid = re.sub(r"[^a-z0-9-]+", "-", req.match_info["id"].lower()).strip("-")
+    text = (await req.json())["text"]
+    if not tid or len(text) > 50_000:
+        raise ValueError("Give the theme a name.")
+    (USER_THEMES / f"{tid}.conf").write_text(text, "utf-8")
+    req.app["hub"].send(ch="themes", themes=themes())
+    return json_out({"id": tid})
+
+
+@routes.delete("/api/themes/{id}")
+async def drop_theme(req):
+    f = USER_THEMES / f"{Path(req.match_info['id']).name}.conf"
+    f.unlink(missing_ok=True)
+    req.app["hub"].send(ch="themes", themes=themes())
+    return json_out({})
+
+
+# ---- accounts ---------------------------------------------------------------
+async def auth_status(mgr, a):
+    from .config import child_env
+    p = await asyncio.create_subprocess_exec(mgr.claude, "auth", "status", env=child_env(a["dir"]),
+                                             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                             creationflags=NO_WINDOW)
+    out, _ = await asyncio.wait_for(p.communicate(), 30)
+    try:
+        s = json.loads(out)
+    except ValueError:
+        s = {}
+    return {"id": a["id"], "name": a["name"], "signed_in": bool(s.get("loggedIn")), "email": s.get("email", ""),
+            "org": s.get("orgName", ""), "plan": s.get("subscriptionType", "")}
+
+
+@routes.get("/api/accounts")
+async def accounts(req):
+    m = req.app["mgr"]
+    return json_out(await asyncio.gather(*(auth_status(m, a) for a in m.db.get("accounts"))))
+
+
+@routes.post("/api/accounts")
+async def add_account(req):
+    """Creates an empty config folder and opens Claude's own sign-in there."""
+    name = (await req.json())["name"].strip()[:40]
+    if not name:
+        raise ValueError("Name the account first.")
+    db = req.app["db"]
+    aid = uuid.uuid4().hex[:8]
+    d = ACCOUNTS / aid
+    d.mkdir(parents=True)
+    db.set("accounts", [*db.get("accounts"), {"id": aid, "name": name, "dir": str(d)}])
+    req.app["hub"].send(ch="settings", settings=db.settings())
+    return json_out({"id": aid, "term": req.app["terms"].open("login", str(Path.home()), str(d)).id})
+
+
+@routes.patch("/api/accounts/{id}")
+async def edit_account(req):
+    db, aid, b = req.app["db"], req.match_info["id"], await req.json()
+    if b.get("login"):
+        return json_out({"term": req.app["terms"].open("login", str(Path.home()), req.app["mgr"].account_dir(aid)).id})
+    db.set("accounts", [{**a, "name": b["name"].strip()[:40] or a["name"]} if a["id"] == aid else a
+                        for a in db.get("accounts")])
+    req.app["hub"].send(ch="settings", settings=db.settings())
+    return json_out({})
+
+
+@routes.delete("/api/accounts/{id}")
+async def drop_account(req):
+    """Forgets the account here. Its folder goes to the Recycle Bin, so its history can be recovered."""
+    db, aid = req.app["db"], req.match_info["id"]
+    if aid == "main":
+        raise ValueError("The main account uses your normal Claude Code sign-in and stays.")
+    d = Path(req.app["mgr"].account_dir(aid))
+    for s in req.app["mgr"].open.values():
+        if s.row["account"] == aid:
+            await s.stop()
+    db.run("update sessions set account='main' where account=?", aid)
+    db.set("accounts", [a for a in db.get("accounts") if a["id"] != aid])
+    if d.exists() and d.parent == ACCOUNTS:
+        from send2trash import send2trash
+        await off(send2trash, str(d))
+    req.app["hub"].send(ch="settings", settings=db.settings())
+    return json_out({})
+
+
+# ---- sessions ---------------------------------------------------------------
+def remember_folder(db, cwd):
+    r = [f for f in db.get("recent_folders") if os.path.normcase(f) != os.path.normcase(cwd)]
+    db.set("recent_folders", [cwd, *r][:12])
+
+
+@routes.post("/api/sessions")
+async def new_session(req):
+    b, m = await req.json(), req.app["mgr"]
+    cwd = files.norm(b["cwd"])
+    if not cwd.is_dir():
+        raise ValueError(f"Folder not found: {cwd}")
+    remember_folder(m.db, str(cwd))
+    opts = {k: b[k] for k in ("model", "effort", "mode", "lean") if k in b}
+    return json_out(m.create(cwd, b.get("account") or "main", **opts))
+
+
+@routes.get("/api/history")
+async def past(req):
+    m = req.app["mgr"]
+    known = {r["id"] for r in m.db.all("select id from sessions")}
+    folders = [(a["id"], m.config_dir(a["id"])) for a in m.db.get("accounts")]
+    return json_out(await off(history.recent, folders, known))
+
+
+@routes.post("/api/history/open")
+async def adopt(req):
+    b, m = await req.json(), req.app["mgr"]
+    path = files.norm(b["path"])
+    roots = [(m.config_dir(a["id"]) / "projects").resolve() for a in m.db.get("accounts")]
+    if path.suffix != ".jsonl" or not any(path.resolve().is_relative_to(r) for r in roots):
+        raise ValueError("Not a Claude conversation.")
+    sid = str(uuid.UUID(path.stem))
+    evs = await off(history.events, path)
+    row = m.create(b["cwd"], b["account"], b["title"][:80], sid=sid, started=1)
+    m.db.update(sid, resume_path=str(path))
+    for e in evs:
+        m.db.add_event(sid, e)
+    return json_out(row)
+
+
+@routes.get("/api/sessions/{id}/events")
+async def session_events(req):
+    m, sid = req.app["mgr"], req.match_info["id"]
+    s = m.get(sid)
+    return json_out({"events": m.db.events(sid, int(req.query.get("before", 0))),
+                     "live": s.live, "perms": list(s.perms.values()), "row": m.view(sid)})
+
+
+@routes.patch("/api/sessions/{id}")
+async def edit_session(req):
+    m, sid, b = req.app["mgr"], req.match_info["id"], await req.json()
+    s = m.get(sid)
+    if "title" in b:
+        m.db.update(sid, title=b["title"].strip()[:120] or "Untitled")
+    if "archived" in b:
+        m.db.update(sid, archived=int(bool(b["archived"])))
+        await s.stop()
+    live = {k: b[k] for k in ("model", "effort", "mode", "account", "lean") if k in b}
+    if "mode" in live and live["mode"] not in MODES:
+        raise ValueError("Unknown permission mode")
+    if "account" in live:
+        m.account_dir(live["account"])
+        if s.status != "idle":
+            raise ValueError("Wait for this reply to finish, then switch accounts.")
+    if live:
+        await s.configure(**live)
+    m.push_session(sid)
+    return json_out(m.view(sid))
+
+
+@routes.delete("/api/sessions/{id}")
+async def delete_session(req):
+    m, sid = req.app["mgr"], req.match_info["id"]
+    await m.get(sid).stop()
+    m.open.pop(sid, None)
+    m.db.run("delete from events where sid=?", sid)          # usage rows stay, so totals stay true
+    m.db.run("delete from sessions where id=?", sid)
+    m.hub.send(ch="gone", sid=sid)
+    return json_out({})
+
+
+@routes.get("/api/sessions/{id}/context")
+async def context(req):
+    s = req.app["mgr"].get(req.match_info["id"])
+    if not (s.proc and s.proc.returncode is None):
+        await s.start()
+        s.set_status("idle")
+    return json_out(await s.control("get_context_usage"))
+
+
+# ---- quick asks -------------------------------------------------------------
+@routes.post("/api/ask")
+async def quick(req):
+    b, m = await req.json(), req.app["mgr"]
+    kind = b.get("kind", "explain")
+    if kind not in ask.SYSTEM:
+        raise ValueError("Unknown kind")
+    res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
+    await res.prepare(req)
+
+    async def out(**o):
+        await res.write((json.dumps(o, ensure_ascii=False) + "\n").encode())
+    try:
+        if b.get("side"):                       # answered with the conversation's own context
+            s = m.get(b["side"])
+            q = f"About this passage:\n\n{b['text'][:20000]}\n\n{b['question']}" if b.get("text") else b["question"]
+            await out(d=await s.side(q))
+        else:
+            account = b.get("account") or "main"
+            body = {k: b[k] for k in ("text", "question", "context", "source", "history") if b.get(k)}
+            body.setdefault("text", "")
+            async for x in ask.ask(m.claude, m.db.get("ask_model"), m.account_dir(account), kind, body):
+                if isinstance(x, dict):
+                    m.db.add_turn(b.get("sid") or "", account, "ask", x)
+                    await out(cost=sum(u.get("costUSD", 0) for u in x.values()),
+                              output=sum(u.get("outputTokens", 0) for u in x.values()))
+                else:
+                    await out(d=x)
+    except ConnectionResetError:
+        return res
+    except Exception as e:
+        await out(error=str(e) or "The question failed.")
+    await res.write_eof()
+    return res
+
+
+# ---- files ------------------------------------------------------------------
+@routes.get("/api/tree")
+async def tree(req):
+    return json_out(await off(files.tree, req.query["path"]))
+
+
+@routes.get("/api/file")
+async def read_file(req):
+    return json_out(await off(files.read, req.query["path"]))
+
+
+@routes.put("/api/file")
+async def write_file(req):
+    b = await req.json()
+    r = await off(files.write, b["path"], b["text"], b.get("version"), b.get("encoding") or "utf-8")
+    req.app["hub"].send(ch="file", path=str(files.norm(b["path"])), version=r["version"])
+    return json_out(r)
+
+
+@routes.post("/api/fs")
+async def fs(req):
+    b = await req.json()
+    p = files.norm(b["path"])
+    if b["op"] == "mkdir":
+        p.mkdir()
+    elif b["op"] == "touch":
+        p.touch(exist_ok=False)
+    elif b["op"] == "rename":
+        dst = p.with_name(Path(b["name"]).name)
+        if dst.exists():
+            raise FileExistsError(f"{dst.name} already exists.")
+        p.rename(dst)
+        p = dst
+    elif b["op"] == "trash":
+        from send2trash import send2trash
+        await off(send2trash, str(p))
+    elif b["op"] == "stat":
+        return json_out({"version": files.version(p)})
+    else:
+        raise ValueError("Unknown operation")
+    return json_out({"path": str(p)})
+
+
+@routes.get("/api/find")
+async def find(req):
+    return json_out(await off(files.find, req.query["root"], req.query.get("q", "")))
+
+
+@routes.get("/api/grep")
+async def grep(req):
+    return json_out(await off(files.grep, req.query["root"], req.query["q"], req.query.get("glob", "")))
+
+
+def vscode():
+    exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Microsoft VS Code/Code.exe"
+    if exe.exists():
+        return str(exe)
+    c = shutil.which("code")
+    return str(Path(c).parent.parent / "Code.exe") if c else None
+
+
+@routes.post("/api/open")
+async def open_with(req):
+    b = await req.json()
+    p, how = files.norm(b["path"]), b["how"]
+    if not p.exists():
+        raise FileNotFoundError(str(p))
+    if how == "vscode":
+        exe = vscode()
+        if not exe:
+            raise ValueError("VS Code is not installed.")
+        subprocess.Popen([exe, "-g", f"{p}:{int(b.get('line') or 1)}"] if p.is_file() else [exe, str(p)],
+                         env={k: v for k, v in os.environ.items() if k != "ELECTRON_RUN_AS_NODE"})
+    elif how == "reveal":
+        subprocess.Popen(["explorer", f"/select,{p}"] if p.is_file() else ["explorer", str(p)])
+    elif how == "browser" and p.suffix.lower() in files.OPENABLE:
+        import webbrowser
+        webbrowser.open(f"http://127.0.0.1:{PORT}{files.raw_url(p)}")
+    elif how == "app" and p.suffix.lower() in files.OPENABLE:     # never launches programs or scripts
+        os.startfile(p)
+    else:
+        raise ValueError("Parachute does not open that kind of file outside the app.")
+    return json_out({})
+
+
+@routes.get("/raw/{sig}/{folder}/{rel:.+}")
+async def raw(req):
+    p = files.resolve_raw(req.match_info["sig"], req.match_info["folder"], req.match_info["rel"])
+    ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+    if ctype.startswith("text/") or ctype.endswith(("json", "xml")):
+        ctype += "; charset=utf-8"
+    h = {"Content-Type": ctype, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
+         "Referrer-Policy": "no-referrer"}
+    if p.suffix.lower() != ".pdf":
+        # Opaque origin: a previewed page can run, but can never act as Parachute.
+        h["Content-Security-Policy"] = "sandbox allow-scripts allow-forms allow-popups allow-modals"
+    if p.suffix.lower() in (".js", ".mjs", ".css", ".json", ".wasm", ".woff", ".woff2", ".ttf", ".otf"):
+        h["Access-Control-Allow-Origin"] = "*"                    # module scripts and fonts need it
+    return web.FileResponse(p, headers=h)
+
+
+# ---- slides and office ------------------------------------------------------
+@routes.get("/api/slides")
+async def get_slides(req):
+    p = files.norm(req.query["path"])
+    d = await off(slides.outline, p)
+    try:
+        folder = await slides.render(p)
+        for s in d["slides"]:
+            f = folder / f"{s['n']}.png"
+            s["img"] = files.raw_url(f) if f.exists() else ""
+    except (RuntimeError, OSError) as e:
+        d["warning"] = str(e)
+    return json_out({**d, "version": files.version(p)})
+
+
+@routes.put("/api/slides")
+async def edit_slide(req):
+    b = await req.json()
+    p = files.norm(b["path"])
+    if b.get("version") and files.version(p) != b["version"]:
+        raise FileExistsError("This deck changed on disk since you opened it. Reload it first.")
+    await off(slides.edit, p, int(b["slide"]), int(b["shape"]), b["text"])
+    req.app["hub"].send(ch="file", path=str(p), version=files.version(p))
+    return json_out({"version": files.version(p)})
+
+
+@routes.get("/api/office")
+async def get_office(req):
+    p = files.norm(req.query["path"])
+    if p.suffix.lower() == ".docx":
+        return json_out({"html": await off(office.docx_html, p)})
+    return json_out({"sheets": await off(office.workbook, p)})
+
+
+# ---- git and GitHub ---------------------------------------------------------
+@routes.get("/api/git/{what}")
+async def git_get(req):
+    q, w = req.query, req.match_info["what"]
+    cwd = str(files.norm(q["cwd"]))
+    if w == "status":
+        return json_out(await gitops.status(cwd))
+    if w == "diff":
+        return json_out({"diff": await gitops.diff(cwd, q.get("path", ""), q.get("staged") == "1",
+                                                   q.get("untracked") == "1",
+                                                   q["commit"] if re.fullmatch(r"[0-9a-f]{4,40}", q.get("commit", "")) else "")})
+    if w == "github":
+        return json_out(await gitops.github(cwd))
+    if w == "pr":
+        return json_out(await gitops.pr(cwd, q["n"]))
+    if w == "issue":
+        return json_out(await gitops.issue(cwd, q["n"]))
+    raise web.HTTPNotFound()
+
+
+@routes.post("/api/git/{what}")
+async def git_post(req):
+    b, w = await req.json(), req.match_info["what"]
+    cwd = str(files.norm(b["cwd"]))
+    if w == "act":
+        await gitops.act(cwd, b["action"], b.get("paths") or (), b.get("message", ""), b.get("branch", ""))
+        return json_out(await gitops.status(cwd))
+    if w == "pr":
+        return json_out({"url": await gitops.create_pr(cwd, b["title"], b.get("body", ""), b.get("draft"))})
+    if w == "comment":
+        await gitops.comment(cwd, b["kind"], b["n"], b["body"])
+        return json_out({})
+    raise web.HTTPNotFound()
+
+
+# ---- skills -----------------------------------------------------------------
+@routes.get("/api/skills")
+async def get_skills(req):
+    return json_out({"installed": await off(skills.installed), "catalog": skills.catalog()})
+
+
+@routes.post("/api/skills")
+async def skill_action(req):
+    b = await req.json()
+    op = b["op"]
+    if op == "look":
+        return json_out(await off(skills.look, b["source"]))
+    if op == "install":
+        await off(skills.install, b["repo"], b["path"])
+    elif op == "toggle":
+        await off(skills.toggle, b["name"], bool(b["on"]))
+    elif op == "remove":
+        await off(skills.remove, b["name"])
+    else:
+        raise ValueError("Unknown operation")
+    return json_out(await off(skills.installed))
+
+
+# ---- usage ------------------------------------------------------------------
+@routes.get("/api/usage")
+async def usage(req):
+    db = req.app["db"]
+    since = time.time() - 86400 * min(365, int(req.query.get("days", 30)))
+    cols = "sum(input) input, sum(output) output, sum(cache_read) cache_read, sum(cache_write) cache_write, sum(cost) cost"
+    return json_out({
+        "days": db.all(f"select date(ts,'unixepoch','localtime') day, {cols} from turns where ts>? group by day order by day", since),
+        "models": db.all(f"select model, {cols} from turns where ts>? group by model order by cost desc", since),
+        "accounts": db.all(f"select account, {cols} from turns where ts>? group by account order by cost desc", since),
+        "sessions": db.all(f"select t.sid, coalesce(s.title, case when t.sid='' then 'Quick asks' else 'Deleted session' end) title, {cols} "
+                           "from turns t left join sessions s on s.id=t.sid where ts>? group by t.sid order by cost desc limit 12", since),
+        "kinds": db.all(f"select kind, count(*) n, {cols} from turns where ts>? group by kind", since)})
+
+
+# ---- phone ------------------------------------------------------------------
+@routes.get("/api/phone")
+async def phone_state(req):
+    a = req.app
+    return json_out({"link": await off(phone.link),
+                     "devices": a["db"].all("select hash,name,created,seen from devices order by seen desc")})
+
+
+@routes.post("/api/phone")
+async def phone_act(req):
+    a, b = req.app, await req.json()
+    if b["op"] == "link":
+        st = await off(phone.enable, bool(b["on"]))
+        a["db"].set("allowed_hosts", [st["host"]] if st.get("on") else [])
+        return json_out(st)
+    if b["op"] == "code":
+        st = await off(phone.link)
+        if not st.get("on"):
+            raise ValueError("Turn on the phone link first.")
+        a["db"].set("allowed_hosts", [st["host"]])
+        url = f"http://{st['host']}/pair?code={a['auth'].code('Phone')}"
+        return json_out({"url": url, "qr": phone.qr(url)})
+    if b["op"] == "revoke":
+        a["auth"].revoke(b["hash"])
+        return json_out({})
+    raise ValueError("Unknown operation")
+
+
+# ---- terminals --------------------------------------------------------------
+@routes.post("/api/terms")
+async def new_term(req):
+    b, a = await req.json(), req.app
+    resume = str(uuid.UUID(b["resume"])) if b.get("resume") else ""
+    t = a["terms"].open("claude" if b.get("kind") == "claude" else "shell", str(files.norm(b["cwd"])),
+                        a["mgr"].account_dir(b.get("account") or "main"), resume)
+    return json_out({"id": t.id, "title": t.title})
+
+
+@routes.delete("/api/terms/{id}")
+async def end_term(req):
+    if t := req.app["terms"].items.get(req.match_info["id"]):
+        await off(t.close)
+    return json_out({})
+
+
+@routes.get("/ws/term/{id}")
+async def term_ws(req):
+    t = req.app["terms"].items[req.match_info["id"]]
+    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4_000_000)
+    await ws.prepare(req)
+    q = asyncio.Queue()
+    if t.buf:
+        await ws.send_str(t.buf)
+    t.clients.add(q)
+
+    async def pump():
+        while (s := await q.get()) is not None:
+            while not q.empty() and len(s) < 100_000:          # batch bursts into one frame
+                n = q.get_nowait()
+                if n is None:
+                    await ws.send_str(s)
+                    s = None
+                    break
+                s += n
+            if s is None:
+                break
+            await ws.send_str(s)
+        await ws.close()
+    task = asyncio.ensure_future(pump())
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.TEXT:
+                b = json.loads(msg.data)
+                if "d" in b:
+                    await off(t.write, b["d"])
+                elif "cols" in b:
+                    t.resize(int(b["cols"]), int(b["rows"]))
+    finally:
+        t.clients.discard(q)
+        task.cancel()
+    return ws
+
+
+# ---- live channel -----------------------------------------------------------
+@routes.get("/ws")
+async def live(req):
+    a = req.app
+    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=40_000_000)
+    await ws.prepare(req)
+    q = a["hub"].add(ws)
+
+    async def pump():
+        while True:
+            await ws.send_str(await q.get())
+    task = asyncio.ensure_future(pump())
+    try:
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            b = json.loads(msg.data)
+            try:
+                s = a["mgr"].get(b["sid"])
+                if b["do"] == "send":
+                    asyncio.ensure_future(s.send(b.get("text", ""), b.get("images") or ()))
+                elif b["do"] == "interrupt":
+                    asyncio.ensure_future(s.interrupt())
+                elif b["do"] == "answer":
+                    s.answer(b["rid"], bool(b["allow"]), b.get("message", ""), b.get("updated"), bool(b.get("always")))
+            except (KeyError, ValueError) as e:
+                await ws.send_str(json.dumps({"ch": "error", "text": f"{e}"}))
+    finally:
+        a["hub"].drop(ws)
+        task.cancel()
+    return ws
+
+
+# ---- app --------------------------------------------------------------------
+@web.middleware
+async def static_cache(req, handler):
+    res = await handler(req)
+    if req.path.startswith("/vendor/"):
+        res.headers["Cache-Control"] = "public, max-age=604800"
+    elif req.path.startswith(("/js/", "/css/")):
+        res.headers["Cache-Control"] = "no-cache"
+    return res
+
+
+def make_app():
+    claude = shutil.which("claude")
+    if not claude:
+        raise SystemExit("Claude Code is not installed. See https://code.claude.com/docs")
+    app = web.Application(middlewares=[guard, static_cache], client_max_size=60 * 1024 * 1024)
+    app["db"] = db = Store()
+    app["hub"] = Hub()
+    app["auth"] = phone.Auth(db)
+    app["mgr"] = m = Manager(db, app["hub"], claude)
+    m.catalog = db.get("catalog") or m.catalog
+    app["terms"] = Terminals(app["hub"], claude)
+    app["stop"] = asyncio.Event()
+    skills.ensure()
+    app.add_routes(routes)
+    app.router.add_static("/js", WEB / "js")
+    app.router.add_static("/css", WEB / "css")
+    app.router.add_static("/vendor", VENDOR)
+    for f in ("manifest.webmanifest", "icon.svg", "icon-180.png", "icon-512.png", "locked.html"):
+        app.router.add_get("/" + f, lambda r, f=f: web.FileResponse(WEB / f))
+
+    async def life(app):
+        t = asyncio.ensure_future(m.reap())
+        yield
+        t.cancel()
+        app["terms"].close()
+        await m.close()
+    app.cleanup_ctx.append(life)
+    return app
+
+
+async def main():
+    app = make_app()
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", PORT, reuse_address=False).start()
+    print(f"Parachute on http://127.0.0.1:{PORT}  (data in {DATA})", flush=True)
+    try:
+        await app["stop"].wait()
+    finally:
+        await asyncio.wait_for(runner.cleanup(), 15)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
