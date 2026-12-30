@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-BG, FG = "#101413", "#8ad3bb"
+BG, FG = "#15101f", "#a97bff"
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 
@@ -48,7 +48,7 @@ def main():
         out.write(struct.pack("<4B2H2I", s % 256, s % 256, 0, 0, 1, 32, len(d), at))
         at += len(d)
     out.write(b"".join(d for _, d in shots))
-    (WEB / "parachute.ico").write_bytes(out.getvalue())
+    (WEB / "app.ico").write_bytes(out.getvalue())
 
 
 if __name__ == "__main__":

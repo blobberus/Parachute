@@ -3,6 +3,7 @@
 It carries the same application id as the window, so Windows shows one taskbar button with
 Parachute's icon, and pinning it works. Without the id a pinned button would be plain Python.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -13,11 +14,12 @@ from win32com.shell import shell, shellcon
 from .config import ROOT, WEB
 
 APP_ID = "Parachute.App"
-ICON = WEB / "parachute.ico"
+ICON = WEB / "app.ico"
 
 
 def make():
-    lnk = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0)) / "Parachute.lnk"
+    menu = os.environ.get("PARACHUTE_START") or shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0)
+    lnk = Path(menu) / "Parachute.lnk"
     s = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLink)
     s.SetPath(str(Path(sys.executable).with_name("pythonw.exe")))
     s.SetArguments(f'"{ROOT / "desktop.py"}"')
