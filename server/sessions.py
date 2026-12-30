@@ -1,0 +1,422 @@
+"""One long-lived `claude` process per open session, spoken to over stream-json.
+
+Facts this relies on (checked against CLI 2.1.358):
+- `--permission-prompt-tool stdio` turns permission prompts into can_use_tool control requests.
+- initialize, interrupt, set_model, set_permission_mode, apply_flag_settings (effortLevel),
+  get_context_usage and side_question are control requests that work mid-session.
+- result.model_usage_since_last_result holds that turn's own usage; total_cost_usd is cumulative.
+"""
+import asyncio
+import json
+import re
+import time
+import uuid
+from pathlib import Path
+
+from .config import LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
+
+MAX_RESULT = 20_000          # characters of a tool result worth recording
+MODES = ("manual", "acceptEdits", "plan", "auto")
+
+
+def flatten(content):
+    """Tool result content as plain text."""
+    if isinstance(content, str):
+        return content
+    out = []
+    for c in content or []:
+        out.append(c.get("text", "") if c.get("type") == "text" else f"[{c.get('type')}]")
+    return "\n".join(out)
+
+
+class Session:
+    def __init__(self, mgr, row):
+        self.m, self.id = mgr, row["id"]
+        self.proc = None
+        self.status = "idle"            # idle | starting | working | waiting
+        self.perms = {}                 # request id -> request shown to the user
+        self.waiters = {}               # control request id -> future
+        self.live = {}                  # content being streamed, for windows that join late
+        self.out_live = 0
+        self.last = time.time()
+        self.lock = asyncio.Lock()
+        self.errors = []
+        self.stopping = False
+
+    @property
+    def row(self):
+        return self.m.db.one("select * from sessions where id=?", self.id)
+
+    # ---- outbound -------------------------------------------------------
+    def record(self, **ev):
+        ev["seq"] = self.m.db.add_event(self.id, ev)
+        ev["ts"] = time.time()
+        self.m.hub.send(ch="session", sid=self.id, ev=ev)
+
+    def set_status(self, s):
+        if s != self.status:
+            self.status = s
+            self.m.hub.send(ch="status", sid=self.id, status=s, output=self.out_live)
+
+    def write(self, obj):
+        self.proc.stdin.write((json.dumps(obj, ensure_ascii=False) + "\n").encode())
+
+    async def control(self, subtype, timeout=30, **req):
+        rid = uuid.uuid4().hex
+        fut = self.waiters[rid] = asyncio.get_running_loop().create_future()
+        self.write({"type": "control_request", "request_id": rid,
+                    "request": {"subtype": subtype, **req}})
+        try:
+            return await asyncio.wait_for(fut, timeout)
+        finally:
+            self.waiters.pop(rid, None)
+
+    # ---- process --------------------------------------------------------
+    def argv(self, row):
+        a = [self.m.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+             "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio",
+             "--permission-mode", row["mode"] if row["mode"] in MODES else "manual"]
+        if row["model"] and row["model"] != "default":
+            a += ["--model", row["model"]]
+        if row["effort"]:
+            a += ["--effort", row["effort"]]
+        if row["lean"]:
+            a += ["--tools", LEAN_TOOLS]
+        if (SKILL_PLUGIN / ".claude-plugin" / "plugin.json").exists():
+            a += ["--plugin-dir", str(SKILL_PLUGIN)]
+        if row["started"]:
+            # A transcript path works across accounts; an id only within one config folder.
+            path = self.m.transcript(row)
+            a += ["--resume", str(path) if path else self.id, "--allow-account-switch"]
+        else:
+            a += ["--session-id", self.id]
+        return a
+
+    async def start(self):
+        async with self.lock:
+            if self.proc and self.proc.returncode is None:
+                return
+            row = self.row
+            if not Path(row["cwd"]).is_dir():
+                raise ValueError(f"Folder not found: {row['cwd']}")
+            self.set_status("starting")
+            self.stopping, self.errors = False, []
+            self.proc = await asyncio.create_subprocess_exec(
+                *self.argv(row), cwd=row["cwd"], env=child_env(self.m.account_dir(row["account"])),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024, creationflags=NO_WINDOW)
+            asyncio.ensure_future(self.read(self.proc))
+            asyncio.ensure_future(self.read_err(self.proc))
+            try:
+                info = await self.control("initialize", timeout=60)
+            except (asyncio.TimeoutError, ConnectionError) as e:
+                self.set_status("idle")
+                raise RuntimeError(self.why() or "Claude did not start") from e
+            self.m.learn(info)
+
+    def why(self):
+        return "\n".join(self.errors[-6:]).strip()
+
+    async def read_err(self, proc):
+        async for line in proc.stderr:
+            self.errors = (self.errors + [line.decode("utf-8", "replace").rstrip()])[-30:]
+
+    async def read(self, proc):
+        try:
+            async for line in proc.stdout:
+                try:
+                    self.handle(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+                except Exception as e:                      # one odd message must not end a session
+                    self.record(t="notice", level="error", text=f"Parachute could not read a message: {e!r}")
+        finally:
+            await proc.wait()
+            for f in self.waiters.values():
+                if not f.done():
+                    f.set_exception(ConnectionError("Claude exited"))
+            if self.proc is proc:
+                was = self.status
+                self.clear_perms()
+                self.live = {}
+                await asyncio.sleep(0.05)
+                if was in ("working", "waiting", "starting") and not self.stopping:
+                    self.record(t="notice", level="error",
+                                text=self.why() or f"Claude exited (code {proc.returncode}). Send a message to resume.")
+                self.set_status("idle")
+
+    async def stop(self):
+        self.stopping = True
+        p = self.proc
+        if p and p.returncode is None:
+            p.stdin.close()
+            try:
+                await asyncio.wait_for(p.wait(), 4)
+            except asyncio.TimeoutError:
+                p.kill()
+
+    # ---- inbound --------------------------------------------------------
+    def handle(self, m):
+        self.last = time.time()
+        t, parent = m.get("type"), m.get("parent_tool_use_id")
+        if t == "stream_event":
+            if not parent:
+                self.stream(m["event"])
+        elif t == "assistant":
+            self.assistant(m, parent)
+        elif t == "user":
+            self.tool_results(m, parent)
+        elif t == "result":
+            self.result(m)
+        elif t == "control_request":
+            self.request(m)
+        elif t == "control_cancel_request":
+            if self.perms.pop(m.get("request_id"), None):
+                self.m.hub.send(ch="perm_done", sid=self.id, rid=m["request_id"])
+        elif t == "control_response":
+            r = m["response"]
+            f = self.waiters.get(r["request_id"])
+            if f and not f.done():
+                if r["subtype"] == "success":
+                    f.set_result(r.get("response") or {})
+                else:
+                    f.set_exception(RuntimeError(r.get("error", "request failed")))
+        elif t == "rate_limit_event":
+            self.m.limits[self.row["account"]] = m["rate_limit_info"]
+            self.m.hub.send(ch="limits", account=self.row["account"], info=m["rate_limit_info"])
+        elif t == "system" and m.get("subtype") == "init":
+            if not self.row["started"]:
+                self.m.db.update(self.id, started=1)
+        elif t == "system" and m.get("subtype") == "compact_boundary":
+            self.record(t="notice", text="Conversation compacted to free up context.")
+
+    def stream(self, e):
+        k = e["type"]
+        if k == "content_block_start":
+            b = e["content_block"]
+            self.live = {"kind": b["type"], "text": "", "name": b.get("name", "")}
+            self.m.hub.send(ch="live", sid=self.id, start=b["type"], name=b.get("name", ""))
+        elif k == "content_block_delta":
+            d = e["delta"]
+            s = d.get("text") or d.get("thinking")
+            if s:
+                self.live["text"] = self.live.get("text", "") + s
+                self.m.hub.send(ch="live", sid=self.id, d=s)
+        elif k == "content_block_stop":
+            self.live = {}
+        elif k == "message_start":
+            u = e["message"].get("usage", {})
+            ctx = sum(u.get(x) or 0 for x in
+                      ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+            if ctx:
+                self.m.db.update(self.id, context=ctx)
+                self.m.hub.send(ch="context", sid=self.id, context=ctx)
+        elif k == "message_delta":
+            self.out_live += (e.get("usage") or {}).get("output_tokens", 0)
+            self.m.hub.send(ch="status", sid=self.id, status=self.status, output=self.out_live)
+
+    def assistant(self, m, parent):
+        for b in m["message"]["content"]:
+            if b["type"] == "text" and not parent:
+                self.record(t="text", text=b["text"])
+            elif b["type"] == "thinking" and b.get("thinking") and not parent:
+                self.record(t="think", text=b["thinking"])
+            elif b["type"] == "tool_use":
+                self.record(t="tool", id=b["id"], name=b["name"], input=b["input"], parent=parent)
+
+    def tool_results(self, m, parent):
+        c = m["message"]["content"]
+        if isinstance(c, str):
+            return
+        for b in c:
+            if b.get("type") == "tool_result":
+                s = flatten(b.get("content"))
+                self.record(t="done", id=b["tool_use_id"], error=bool(b.get("is_error")),
+                            text=s[:MAX_RESULT], cut=max(0, len(s) - MAX_RESULT), parent=parent)
+
+    def result(self, m):
+        usage = m.get("model_usage_since_last_result")
+        if usage is None:
+            usage = m.get("modelUsage", {})
+        row = self.row
+        self.m.db.add_turn(self.id, row["account"], "chat", usage)
+        win = max([u.get("contextWindow") or 0 for u in usage.values()] or [0])
+        self.m.db.update(self.id, updated=time.time(), **({"window": win} if win else {}))
+        self.live, self.out_live = {}, 0
+        self.clear_perms()
+        self.record(t="result", ms=m.get("duration_ms"), error=bool(m.get("is_error")),
+                    text=str(m.get("result") or "") if m.get("is_error") else "",
+                    output=sum(u.get("outputTokens", 0) for u in usage.values()),
+                    cost=sum(u.get("costUSD", 0) for u in usage.values()))
+        self.set_status("idle")
+        self.m.push_session(self.id)
+
+    def request(self, m):
+        r, rid = m["request"], m["request_id"]
+        if r.get("subtype") != "can_use_tool":
+            self.write({"type": "control_response", "response": {
+                "subtype": "error", "request_id": rid, "error": "not supported by Parachute"}})
+            return
+        self.perms[rid] = {"rid": rid, "tool": r["tool_name"], "input": r["input"],
+                           "description": r.get("description", ""),
+                           "reason": r.get("decision_reason", ""),
+                           "suggestions": r.get("permission_suggestions") or []}
+        self.set_status("waiting")
+        self.m.hub.send(ch="perm", sid=self.id, perm=self.perms[rid])
+
+    def clear_perms(self):
+        for rid in list(self.perms):
+            self.perms.pop(rid)
+            self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
+
+    # ---- user actions ---------------------------------------------------
+    async def send(self, text, images=()):
+        text = text.strip()
+        if not text and not images:
+            return
+        row = self.row
+        if row["title"] == "New session" and text:
+            title = re.sub(r"\s+", " ", re.sub(r"```.*?```", "", text, flags=re.S)).strip()[:60]
+            self.m.db.update(self.id, title=title or "New session")
+        self.m.db.update(self.id, updated=time.time())
+        self.record(t="user", text=text, images=len(images))
+        self.m.push_session(self.id)
+        try:
+            await self.start()
+            content = text if not images else [
+                *({"type": "image", "source": {"type": "base64", "media_type": i["type"], "data": i["data"]}}
+                  for i in images), {"type": "text", "text": text or "See the image."}]
+            if self.status != "waiting":
+                self.set_status("working")
+            self.write({"type": "user", "message": {"role": "user", "content": content}})
+            await self.proc.stdin.drain()
+        except Exception as e:
+            self.record(t="notice", level="error", text=str(e) or repr(e))
+            self.set_status("idle")
+
+    def answer(self, rid, allow, message="", updated=None, always=False):
+        p = self.perms.pop(rid, None)
+        if not p:
+            return
+        if allow:
+            resp = {"behavior": "allow", "updatedInput": updated or p["input"]}
+            if always and p["suggestions"]:
+                resp["updatedPermissions"] = p["suggestions"]
+        else:
+            resp = {"behavior": "deny", "message": message or "The user declined this. Ask what they want instead."}
+        self.write({"type": "control_response", "response": {
+            "subtype": "success", "request_id": rid, "response": resp}})
+        self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
+        if not self.perms:
+            self.set_status("working")
+
+    async def interrupt(self):
+        if self.proc and self.proc.returncode is None and self.status != "idle":
+            self.clear_perms()
+            try:
+                await self.control("interrupt", timeout=8)
+            except (asyncio.TimeoutError, RuntimeError, ConnectionError):
+                await self.stop()
+
+    async def configure(self, **f):
+        """Change model, effort, mode, lean or account. Live where the CLI allows it."""
+        self.m.db.update(self.id, **f)
+        if not (self.proc and self.proc.returncode is None):
+            return
+        if "account" in f or "lean" in f:
+            await self.stop()                      # these are launch flags: next message resumes
+            return
+        if "model" in f:
+            await self.control("set_model", model=f["model"])
+        if "mode" in f:
+            await self.control("set_permission_mode", mode="default" if f["mode"] == "manual" else f["mode"])
+        if "effort" in f and f["effort"]:
+            await self.control("apply_flag_settings", settings={"effortLevel": f["effort"]})
+
+    async def side(self, question):
+        """A question with this conversation's context that leaves no trace in it."""
+        await self.start()
+        r = await self.control("side_question", timeout=180, question=question)
+        self.set_status("idle" if self.status == "starting" else self.status)
+        return r.get("response") or ""
+
+
+class Manager:
+    def __init__(self, db, hub, claude):
+        self.db, self.hub, self.claude = db, hub, claude
+        self.open = {}
+        self.limits = {}
+        self.catalog = {"models": [], "commands": []}
+
+    def account_dir(self, aid):
+        for a in self.db.get("accounts"):
+            if a["id"] == aid:
+                return a["dir"]
+        raise ValueError(f"Unknown account: {aid}")
+
+    def config_dir(self, aid):
+        return Path(self.account_dir(aid) or Path.home() / ".claude")
+
+    def transcript(self, row):
+        """Where the CLI saved this conversation, whichever account wrote it."""
+        if row["resume_path"] and Path(row["resume_path"]).exists():
+            return Path(row["resume_path"])
+        hits = []
+        for a in self.db.get("accounts"):
+            hits += (self.config_dir(a["id"]) / "projects").glob(f"*/{row['id']}.jsonl")
+        return max(hits, key=lambda p: p.stat().st_mtime, default=None)
+
+    def learn(self, info):
+        cat = {"models": info.get("models", []),
+               "commands": [{"name": c["name"], "description": (c.get("description") or "")[:200],
+                             "hint": c.get("argumentHint", "")} for c in info.get("commands", [])]}
+        if cat != self.catalog:
+            self.catalog = cat
+            self.db.set("catalog", cat)
+            self.hub.send(ch="catalog", catalog=cat)
+
+    def get(self, sid):
+        if sid not in self.open:
+            row = self.db.one("select * from sessions where id=?", sid)
+            if not row:
+                raise KeyError(sid)
+            self.open[sid] = Session(self, row)
+        return self.open[sid]
+
+    def create(self, cwd, account="main", title="New session", sid=None, started=0, **o):
+        self.account_dir(account)
+        sid = sid or str(uuid.uuid4())
+        now = time.time()
+        g = self.db.get
+        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,created,updated,started) "
+                    "values(?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
+                    o.get("model") or g("model"), o.get("effort") or g("effort"), o.get("mode") or g("mode"),
+                    int(o.get("lean", g("lean"))), now, now, started)
+        self.push_session(sid)
+        return self.view(sid)
+
+    def view(self, sid):
+        row = self.db.one("select * from sessions where id=?", sid)
+        s = self.open.get(sid)
+        row["status"] = s.status if s else "idle"
+        row["totals"] = self.db.totals(sid)
+        return row
+
+    def views(self):
+        return [self.view(r["id"]) for r in
+                self.db.all("select id from sessions where archived=0 order by updated desc limit 200")]
+
+    def push_session(self, sid):
+        self.hub.send(ch="row", row=self.view(sid))
+
+    async def reap(self):
+        """Close processes idle past the limit; the next message resumes them."""
+        while True:
+            await asyncio.sleep(60)
+            limit = 60 * (self.db.get("idle_minutes") or 20)
+            for s in list(self.open.values()):
+                if s.proc and s.proc.returncode is None and s.status == "idle" and time.time() - s.last > limit:
+                    await s.stop()
+
+    async def close(self):
+        await asyncio.gather(*(s.stop() for s in self.open.values()), return_exceptions=True)
