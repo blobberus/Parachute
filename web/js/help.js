@@ -3,7 +3,7 @@ import { h, put, guard } from './util.js';
 import { COMMANDS, KEYS } from './palette.js';
 import { COMMANDS as SLASH } from './slash.js';
 
-const OTHER = [['Enter', 'Send. Shift+Enter starts a new line'], ['Enter while Claude works', 'Queue it: sent when the turn ends'], ['Ctrl+Enter', 'Send at once, without queueing. In an empty box: send what is queued'], ['Esc', 'Stop Claude, or close what is open'], ['Up', 'Your earlier messages, in an empty box. A queued one comes back for editing first'], ['Hold Ctrl+Space', 'Dictate'], ['@', 'Mention a file'], ['i', 'Back to the message box'], ['Ctrl+S', 'Save the file'], ['Middle click', 'Close a tab, or open a chat beside'], ['Right-click', 'What can be done with a chat, tab, file or link']];
+const OTHER = [['Enter', 'Send. Shift+Enter starts a new line'], ['Enter while Claude works', 'Queue it: sent when the turn ends'], ['Ctrl+Enter', 'Send at once, without queueing. In an empty box: send what is queued'], ['Esc', 'Stop Claude, or close what is open'], ['Up', 'Your earlier messages, in an empty box. A queued one comes back for editing first'], ['Hold Ctrl+Space', 'Dictate, then let go'], ['Tap Ctrl+Space', 'Dictate hands-free; tap again to finish'], ['@', 'Mention a file'], ['i', 'Back to the message box'], ['Ctrl+S', 'Save the file'], ['Middle click', 'Close a tab, or open a chat beside'], ['Right-click', 'What can be done with a chat, tab, file or link']];
 let open;
 export function help() {
   if (open) return open.close();

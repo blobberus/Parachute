@@ -95,3 +95,11 @@ def test_upload_keeps_the_name_but_not_the_folder(api):
     p = Path(r.json["path"])
     assert p.name == "evil_name.txt" and p.parent.parent.name == "uploads"
     assert p.read_text() == '"big file"' and r.json["size"] == 10
+
+
+def test_dictation_drops_filler_sounds_only():
+    from server.voice import unfill
+    assert unfill("Okay so um I want you to look, uh, at chat.js.") == "Okay so I want you to look at chat.js."
+    assert unfill("Um, open the file.") == "Open the file."
+    assert unfill("The drum umbrella hummed.") == "The drum umbrella hummed."
+    assert unfill("Uh-huh I'm fine") == "Uh-huh I'm fine"

@@ -194,7 +194,8 @@ def allow_notes(win):
     from System import Action
 
     def asked(_, a):
-        if a.PermissionKind == Kind.Notifications and str(a.Uri).startswith(URL + "/"):
+        # The microphone (dictation) and camera (photos) too: left to WebView2, a prompt once refused stays refused.
+        if a.PermissionKind in (Kind.Notifications, Kind.Microphone, Kind.Camera) and str(a.Uri).startswith(URL + "/"):
             a.State = State.Allow
 
     def attach():

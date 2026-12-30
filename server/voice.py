@@ -3,6 +3,7 @@
 The first use downloads the model (about 480 MB) into DATA/models.
 """
 import io
+import re
 import threading
 
 from .config import DATA
@@ -31,8 +32,19 @@ def ready():
     return _model is not None
 
 
+# Sounds that are never words. "Like" and "so" can be meant, so they are left to the tidy-up.
+FILLER = re.compile(r",?\s*(?<![\w'-])(?:u+m+|u+h+|e+r+m+|h+m+|m+h+m+)(?![\w'-]),?", re.I)
+
+
+def unfill(text):
+    t = re.sub(r"\s+([,.?!])", r"\1", re.sub(r"\s{2,}", " ", FILLER.sub(" ", text))).strip(" ,.")
+    t = t + text[-1] if t and text[-1:] in ".?!" and t[-1:] not in ".?!" else t
+    return t[:1].upper() + t[1:] if t[:1].islower() and text[:1].isupper() else t
+
+
 def transcribe(audio, words=()):
-    """`words` are names likely to be spoken (files, folders), which Whisper would otherwise misspell."""
-    segs, _ = _load().transcribe(io.BytesIO(audio), language="en", vad_filter=True, beam_size=2,
+    """`words` are names likely to be spoken (files, folders), which Whisper would otherwise misspell.
+    Beam 5 costs the same time as 2 here (measured) and spells a little better."""
+    segs, _ = _load().transcribe(io.BytesIO(audio), language="en", vad_filter=True, beam_size=5,
                                  condition_on_previous_text=False, hotwords=" ".join(words)[:400] or None)
-    return " ".join(s.text.strip() for s in segs).strip()
+    return unfill(" ".join(s.text.strip() for s in segs).strip())
