@@ -1,0 +1,72 @@
+"""What keeps Parachute light: small downloads for phones, few extra processes, and a server that stops at once."""
+import asyncio
+import gzip
+import re
+import time
+from types import SimpleNamespace
+
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import make_mocked_request
+
+from server import app as A
+from server.limits import Limits
+
+
+def fetch(path, **headers):
+    req = make_mocked_request("GET", path, headers={"Host": "desk.example.ts.net", "Accept-Encoding": "gzip", **headers},
+                              match_info={"filename": path.split("/", 2)[2]})
+    return A.zipped(req)
+
+
+def test_a_phone_gets_scripts_compressed_and_only_once():
+    r, plain = fetch("/js/chat.js"), (A.WEB / "js" / "chat.js").read_bytes()
+    assert gzip.decompress(r.body) == plain and len(r.body) < len(plain) / 2
+    assert "javascript" in r.content_type
+    assert fetch("/js/chat.js", **{"If-None-Match": r.headers["ETag"]}).status == 304
+    assert fetch("/js/../../server/app.py") is None and fetch("/js/none.js") is None
+
+
+def test_every_module_is_loaded_ahead():
+    page = (A.WEB / "index.html").read_text("utf-8")
+    assert set(re.findall(r'modulepreload" href="/js/(\w+)\.js', page)) == {f.stem for f in (A.WEB / "js").glob("*.js")} - {"main"}
+
+
+def test_a_running_chat_answers_for_the_limits():
+    asked = []
+
+    async def control(what, **k):
+        asked.append(what)
+        return {"rate_limits": {"limits": []}}
+    chat = SimpleNamespace(proc=SimpleNamespace(returncode=None), ran_as="main", status="idle", stopping=False, control=control)
+    mgr = SimpleNamespace(open={"x": chat}, account="main", db=SimpleNamespace(get=lambda k: [{"id": "main"}]))
+    lim = Limits(mgr)
+    asyncio.run(lim._one({"id": "main"}))
+    assert asked == ["get_usage"] and lim.seen["main"]["limits"] == []
+    chat.proc.returncode = 0
+    assert lim._chat("main") is None
+
+
+def test_stopping_does_not_wait_for_an_open_page():
+    async def go():
+        app, hub = web.Application(), SimpleNamespace(clients={})
+
+        async def live(req):
+            ws = web.WebSocketResponse()
+            await ws.prepare(req)
+            hub.clients[ws] = 1
+            async for _ in ws:
+                pass
+            return ws
+        app.router.add_get("/ws", live)
+        app["hub"] = hub
+        app.on_shutdown.append(A.hang_up)
+        run = web.AppRunner(app, shutdown_timeout=2)
+        await run.setup()
+        site = web.TCPSite(run, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        async with ClientSession() as s, s.ws_connect(f"http://127.0.0.1:{port}/ws"):
+            t = time.time()
+            await run.cleanup()                      # the page never answers: nothing reads from it here
+            return time.time() - t
+    assert asyncio.run(go()) < 8
