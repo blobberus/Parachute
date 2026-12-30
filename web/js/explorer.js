@@ -28,30 +28,31 @@ export function toggleSide(on = !sideOpen()) { document.body.classList.toggle(dr
 document.body.classList.toggle('side-off', localStorage.getItem('side-off') === '1');
 export const closeSide = () => { if (document.body.classList.contains('side-open')) { document.body.classList.remove('side-open'); emit('side'); } };
 
-/** A folder browser that works the same on the desktop and the phone. */
-export function chooseFolder(start) {
+/** A folder browser that works the same on the desktop and the phone. With `files`, it picks a file instead. */
+export const chooseFile = start => chooseFolder(start, true);
+export function chooseFolder(start, files = false) {
   return new Promise(res => {
     let at = start || folder || S.home, picked = null;
-    const list = h('div.flist'), path = h('input', { type: 'text', 'aria-label': 'Folder', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); use(path.value); } } });
+    const list = h('div.flist'), path = h('input', { type: 'text', 'aria-label': 'Folder', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); files ? go(path.value) : use(path.value); } } });
     let busy;
     // Typing filters the folders here at once, then adds matching folders further down.
     let ents = [], parent = '', deep = [], asked = 0, looking = false, wait;
-    const find = h('input', { type: 'search', placeholder: 'Search folders here and below', 'aria-label': 'Search folders',
-      oninput: () => { deep = []; clearTimeout(wait); const w = find.value.trim(), n = ++asked; looking = w.length > 1; draw(); if (looking) wait = setTimeout(guard(async () => { const r = await api('names?' + q({ root: at, q: w, dirs: 1 })).finally(() => { if (n === asked) looking = false; }); if (n === asked) { deep = r.items.filter(x => x.path.includes('/')); draw(); } }), 150); },
+    const find = h('input', { type: 'search', placeholder: files ? 'Search files and folders here and below' : 'Search folders here and below', 'aria-label': 'Search',
+      oninput: () => { deep = []; clearTimeout(wait); const w = find.value.trim(), n = ++asked; looking = w.length > 1; draw(); if (looking) wait = setTimeout(guard(async () => { const r = await api('names?' + q({ root: at, q: w, dirs: files ? 0 : 1 })).finally(() => { if (n === asked) looking = false; }); if (n === asked) { deep = r.items.filter(x => x.path.includes('/')); draw(); } }), 150); },
       onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); list.querySelector('[data-hit]')?.click(); } else if (e.key === 'Escape' && find.value) { e.preventDefault(); find.value = ''; find.oninput(); } } });
-    const row = (p, label, sub) => h('button', { type: 'button', 'data-hit': '', onclick: () => go(p) }, icon('folder'), label, sub && h('small.muted', sub));
+    const row = (p, label, sub, dir = true) => h('button', { type: 'button', 'data-hit': '', onclick: () => dir ? go(p) : (picked = p, d.close()) }, icon(dir ? 'folder' : 'file'), label, sub && h('small.muted', sub));
     const draw = () => {
       const w = find.value.trim().toLowerCase(), near = ents.filter(e => e.name.toLowerCase().includes(w));
-      put(list, !w && parent ? h('button', { type: 'button', onclick: () => go(parent) }, icon('up'), 'Up') : '', near.map(e => row(join(at, e.name), e.name)),
-        deep.map(x => row(join(at, x.path), base(x.path), x.path.slice(0, x.path.lastIndexOf('/')))), w && !near.length && !deep.length ? h('p.muted', looking ? 'Looking…' : 'No folders match.') : '');
+      put(list, !w && parent ? h('button', { type: 'button', onclick: () => go(parent) }, icon('up'), 'Up') : '', near.map(e => row(join(at, e.name), e.name, '', e.dir)),
+        deep.map(x => row(join(at, x.path), base(x.path), x.path.slice(0, x.path.lastIndexOf('/')), x.dir)), w && !near.length && !deep.length ? h('p.muted', looking ? 'Looking…' : 'Nothing matches.') : '');
     };
-    const load = async p => { const t = await api('tree?' + q({ path: p })); at = t.path; path.value = at; parent = t.parent; ents = t.entries.filter(e => e.dir && !e.dim); find.value = ''; deep = []; asked++; looking = false; draw(); list.scrollTop = 0; };
+    const load = async p => { const t = await api('tree?' + q({ path: p })); at = t.path; path.value = at; parent = t.parent; ents = t.entries.filter(e => (e.dir || files) && !e.dim); find.value = ''; deep = []; asked++; looking = false; draw(); list.scrollTop = 0; };
     // Enter always means "Use this folder": the button keeps the focus while you browse, and a typed path is checked first.
-    const go = guard(p => { ok.focus(); return busy = load(p); });
+    const go = guard(p => { (files ? find : ok).focus(); return busy = load(p); });
     const use = guard(async p => { await busy?.catch(() => {}); if (p && p !== at) await load(p); picked = at; d.close(); });
     const ok = h('button.primary', { onclick: () => use() }, 'Use this folder');
-    const d = h('dialog.wide', h('h2', 'Choose a folder'), S.settings.recent_folders.length ? h('div.row.wrap', S.settings.recent_folders.slice(0, 6).map(f => h('button.chip', { title: f, onclick: () => { picked = f; d.close(); } }, base(f)))) : null, path, find, list,
-      h('div.row', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('span.grow'), h('button', { onclick: () => d.close() }, 'Cancel'), ok));
+    const d = h('dialog.wide', h('h2', files ? 'Choose a file' : 'Choose a folder'), S.settings.recent_folders.length ? h('div.row.wrap', S.settings.recent_folders.slice(0, 6).map(f => h('button.chip', { title: f, onclick: () => { if (files) return go(f); picked = f; d.close(); } }, base(f)))) : null, path, find, list,
+      h('div.row', files ? '' : h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('span.grow'), h('button', { onclick: () => d.close() }, 'Cancel'), files ? '' : ok));
     d.onkeydown = e => { if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) find.focus(); };   // type anywhere to search
     d.onclose = () => { d.remove(); res(picked); }; document.body.append(d); d.showModal(); go(at);
   });

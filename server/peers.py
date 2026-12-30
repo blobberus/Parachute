@@ -227,7 +227,7 @@ async def relay(req, p, start, token):
         send["Cookie"] = f"parachute={token}"
     try:
         async with req.app["peers"].session().request(
-                req.method, url.with_query(req.rel_url.query), data=await req.read() or None, headers=send, allow_redirects=False,
+                req.method, url.with_query(req.rel_url.query), data=req.content if req.path.endswith("/api/upload") else await req.read() or None, headers=send, allow_redirects=False,
                 timeout=aiohttp.ClientTimeout(total=None, connect=6)) as r:
             if r.status == 401 and token:            # 401 would tell the page that it is signed out here
                 return web.json_response({"error": "That computer has unpaired this one. Connect it again."}, status=400)

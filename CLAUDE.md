@@ -55,6 +55,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Tables: sessions, events, turns, devices | `server/db.py` |
 | Highlight questions, commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` |
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
+| Files attached in the chat bar (sent as paths, copies in `DATA/uploads`) | `upload` in `server/app.py`, `upload` and `paths` in `chat.js`, `chooseFile` in `explorer.js` |
 | File reading, search, previews; finding names in the folder picker and the file tree | `server/files.py` (`names`), `web/js/viewer.js`, `chooseFolder` and `findFiles` in `explorer.js` |
 | Code editor (Monaco, light version on touch) | `web/js/editor.js` |
 | Slides, Word, Excel | `server/slides.py`, `server/office.py`, `web/js/slides.js` |

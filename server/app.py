@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from . import agents, ask, files, gitops, history, images, limits, notify, office, peers, phone, projects, skills, slides, voice
-from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
+from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
 from .phone import WINDOW
@@ -487,6 +487,23 @@ async def quick(req):
 
 
 # ---- voice and pictures -----------------------------------------------------
+@routes.post("/api/upload")
+async def upload(req):
+    """A file from the chat bar, streamed to disk under its own name, so Claude can read it by path whatever its size."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", os.path.basename(req.query.get("name", "")).strip(" ."))[:150] or "file"
+    folder = UPLOADS / uuid.uuid4().hex[:10]
+    folder.mkdir(parents=True)
+    path = folder / name
+    try:
+        with open(path, "wb") as f:
+            async for chunk in req.content.iter_chunked(1 << 20):
+                f.write(chunk)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return json_out({"path": str(path), "size": path.stat().st_size})
+
+
 @routes.post("/api/voice")
 async def dictate(req):
     """Audio in, text out. Whisper runs here; only the text goes to the tidy-up, if that is on."""

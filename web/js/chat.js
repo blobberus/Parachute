@@ -7,6 +7,7 @@ import { start as dictate } from './voice.js';
 import { slash, models, efforts, modes, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
 import { questionCard } from './question.js';
+import { chooseFile } from './explorer.js';
 import { far, farEvents, farImage, farMenu, copyHere, copyHome, HOME, deviceName } from './devices.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
@@ -46,12 +47,13 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const list = h('div.msgs', { data: { ask: 'this conversation', ...(away ? { away: '1' } : { sid }) } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
   const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
   const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), queued = h('div.queued', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
-  const plusB = ib('plus', 'Add a picture or file', e => attach(e.currentTarget, addPic, [{ label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
-  const micB = ib('mic', 'Dictate (hold Ctrl+Space)', () => dictate(input, input._voice())), refbox = h('div.refs');
+  const plusB = ib('plus', 'Add a picture or file', e => attach(e.currentTarget, addPic, [{ label: 'Attach a file', hint: 'any size, sent as its path', run: () => pickAny() },
+    !touch.matches && { label: 'Attach a file by its path', hint: 'no copy', run: guard(async () => { const p = await chooseFile(row().cwd); if (p) addPath({ name: base(p), path: p }); }) }, { label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
+  const micB = ib('mic', 'Dictate (hold Ctrl+Space)', () => dictate(input, input._voice())), refbox = h('div.refs'), fbox = h('div.refs');
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
-  const box = h('div.composer', perms, queued, sug, refbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
+  const box = h('div.composer', perms, queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
   const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { stick = false; above?.scrollIntoView({ block: 'start' }); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
-  let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], hist = -1, dead = false;
+  let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false;
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
   scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60; down.hidden = stick; pin(); }, { passive: true });
@@ -124,6 +126,22 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     thumbs.append(t); bottom(); draw();
   }
   const replyB = (text, who) => ib('reply', 'Refer to this in your next message', () => addRef({ text, label: who + ': ' + text.replace(/[#*`>\s]+/g, ' ').trim().slice(0, 40) }), 'replyb');
+  // ---- files: Claude reads them from disk by path, so their size and type do not matter
+  function addPath(f) { paths.push(f); drawPaths(); if (!touch.matches) input.focus(); return f; }
+  function drawPaths() { put(fbox, paths.map(f => h('span.ref', { title: f.path || 'Uploading' }, h('span', '📎 ' + f.name + (f.path ? '' : ` ${f.pct || 0}%`)), h('button', { 'aria-label': 'Remove file', onclick: () => { f.xhr?.abort(); paths = paths.filter(x => x !== f); drawPaths(); } }, '×')))); draw(); }
+  /** Copies a file from this device to the computer the chat runs on, showing how far it has got. */
+  function upload(file) {
+    const f = addPath({ name: file.name, path: '', pct: 0 }), x = f.xhr = new XMLHttpRequest();
+    x.open('POST', `${via}/api/upload?` + q({ name: file.name }));
+    x.upload.onprogress = e => { if (e.lengthComputable) { f.pct = Math.floor(e.loaded / e.total * 100); drawPaths(); } };
+    const fail = m => { paths = paths.filter(y => y !== f); drawPaths(); if (m) toast(`${file.name}: ${m}`, true); };
+    x.onload = () => { if (x.status === 401) return location.reload(); let d = {}; try { d = JSON.parse(x.responseText); } catch {} if (x.status !== 200 || !d.path) return fail(d.error || `upload failed (${x.status})`); f.path = d.path; f.xhr = null; drawPaths(); };
+    x.onerror = () => fail('the upload failed'); x.onabort = () => fail('');
+    x.send(file);
+  }
+  /** Pictures Claude can see go in as pictures; anything else, or too big to send, goes as a file. */
+  const takeFile = guard(async f => { if (/^image\/(png|jpe?g|gif|webp)$/.test(f.type) && f.size < 30e6) return addPic(await fromBlob(f)); upload(f); });
+  const pickAny = () => { const i = h('input', { type: 'file', multiple: true }); i.onchange = () => [...i.files].forEach(upload); i.click(); };
   function addRef(r) { refs.push(r); drawRefs(); if (!touch.matches) input.focus(); }
   function drawRefs() { put(refbox, refs.map(r => h('span.ref', { title: r.text.slice(0, 600) }, h('span', '↩ ' + r.label), h('button', { 'aria-label': 'Remove reference', onclick: () => { refs = refs.filter(x => x !== r); drawRefs(); } }, '×')))); draw(); }
 
@@ -167,7 +185,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const takeBack = guard(async id => { const x = await api(`sessions/${sid}/queue/${id}`, undefined, 'DELETE'); if (!x.id) return; input.value = [x.text, input.value].filter(Boolean).join('\n'); x.images.forEach(i => addPic({ ...i, url: `data:${i.type};base64,${i.data}` })); refs.push(...x.refs); drawRefs(); input.oninput(); sug.hidden = true; input.focus(); });
   function draw() {
     drawQueue(); const r = row(), busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
-    const halt = busy && !input.value.trim() && !images.length && !refs.length; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
+    const halt = busy && !input.value.trim() && !images.length && !refs.length && !paths.length; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
     put(chips, 
       h('button.chip', { title: 'Model (/model). Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, models(r)) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
       h('button.chip', { title: 'Effort (/effort): how long Claude thinks', onclick: e => menu(e.currentTarget, efforts(r)) }, r.effort ? r.effort + ' effort' : 'auto effort'),
@@ -184,10 +202,11 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
   /** `now`: do not wait for the turn to end (Ctrl+Enter). */
   async function submit(now = false) {
-    if (!images.length && !refs.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
-    const text = input.value.trim(), busy = row().status && row().status !== 'idle';
+    if (paths.some(f => !f.path)) return toast('Wait for the file to finish uploading.');
+    if (!images.length && !refs.length && !paths.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
+    const text = [input.value.trim(), paths.map(f => 'Attached file: ' + f.path).join('\n')].filter(Boolean).join('\n\n'), busy = row().status && row().status !== 'idle';
     if (!text && !images.length && !refs.length) { if (row().queue?.length && (now || !busy)) pushOut(); else if (busy && !now) wsSend({ do: 'interrupt', sid }); return; }
-    wsSend({ do: 'send', sid, text, now, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; put(thumbs); put(refbox); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
+    wsSend({ do: 'send', sid, text, now, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; paths = []; put(thumbs); put(refbox); put(fbox); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
   }
   sendB.onclick = () => submit();
   input.value = localStorage.getItem('draft-' + sid) || '';
@@ -206,11 +225,10 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     else if (e.key === 'ArrowUp' && (!input.value || hist >= 0)) { const u = [...list.querySelectorAll('.user .ut')].reverse(); if (u[hist + 1]) { e.preventDefault(); input.value = u[++hist].textContent; grow(); } }
     else if (e.key === 'ArrowDown' && hist >= 0) { const u = [...list.querySelectorAll('.user .ut')].reverse(); e.preventDefault(); input.value = --hist < 0 ? '' : u[hist].textContent; grow(); }
   };
-  const addFile = guard(async f => addPic(await fromBlob(f)));
   input._voice = () => ({ cwd: row().cwd, account: row().account });
-  input.onpaste = e => { for (const f of e.clipboardData.files) { e.preventDefault(); addFile(f); } };
+  input.onpaste = e => { for (const f of e.clipboardData.files) { e.preventDefault(); takeFile(f); } };
   box.ondragover = e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); };
-  box.ondrop = e => { if (e.dataTransfer.files.length) { e.preventDefault(); [...e.dataTransfer.files].forEach(addFile); } };
+  box.ondrop = e => { if (e.dataTransfer.files.length) { e.preventDefault(); [...e.dataTransfer.files].forEach(takeFile); } };
   // Where the caret is on screen, for the cursor trail.
   input._mirror = () => { const c = getComputedStyle(input), m = h('div', { style: { position: 'absolute', visibility: 'hidden', 'white-space': 'pre-wrap', 'overflow-wrap': 'break-word', width: input.clientWidth + 'px', font: c.font, 'line-height': c.lineHeight, padding: c.padding } }, input.value.slice(0, input.selectionEnd)), s = h('span', '\u200b'); m.append(s); document.body.append(m); const b = input.getBoundingClientRect(), r = { left: b.left + s.offsetLeft, top: b.top + s.offsetTop - input.scrollTop, width: 2, height: s.offsetHeight }; m.remove(); return { ...r, right: r.left + 2, bottom: r.top + r.height }; };
 

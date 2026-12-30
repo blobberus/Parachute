@@ -17,7 +17,7 @@ from pathlib import Path
 from . import images as pictures
 from . import projects, window
 from .notify import Notifier, asking, flat
-from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
+from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, UPLOADS, child_env
 
 MAX_RESULT = 20_000          # characters of a tool result worth recording
 MODES = ("manual", "acceptEdits", "plan", "auto")
@@ -366,7 +366,7 @@ class Session:
         """Folder access of a project. A failed check blocks the call rather than letting it through."""
         try:
             home = self.m.config_dir(self.ran_as or self.row["account"])
-            no = projects.limit(self.row["cwd"], hook, (SKILL_PLUGIN, home / "skills", home / "plugins"))
+            no = projects.limit(self.row["cwd"], hook, (SKILL_PLUGIN, home / "skills", home / "plugins", UPLOADS))
         except Exception as e:
             no = "deny", f"Parachute could not check folder access: {e}"
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": no[0],

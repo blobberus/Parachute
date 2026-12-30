@@ -15,6 +15,7 @@ SKILL_PLUGIN = DATA / "skills-plugin"      # passed to claude with --plugin-dir
 DB = DATA / "parachute.db"
 KEPT = DATA / "kept"                        # transcripts of chats whose account was removed
 FORKS = DATA / "forks"                      # transcript copies for parallel chats not yet started
+UPLOADS = DATA / "uploads"                  # files attached in the chat bar, read by Claude from here
 LAUNCH_KEY = DATA / "launch.key"           # lets the desktop shell mint a login code
 PORT = int(os.environ.get("PARACHUTE_PORT", "8830"))
 NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW

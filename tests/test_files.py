@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 import pytest
 from pptx import Presentation
@@ -85,3 +86,12 @@ def test_names_finds_folders_and_files_by_name(tmp_path):
     assert got["items"][0]["dir"]
     assert [x["path"] for x in files.names(str(tmp_path), "report", dirs=True)["items"]] == ["alpha/deep/Reports"]
     assert files.names(str(tmp_path), "")["items"] == []
+
+
+def test_upload_keeps_the_name_but_not_the_folder(api):
+    from urllib.parse import quote
+    r = api("POST", "/api/upload?name=" + quote("..\\..\\evil:name.txt"), "big file")
+    assert r.status == 200, r.text
+    p = Path(r.json["path"])
+    assert p.name == "evil_name.txt" and p.parent.parent.name == "uploads"
+    assert p.read_text() == '"big file"' and r.json["size"] == 10
