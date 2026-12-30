@@ -1,0 +1,22 @@
+[
+  {"group": "Efficiency", "repo": "DietrichGebert/ponytail", "path": "skills/ponytail", "name": "ponytail", "about": "Writes the least code that solves the problem.", "starter": true},
+  {"group": "Efficiency", "repo": "mattpocock/skills", "path": "skills/productivity/handoff", "name": "handoff", "about": "Compacts a conversation into a document another session can continue from.", "starter": true},
+  {"group": "Efficiency", "repo": "mattpocock/skills", "path": "skills/productivity/writing-for-agents", "name": "writing-for-agents", "about": "Tighter CLAUDE.md files, skills and agent docs.", "starter": true},
+  {"group": "Efficiency", "repo": "OthmanAdi/planning-with-files", "path": "skills/planning-with-files", "name": "planning-with-files", "about": "Keeps the plan in files so work survives a cleared context."},
+  {"group": "Design", "repo": "Leonxlnx/taste-skill", "path": "", "name": "design-taste-frontend", "about": "Art direction for pages and app screens. Its scripts need Node 22."},
+  {"group": "Design", "repo": "emilkowalski/skills", "path": "skills/emil-design-eng", "name": "emil-design-eng", "about": "Animation and interface polish.", "starter": true},
+  {"group": "Design", "repo": "emilkowalski/skills", "path": "skills/break-ui", "name": "break-ui", "about": "Stress-tests an interface with awkward content and states."},
+  {"group": "Design", "repo": "anthropics/skills", "path": "skills/frontend-design", "name": "frontend-design", "about": "Anthropic's guide to distinctive interfaces."},
+  {"group": "Design", "repo": "pbakaus/impeccable", "path": ".claude/skills/impeccable", "name": "impeccable", "about": "Critique, audit and polish commands. May download its own program when used."},
+  {"group": "Engineering", "repo": "mattpocock/skills", "path": "skills/productivity/grilling", "name": "grilling", "about": "Interviews you until a plan has no open questions.", "starter": true},
+  {"group": "Engineering", "repo": "mattpocock/skills", "path": "skills/engineering/diagnosing-bugs", "name": "diagnosing-bugs", "about": "A disciplined loop for hard bugs.", "starter": true},
+  {"group": "Engineering", "repo": "mattpocock/skills", "path": "skills/engineering/tdd", "name": "tdd", "about": "Red, green, refactor, one slice at a time."},
+  {"group": "Engineering", "repo": "mattpocock/skills", "path": "skills/engineering/pr", "name": "pr", "about": "Pull request descriptions that show the change and its evidence.", "starter": true},
+  {"group": "Engineering", "repo": "anthropics/skills", "path": "skills/webapp-testing", "name": "webapp-testing", "about": "Tests local web apps with Playwright."},
+  {"group": "Engineering", "repo": "anthropics/skills", "path": "skills/mcp-builder", "name": "mcp-builder", "about": "Builds MCP servers."},
+  {"group": "Files and writing", "repo": "anthropics/skills", "path": "skills/pptx", "name": "pptx", "about": "Creates and edits PowerPoint files.", "starter": true},
+  {"group": "Files and writing", "repo": "anthropics/skills", "path": "skills/docx", "name": "docx", "about": "Creates and edits Word documents."},
+  {"group": "Files and writing", "repo": "anthropics/skills", "path": "skills/xlsx", "name": "xlsx", "about": "Creates and edits spreadsheets."},
+  {"group": "Files and writing", "repo": "anthropics/skills", "path": "skills/pdf", "name": "pdf", "about": "Reads, fills, splits and creates PDFs."},
+  {"group": "Files and writing", "repo": "blader/humanizer", "path": "skills/humanizer", "name": "humanizer", "about": "Removes signs of AI writing from prose."}
+]
