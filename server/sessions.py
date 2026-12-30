@@ -9,13 +9,14 @@ Facts this relies on (checked against CLI 2.1.358):
 import asyncio
 import json
 import re
+import shutil
 import time
 import uuid
 from pathlib import Path
 
 from . import images as pictures
 from . import projects
-from .config import LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
+from .config import FORKS, LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, child_env
 
 MAX_RESULT = 20_000          # characters of a tool result worth recording
 MODES = ("manual", "acceptEdits", "plan", "auto")
@@ -29,6 +30,26 @@ def flatten(content):
     for c in content or []:
         out.append(c.get("text", "") if c.get("type") == "text" else f"[{c.get('type')}]")
     return "\n".join(out)
+
+
+def snapshot(path, new):
+    """Copy a transcript as it is now, so the original can move on before the copy is first used."""
+    dst = FORKS / new / Path(path).name
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    data = Path(path).read_bytes()
+    dst.write_bytes(data[:data.rfind(b"\n") + 1])                 # drop a line still being written
+    return str(dst)
+
+
+def seed(passage, source, thread):
+    """What a chat opened from a highlight is told with its first message."""
+    if not passage:
+        return ""
+    out = [f'<reference from="{source[:80]}">\n{passage[:40000]}\n</reference>']
+    if thread:
+        out += ["Side discussion about that passage so far:"]
+        out += [f"<question>\n{x['q'][:8000]}\n</question>\n<answer>\n{x['a'][:20000]}\n</answer>" for x in thread[-12:]]
+    return "\n\n".join(out)
 
 
 class Session:
@@ -92,6 +113,8 @@ class Session:
             # A transcript path works across accounts; an id only within one config folder.
             path = self.m.transcript(row)
             a += ["--resume", str(path) if path else self.id, "--allow-account-switch"]
+        elif row["fork_from"] and Path(row["fork_from"]).exists():
+            a += ["--resume", row["fork_from"], "--fork-session", "--session-id", self.id, "--allow-account-switch"]
         else:
             a += ["--session-id", self.id]
         return a
@@ -192,6 +215,7 @@ class Session:
                 self.set_status("working")
             if not self.row["started"]:
                 self.m.db.update(self.id, started=1)
+                shutil.rmtree(FORKS / self.id, ignore_errors=True)      # copied into its own transcript now
         elif t == "system" and str(m.get("subtype")).startswith("task_"):
             self.agent(m)
         elif t == "system" and m.get("subtype") == "compact_boundary":
@@ -318,6 +342,8 @@ class Session:
                     refs=[{"label": str(r.get("label", ""))[:80], "text": str(r.get("text", ""))[:300]} for r in refs])
         full = "\n\n".join([*(f"<reference from=\"{str(r.get('label', ''))[:80]}\">\n{str(r.get('text', ''))[:40000]}\n</reference>"
                               for r in refs), text or "See the image."])
+        if row["seed"]:
+            full = row["seed"] + "\n\n" + full
         self.m.push_session(self.id)
         try:
             await self.start()
@@ -328,6 +354,8 @@ class Session:
                 self.set_status("working")
             self.write({"type": "user", "message": {"role": "user", "content": content}})
             await self.proc.stdin.drain()
+            if row["seed"]:
+                self.m.db.update(self.id, seed="")
         except Exception as e:
             self.record(t="notice", level="error", text=str(e) or repr(e))
             self.set_status("idle")
@@ -433,10 +461,52 @@ class Manager:
         self.push_session(sid)
         return self.view(sid)
 
+    def parallel(self, sid, passage="", source="", thread=(), keep=True, cwd=""):
+        """A new chat that carries on separately from `sid`. With `keep` it knows the whole conversation so
+        far; without, only the passage and what was asked about it. Nothing is sent until its first message.
+        `sid` "new" is a highlight made with no chat open: it gets the default settings in `cwd`."""
+        if sid == "new":
+            g, keep = self.db.get, False
+            src = {"title": source or "a file", "cwd": cwd, "account": "main", **{k: g(k) for k in ("model", "effort", "mode", "lean")}}
+        else:
+            src = self.db.one("select * from sessions where id=?", sid)
+        if not src:
+            raise KeyError(sid)
+        new = str(uuid.uuid4())
+        about = " ".join((passage or src["title"]).split())[:50]
+        fork = ""
+        if keep:
+            if src["started"]:
+                path = self.transcript(src)
+                if not path:
+                    raise ValueError("Claude Code no longer has this conversation, so it cannot be continued.")
+                fork = snapshot(path, new)
+            elif src["fork_from"]:
+                fork = snapshot(Path(src["fork_from"]), new)
+        self.create(src["cwd"], src["account"], f"Parallel: {about}" if src["title"] != "New session" or passage else "New session",
+                    sid=new, model=src["model"], effort=src["effort"], mode=src["mode"], lean=src["lean"])
+        self.db.update(new, fork_from=fork, seed="\n\n".join(x for x in (src["seed"] if keep else "", seed(passage, source, thread)) if x),
+                       effort=src["effort"], **({"context": src["context"], "window": src["window"]} if keep else {}))
+        if keep:
+            self.db.run("insert into events select ?,seq,ts,body from events where sid=?", new, sid)
+            pictures.copy(sid, new)
+        note = f"Branched from \u201c{src['title']}\u201d. Both chats carry on separately." if keep else \
+            f"Started from a highlight in \u201c{src['title']}\u201d. It knows only the passage and what you asked."
+        self.db.add_event(new, {"t": "notice", "text": note})
+        if passage:
+            ref = [{"label": source[:80] or "highlight", "text": passage[:300]}]
+            for n, x in enumerate(thread or [{"q": "", "a": ""}]):
+                self.db.add_event(new, {"t": "user", "text": x["q"], "images": [], "refs": ref if not n else []})
+                if x["a"]:
+                    self.db.add_event(new, {"t": "text", "text": x["a"]})
+        self.push_session(new)
+        return self.view(new)
+
     def view(self, sid):
         row = self.db.one("select * from sessions where id=?", sid)
         s = self.open.get(sid)
         row["status"] = s.status if s else "idle"
+        row.pop("seed"), row.pop("fork_from")
         row["agents"] = len(s.agents) if s else 0
         row["totals"] = self.db.totals(sid)
         return row
