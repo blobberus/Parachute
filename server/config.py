@@ -21,7 +21,7 @@ DEFAULTS = {
     "theme": "iridium-night",
     "effects": {"weave": True},
     "accent": "",
-    "model": "default",
+    "model": "sonnet",
     "effort": "",
     "mode": "manual",
     "lean": True,
@@ -35,9 +35,10 @@ DEFAULTS = {
     "accounts": [{"id": "main", "name": "Main", "dir": ""}],
 }
 
-# Built-in tools a lean session keeps. Measured on CLI 2.1.358: a new session starts at
-# about 19k context tokens with these against about 28.5k with the full set.
-LEAN_TOOLS = ("Bash,Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Skill,Agent,"
+# Built-in tools a lean session keeps. Measured on CLI 2.1.358 with many claude.ai connectors, after
+# three short turns: 23k context tokens with these, 33k with the full set, and 48k without
+# ToolSearch, because connector tools are then loaded in full instead of on demand.
+LEAN_TOOLS = ("ToolSearch,Bash,Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Skill,Agent,"
               "AskUserQuestion,EnterPlanMode,ExitPlanMode,NotebookEdit")
 
 for d in (DATA, CACHE, ACCOUNTS, USER_THEMES):
