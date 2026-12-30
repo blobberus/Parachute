@@ -70,6 +70,20 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 66. Own colours over any theme, fonts, borders and spacing (2026-12-30)
+Settings, Look: change the background, sidebar, frame, boxes, borders, text and highlight colours of any theme. Each theme keeps its own changes
+and its file is never written to. Also text and code fonts, line spacing, chat width, border type and thickness, corners, space between panes.
+With nothing changed, every theme looks exactly as before. Restart the server for the new settings.
+- Files: `web/js/theme.js`, `web/js/panels.js`, `web/js/layout.js`, `web/js/editor.js`, `web/js/term.js`, `web/css/app.css`, `server/config.py`, `tests/test_security.py`
+- Check: `export const tuned` in `web/js/theme.js`
+- Commits: `d222e8a`
+
+### 65. Choose whether new chats start with autocontinue (2026-12-30)
+A switch in Settings, Chats, kept for each account. Chats that exist keep their own switch, and a parallel chat takes that of its original.
+- Files: `server/config.py`, `server/sessions.py`, `web/js/panels.js`, `tests/test_accounts.py`
+- Check: `Autocontinue in new chats` in `web/js/panels.js`
+- Commits: `c6c45ef`
+
 ### 64. A chat stays at its end when pictures and graphs load late (2026-12-30)
 Only scrolling up counts as leaving the end. Before, two things that took their height in the same frame could leave the chat far above it.
 - Files: `web/js/chat.js`
