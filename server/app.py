@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, files, gitops, history, images, limits, notify, office, peers, phone, projects, skills, slides, voice
+from . import agents, ask, bootstrap, files, gitops, history, images, limits, notify, office, peers, phone, projects, skills, slides, voice
 from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
@@ -148,6 +148,11 @@ def stale():
     return any(f.stat().st_mtime > STARTED for f in Path(__file__).parent.glob("*.py"))
 
 
+def page_version():
+    """Changes with any file of the page, so that one left open or asleep through an update can tell."""
+    return max(f.stat().st_mtime_ns for d in ("js", "css", ".") for f in (WEB / d).iterdir() if f.is_file()) // 1000000
+
+
 @routes.post("/api/restart")
 async def restart(req):
     """Starts the server again with the code as it is now. Pages reconnect by themselves."""
@@ -163,7 +168,7 @@ async def boot(req):
     return json_out({"settings": a["db"].settings(), "sessions": m.views(), "themes": themes(),
                      "projects": await off(projects.listing), "catalog": m.catalog, "terms": a["terms"].view(),
                      "peers": a["peers"].listing(), "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES,
-                     "stale": stale()})
+                     "stale": stale(), "page": page_version()})
 
 
 @routes.patch("/api/settings")
@@ -1068,6 +1073,7 @@ def make_app():
 
     async def life(app):
         t = asyncio.ensure_future(m.reap())
+        asyncio.ensure_future(off(bootstrap.heal))
         yield
         t.cancel()
         app["terms"].close()

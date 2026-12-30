@@ -70,3 +70,33 @@ def test_stopping_does_not_wait_for_an_open_page():
             await run.cleanup()                      # the page never answers: nothing reads from it here
             return time.time() - t
     assert asyncio.run(go()) < 8
+
+
+def test_an_updated_copy_fetches_the_library_it_lacks(tmp_path, monkeypatch):
+    from server import bootstrap as b
+    asked = []
+
+    def fetch(name, version, *rest):
+        asked.append(name)
+        if name == "katex":
+            return "installed"
+        raise OSError("offline") if name == "marked" else SystemExit("not the expected file")
+    monkeypatch.setattr(b, "VENDOR", tmp_path)
+    monkeypatch.setattr(b, "fetch", fetch)
+    assert b.heal() == [] and not asked                             # never installed: install.ps1 does it
+    (tmp_path / "marked.version").write_text("1")
+    assert b.heal() == ["katex"] and len(asked) == len(b.PACKAGES)  # one that fails does not keep the others away
+
+
+def test_a_page_can_tell_that_it_is_old(tmp_path, monkeypatch):
+    import os
+    for d in ("js", "css"):
+        (tmp_path / d).mkdir()
+    for f in ("index.html", "js/a.js", "css/a.css"):
+        (tmp_path / f).write_text("x")
+        os.utime(tmp_path / f, (1000, 1000))
+    monkeypatch.setattr(A, "WEB", tmp_path)
+    was = A.page_version()
+    assert A.page_version() == was
+    os.utime(tmp_path / "js/a.js", (2000, 2000))
+    assert A.page_version() != was

@@ -27,8 +27,12 @@ export function wsSend(o) {
   else { queue.push(o); toast('Reconnecting. This will send when the link is back.'); }
 }
 
+/** Whether a file has changes that were not saved: layout.js knows. */
+let unsaved = () => false; export const askUnsaved = f => { unsaved = f; };
 export async function load() {
   const b = await api('boot'); if (S.stale && b.stale === false) { location.reload(); return; }
+  // A phone that slept through an update still runs the old page. Typed words are kept as drafts; what a reload would lose is waited for.
+  if (!remote && S.page && b.page && b.page !== S.page) { if (!sent.size && !queue.length && !document.querySelector('.thumb, .refs .ref, dialog[open], .askcard') && !unsaved()) { location.reload(); return; } b.page = S.page; }
   if (remote) { b.peers = await home('peers'); b.vscode = false; }
   Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
   emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('terms', {}); if (S.stale !== false) emit('stale');

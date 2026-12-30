@@ -69,6 +69,22 @@ def fetch(name, version, integrity, files):
     return "installed"
 
 
+
+def heal():
+    """An update may bring a library that the copy does not have yet: a pull alone does not run install.ps1. This fetches it.
+    A copy with no libraries at all was never installed, and is left to install.ps1."""
+    if not (VENDOR / "marked.version").exists():
+        return []
+    done = []
+    for p in PACKAGES:
+        try:
+            if fetch(*p) == "installed":
+                done.append(p[0])
+        except (OSError, SystemExit) as e:                         # no network, or not the file that was expected
+            print(f"{p[0]} could not be fetched: {e}", flush=True)
+    return done
+
+
 if __name__ == "__main__":
     from concurrent.futures import ThreadPoolExecutor
     VENDOR.mkdir(parents=True, exist_ok=True)

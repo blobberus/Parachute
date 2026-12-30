@@ -2,7 +2,7 @@
 // Views are absolutely placed over their pane and never re-parented, so a frame, terminal or
 // editor keeps its state when the layout changes.
 import { $, h, icon, ib, menu, mobile, tablet, touch as coarse } from './util.js';
-import { S, emit, on } from './store.js';
+import { S, emit, on, askUnsaved } from './store.js';
 import { shape } from './theme.js';
 
 const kinds = {};
@@ -120,6 +120,7 @@ export function slide(n) {
   show(t.id); const el = views.get(t.id).el; el.animate?.([{ transform: `translateX(${n * 40}%)`, opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170, easing: 'ease-out' }); return true;
 }
 export const cycle = n => { if (!active) return; const i = active.tabs.findIndex(t => t.id === active.cur), l = active.tabs.length; show(active.tabs[(i + n + l) % l].id); };
+askUnsaved(() => dirtyTabs() > 0);
 export function retitle(tid, title, dirty) {
   const p = paneOf(tid), t = (p ? p.tabs : [...away.values()].flatMap(a => leaves(a.root).flatMap(l => l.tabs))).find(x => x.id === tid);
   if (!t || (t.title === title && !!t.dirty === !!dirty)) return; t.title = title; t.dirty = !!dirty; if (p) render();

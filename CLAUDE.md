@@ -55,7 +55,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Tables: sessions, events, turns, devices | `server/db.py` |
 | Highlight questions, commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` |
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
-| LaTeX, pictures and HTML pages named in a reply | `web/js/rich.js` (`enrich`, called by `md` in `util.js`); KaTeX comes from `bootstrap.py` and loads with the first formula |
+| LaTeX: what counts as a formula, drawing it | `web/js/math.js`: `lift` takes formulas out before Markdown, `land` puts them back, `dollars` tells money from maths; KaTeX comes from `bootstrap.py` and loads with the first formula |
+| Pictures and HTML pages named in a reply | `web/js/rich.js` (`enrich`, called by `md` in `util.js`) |
 | Text sizes in replies (`<font size=1>` to 7) | `.md font` in `app.css`; `flat` in `notify.py` takes the tags out |
 | Graphs with sliders (```` ```graph ````) | `web/js/graph.js` (`read` parses, `graph` draws); Claude learns the format in `TOOL` in `server/window.py` |
 | Opening a picture large, pictures a tool returned | `showPic` in `pictures.js`, `keep` in `server/images.py`, `pics` in `chat.js` |
@@ -161,6 +162,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - iPhone Safari allows the microphone button and notifications only over HTTPS, which needs Tailscale certificates.
 - The sanitizer drops links it takes for unknown schemes, such as `C:\notes.md` and `app.py:42`. `util.js` turns them into `#file:` first.
 - Never open a network path (`\\computer\share`) that a reply names without a click: Windows would sign in to that computer. `place` in `rich.js` refuses them.
+- A library added to `bootstrap.py` is missing in a copy that was only pulled. `heal` fetches it when the server starts.
+- A page can outlive an update: a phone asleep, a window never reloaded. `load` in `store.js` compares `page_version` at every reconnect and reloads when nothing would be lost.
 - The page's security rules forbid `eval` and `new Function`. `graph.js` has its own formula parser for that reason.
 - Slide pictures come from PowerPoint in a separate process. Without it the outline is shown.
 
