@@ -233,6 +233,8 @@ dialog.wins { margin: auto auto 0; width: 100%; max-width: 560px; border-radius:
 }
 /* fingers: no grey flash and no wait for a double tap; what is touched answers instead */
 @media (pointer: coarse) {
+  /* Side menus stay solid on touch screens of any size, whatever the Clear panes effect does to the panes. */
+  #side, .fx-clear #side { background: var(--bg) !important; }
   * { -webkit-tap-highlight-color: transparent; } button, a, summary, label, .tab, .sess { touch-action: manipulation; }
   button:active, .sess:active, .tab:active { opacity: .55; } .scroll { touch-action: pan-y pinch-zoom; } .scroll :is(pre, .tablewrap) { touch-action: pan-x pan-y pinch-zoom; }
 }
