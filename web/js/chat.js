@@ -1,0 +1,200 @@
+// A conversation, set like a terminal: prompt, prose, one quiet line per tool.
+import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch } from './util.js';
+import { S, on, wsSend } from './store.js';
+import * as L from './layout.js';
+
+export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
+const abs = (cwd, p) => isAbs(p) ? p : join(cwd, p);
+const SHORT = { Bash: i => i.command, PowerShell: i => i.command, Read: i => i.file_path, Edit: i => i.file_path, Write: i => i.file_path, NotebookEdit: i => i.notebook_path,
+  Glob: i => i.pattern, Grep: i => i.pattern + (i.path ? ' in ' + i.path : ''), WebFetch: i => i.url, WebSearch: i => i.query, Skill: i => i.skill || i.command, Agent: i => i.description, Task: i => i.description };
+const brief = (t, cwd) => { let s = SHORT[t.name]?.(t.input) ?? Object.values(t.input || {}).find(v => typeof v === 'string') ?? ''; s = String(s).split('\n')[0]; const c = cwd + '\\'; return s.toLowerCase().startsWith(c.toLowerCase()) ? s.slice(c.length) : s; };
+
+function toolBody(t, done, cwd) {
+  const i = t.input || {}, out = [];
+  if (t.name === 'Edit' && i.old_string != null) out.push(diffView(change(i.old_string, i.new_string || '')));
+  else if (t.name === 'Write') out.push(h('pre', (i.content || '').slice(0, 6000)));
+  else if (i.command) out.push(h('pre', i.command));
+  else if (Object.keys(i).length && !['Read', 'Glob', 'Grep'].includes(t.name)) out.push(h('pre', JSON.stringify(i, null, 2).slice(0, 6000)));
+  if (i.file_path) out.unshift(h('div.row', h('button.link', { onclick: () => openFile(abs(cwd, i.file_path)) }, 'Open file')));
+  if (done?.text) out.push(h('pre.out', { class: done.error ? 'err' : '' }, done.text, done.cut ? h('span.muted', `\n${size(done.cut)} more not recorded`) : null));
+  return out;
+}
+
+L.register('chat', { icon: 'chat', open(tab, el) {
+  const sid = tab.key, row = () => S.sessions.get(sid) || {};
+  const list = h('div.msgs', { data: { ask: 'this conversation', sid } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
+  const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
+  const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
+  const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
+  const box = h('div.composer', perms, sug, h('div.inwrap', h('span.prompt', '❯'), input, sendB), thumbs, chips);
+  const scroller = h('div.scroll', older, list); el.append(scroller, down, box);
+  let tools = new Map(), stick = true, first = 0, live = null, images = [], hist = -1, dead = false;
+
+  const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
+  scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60; down.hidden = stick; }, { passive: true });
+  new ResizeObserver(bottom).observe(list);
+
+  // ---- messages
+  function node(ev) {
+    const cwd = row().cwd || '';
+    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.text, ev.images ? h('small.muted', ` [${ev.images} image${ev.images > 1 ? 's' : ''}]`) : null));
+    if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text); linkPaths(m, cwd); return m; }
+    if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
+    if (ev.t === 'tool') {
+      const d = h('details.msg.tool', { class: ev.parent ? 'sub' : '' }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
+      const t = { ev, d }; tools.set(ev.id, t);
+      d.addEventListener('toggle', () => { if (d.open && !t.drawn) { t.drawn = true; d.append(h('div.tbody', toolBody(ev, t.done, cwd))); } });
+      return d;
+    }
+    if (ev.t === 'done') {
+      const t = tools.get(ev.id); if (!t) return null; t.done = ev;
+      const st = t.d.querySelector('.st'); st.textContent = ev.error ? '✗' : '✓'; st.className = 'st ' + (ev.error ? 'bad' : 'ok');
+      if (t.drawn) { t.d.querySelector('.tbody').replaceChildren(...toolBody(t.ev, ev, cwd)); }
+      return null;
+    }
+    if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`)); }
+    if (ev.t === 'notice') { if (ev.level === 'error') settle(); return h('p.msg.notice', { class: ev.level === 'error' ? 'err' : '' }, ev.text); }
+    return null;
+  }
+  /** A tool with no result by the end of a turn was interrupted: its spinner must not run on. */
+  const settle = () => tools.forEach(t => { if (!t.done) { t.done = {}; const s = t.d.querySelector('.st'); s.textContent = '–'; s.className = 'st'; } });
+  function add(ev) { dropLive(); const n = node(ev); if (n) list.append(n); bottom(); }
+  const dropLive = () => { live?.el.remove(); live = null; };
+
+  // Streaming text is re-rendered at most every 60ms, and only the message being written.
+  function stream(m) {
+    if (m.start) { dropLive(); live = { kind: m.start, text: '', el: m.start === 'text' ? h('article.msg.md.live') : h('div.msg.livebar', h('span.spin'), m.start === 'thinking' ? 'thinking' : 'preparing ' + (m.name || 'a tool')) }; list.append(live.el); bottom(); return; }
+    if (!live) return; live.text += m.d;
+    if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; md(live.el, live.text, { live: true }); bottom(); }, 60);
+  }
+
+  function linkPaths(m, cwd) {
+    for (const a of m.querySelectorAll('a[href]')) { const u = a.getAttribute('href'); if (!/^[a-z][\w+.-]+:/i.test(u) && !u.startsWith('#')) a.onclick = e => { e.preventDefault(); const [, p, l] = decodeURI(u).match(/^(.*?)(?::|#L)?(\d+)?$/); openFile(abs(cwd, p), { line: +l || 0 }); }; }
+    for (const c of m.querySelectorAll(':not(pre) > code')) { const x = c.textContent.match(/^([\w./\\: -]+\.[a-z]\w{0,7})(?::(\d+))?$/i); if (x && /[\\/]|\.\w+$/.test(x[1]) && !/\s/.test(x[1])) { c.classList.add('path'); c.title = 'Open file'; c.onclick = () => openFile(abs(cwd, x[1]), { line: +x[2] || 0 }); } }
+  }
+
+  // ---- permission requests and questions
+  function permCard(p) {
+    const ans = (allow, o = {}) => { wsSend({ do: 'answer', sid, rid: p.rid, allow, ...o }); c.remove(); input.focus(); };
+    let c;
+    if (p.tool === 'AskUserQuestion') {
+      const answers = {}, form = (p.input.questions || []).map(qn => {
+        const other = h('input', { type: 'text', placeholder: 'Something else', 'aria-label': 'Other answer', oninput: () => { if (other.value) { answers[qn.question] = other.value; f.querySelectorAll('input[name]').forEach(i => { i.checked = false; }); } } });
+        const id = 'q' + Math.random(), f = h('fieldset', h('legend', qn.question), (qn.options || []).map(o => h('label.opt', h('input', { type: qn.multiSelect ? 'checkbox' : 'radio', name: id, value: o.label,
+          onchange: () => { answers[qn.question] = [...f.querySelectorAll('input[name]:checked')].map(i => i.value).join(', '); other.value = ''; } }), h('span', o.label, o.description && h('small.muted', o.description)))), other);
+        return f;
+      });
+      c = h('div.perm', h('strong', 'Claude has a question'), form, h('div.row.end', h('button', { onclick: () => ans(false, { message: 'The user skipped the question. Use your judgment.' }) }, 'Skip'),
+        h('button.primary', { onclick: () => (p.input.questions || []).every(x => answers[x.question]) ? ans(true, { updated: { ...p.input, answers } }) : toast('Answer each question, or skip.') }, 'Answer')));
+    } else if (p.tool === 'ExitPlanMode') {
+      const m = h('div.md.plan', { data: { ask: 'the plan', sid } }); md(m, p.input.plan || 'The plan is ready.');
+      c = h('div.perm', h('strong', 'Start building this plan?'), m, h('div.row.end', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Keep planning', fields: [{ name: 'why', label: 'What should change?', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why || 'Keep planning.' }); }) }, 'Keep planning'), h('button.primary', { onclick: () => ans(true) }, 'Start')));
+    } else {
+      const always = p.suggestions.length && p.suggestions.map(s => s.type === 'setMode' ? 'accept all edits this session' : s.rules ? 'always allow ' + s.rules.map(r => r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName).join(', ') : s.type === 'addDirectories' ? 'allow this folder' : 'always allow this').join('; ');
+      c = h('div.perm', h('div', h('strong', `Allow ${p.tool.replace(/^mcp__(.+?)__/, '$1: ')}?`), p.reason && h('small.muted', ' ' + p.reason)), h('div.permbody', toolBody({ name: p.tool, input: p.input }, null, row().cwd), p.input.file_path && h('small.muted', p.input.file_path)),
+        h('div.row.end', h('button', { onclick: () => ans(false) }, 'Deny'), h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Deny and explain', fields: [{ name: 'why', label: 'Tell Claude what to do instead', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why }); }) }, 'Deny, and say why'),
+          always && h('button', { title: always, onclick: () => ans(true, { always: true }) }, 'Allow, and ' + (always.length > 46 ? 'stop asking' : always)), h('button.primary', { onclick: () => ans(true) }, 'Allow')));
+    }
+    c.dataset.rid = p.rid; perms.append(c); bottom();
+  }
+
+  // ---- composer
+  function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
+  function draw() {
+    const r = row(), busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
+    sendB.replaceChildren(icon(busy && !input.value.trim() ? 'stop' : 'up')); sendB.setAttribute('aria-label', busy && !input.value.trim() ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
+    const set = (k, v) => guard(() => api('sessions/' + sid, { [k]: v }, 'PATCH'))();
+    chips.replaceChildren(
+      h('button.chip', { title: 'Model. Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, S.catalog.models.length ? S.catalog.models.map(m => ({ label: m.displayName, hint: m.description, on: m.value === r.model, run: () => set('model', m.value) })) : ['default', 'opus', 'sonnet', 'haiku'].map(m => ({ label: m, on: m === r.model, run: () => set('model', m) }))) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
+      h('button.chip', { title: 'Effort: how long Claude thinks', onclick: e => menu(e.currentTarget, ['low', 'medium', 'high', 'xhigh', 'max'].filter(x => !model?.supportedEffortLevels || model.supportedEffortLevels.includes(x)).map(x => ({ label: x, on: x === r.effort, run: () => set('effort', x) }))) }, r.effort ? r.effort + ' effort' : 'auto effort'),
+      h('button.chip', { title: 'What Claude may do without asking', onclick: e => menu(e.currentTarget, [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']].map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set('mode', v) }))) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
+      h('button.chip', { title: 'Tools loaded at the start of the chat', onclick: e => menu(e.currentTarget, [{ label: 'Lean tools', hint: 'about 9,000 fewer tokens at the start', on: !!r.lean, run: () => set('lean', true) }, { label: 'All tools', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set('lean', false) }]) }, r.lean ? 'lean tools' : 'all tools'),
+      S.settings.accounts.length > 1 && h('button.chip', { title: 'Account for this chat', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
+      ib('more', 'More', e => menu(e.currentTarget, [
+        { label: 'Compact now', hint: 'summarise to free context', run: () => wsSend({ do: 'send', sid, text: '/compact' }) }, { label: 'What fills the context', run: () => contextView(sid) },
+        { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
+        { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,
+        { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: r.title }], ok: 'Rename' }); if (x) await api('sessions/' + sid, { title: x.t }, 'PATCH'); } }])));
+  }
+  async function submit() {
+    const text = input.value.trim(), busy = row().status && row().status !== 'idle';
+    if (!text && !images.length) { if (busy) wsSend({ do: 'interrupt', sid }); return; }
+    wsSend({ do: 'send', sid, text, images }); images = []; thumbs.replaceChildren(); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
+  }
+  sendB.onclick = submit;
+  input.value = localStorage.getItem('draft-' + sid) || '';
+  input.oninput = () => { grow(); suggest(); draw(); input.value ? localStorage.setItem('draft-' + sid, input.value) : localStorage.removeItem('draft-' + sid); };
+  input.onkeydown = e => {
+    if (!sug.hidden) {
+      const o = [...sug.children], i = o.findIndex(x => x.classList.contains('on'));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); o[i]?.classList.remove('on'); const n = o[(i + (e.key === 'ArrowDown' ? 1 : -1) + o.length) % o.length]; n.classList.add('on'); n.scrollIntoView({ block: 'nearest' }); return; }
+      if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); (o[i] || o[0]).click(); return; }
+      if (e.key === 'Escape') { sug.hidden = true; e.stopPropagation(); return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !(touch.matches && mobile.matches)) { e.preventDefault(); submit(); }
+    else if (e.key === 'Escape' && row().status !== 'idle') wsSend({ do: 'interrupt', sid });
+    else if (e.key === 'ArrowUp' && (!input.value || hist >= 0)) { const u = [...list.querySelectorAll('.user > div')].reverse(); if (u[hist + 1]) { e.preventDefault(); input.value = u[++hist].firstChild.textContent; grow(); } }
+    else if (e.key === 'ArrowDown' && hist >= 0) { const u = [...list.querySelectorAll('.user > div')].reverse(); e.preventDefault(); input.value = --hist < 0 ? '' : u[hist].firstChild.textContent; grow(); }
+  };
+  const addImage = f => { if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) return toast('Use a PNG, JPEG, GIF or WebP image.', true); const r = new FileReader(); r.onload = () => { const i = { type: f.type, data: r.result.split(',')[1] }; images.push(i); const t = h('button.thumb', { title: 'Remove', onclick: () => { images = images.filter(x => x !== i); t.remove(); } }, h('img', { src: r.result, alt: 'Attached image' })); thumbs.append(t); }; r.readAsDataURL(f); };
+  input.onpaste = e => { for (const f of e.clipboardData.files) { e.preventDefault(); addImage(f); } };
+  box.ondragover = e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); };
+  box.ondrop = e => { if (e.dataTransfer.files.length) { e.preventDefault(); [...e.dataTransfer.files].forEach(addImage); } };
+  // Where the caret is on screen, for the cursor trail.
+  input._mirror = () => { const c = getComputedStyle(input), m = h('div', { style: { position: 'absolute', visibility: 'hidden', 'white-space': 'pre-wrap', 'overflow-wrap': 'break-word', width: input.clientWidth + 'px', font: c.font, 'line-height': c.lineHeight, padding: c.padding } }, input.value.slice(0, input.selectionEnd)), s = h('span', '\u200b'); m.append(s); document.body.append(m); const b = input.getBoundingClientRect(), r = { left: b.left + s.offsetLeft, top: b.top + s.offsetTop - input.scrollTop, width: 2, height: s.offsetHeight }; m.remove(); return { ...r, right: r.left + 2, bottom: r.top + r.height }; };
+
+  let sq = 0;
+  async function suggest() {
+    const at = input.selectionEnd, before = input.value.slice(0, at), c = before.match(/^\/([\w:-]*)$/), f = before.match(/(?:^|\s)@([\w./\\-]*)$/), my = ++sq;
+    let items = [];
+    if (c) { const n = c[1].toLowerCase(); items = S.catalog.commands.filter(x => x.name.toLowerCase().includes(n)).sort((a, b) => a.name.toLowerCase().indexOf(n) - b.name.toLowerCase().indexOf(n) || a.name.length - b.name.length).slice(0, 40).map(x => ({ label: '/' + x.name, hint: x.description, put: '/' + x.name + ' ', from: 0 })); }
+    else if (f) { const r = await api('find?' + q({ root: row().cwd, q: f[1] })).catch(() => []); items = r.slice(0, 20).map(p => ({ label: p, put: '@' + p + ' ', from: at - f[1].length - 1 })); }
+    if (my !== sq) return;
+    sug.hidden = !items.length;
+    sug.replaceChildren(...items.map((i, n) => h('button', { class: n ? '' : 'on', onclick: () => { input.value = input.value.slice(0, i.from) + i.put + input.value.slice(at); sug.hidden = true; input.focus(); grow(); draw(); } }, h('span', i.label), i.hint && h('small', i.hint))));
+  }
+
+  // ---- loading
+  async function reload() {
+    const d = await api(`sessions/${sid}/events`); if (dead) return;
+    S.sessions.set(sid, d.row); tools = new Map(); live = null; first = d.events[0]?.seq || 0; older.hidden = first <= 1;
+    list.replaceChildren(...d.events.map(node).filter(Boolean)); perms.replaceChildren(); d.perms.forEach(permCard);
+    if (d.row.status === 'idle') settle();
+    if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
+    if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
+    L.retitle(tab.id, d.row.title); draw(); bottom();
+  }
+  older.onclick = guard(async () => { const d = await api(`sessions/${sid}/events?before=${first}`), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...d.events.map(node).filter(Boolean)); scroller.scrollTop += scroller.scrollHeight - at; });
+  const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); add(m.ev); } }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) permCard(m.perm); }),
+    on('perm_done', m => { if (m.sid === sid) [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
+    on('catalog', draw), on('settings', draw), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
+    on('quote', m => { if (lastChat() === tab.id) { input.value = (input.value ? input.value.trimEnd() + '\n\n' : '') + m.text; L.show(tab.id); grow(); draw(); } })];
+  reload().catch(e => { list.replaceChildren(h('p.msg.notice.err', e.message)); }); setTimeout(grow);
+  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => bottom(), close() { dead = true; offs.forEach(f => f()); } };
+} });
+
+let recent = null;
+on('active', t => { if (t?.kind === 'chat') recent = t.id; });
+/** The chat a quoted passage goes to: the last one used, else any open one. */
+const lastChat = () => { const c = L.allTabs().filter(t => t.kind === 'chat'); return (c.find(t => t.id === recent) || c[0])?.id; };
+export const currentSession = () => { const t = L.allTabs().find(t => t.id === lastChat()); return t && S.sessions.get(t.key); };
+
+export async function switchAccount(sid, a) {
+  const r = S.sessions.get(sid); if (!r || r.account === a.id) return;
+  if (r.started) { const ok = await dialog({ title: `Continue as ${a.name}?`, text: 'The whole conversation, including files Claude has read, is sent to that account from now on. The first message re-reads it, which costs more than usual.', ok: 'Switch' }); if (!ok) return; }
+  await api('sessions/' + sid, { account: a.id }, 'PATCH'); toast('Now using ' + a.name);
+}
+async function handoff(sid) {
+  const r = S.sessions.get(sid); toast('Writing the handoff');
+  const { stream } = await import('./ask.js');
+  const { text } = await stream({ side: sid, question: 'Write a handoff so a fresh session can continue this work without this conversation. Cover: the goal, what is done, decisions and why, files that matter, what is left, and known problems. Be complete but brief.' });
+  const s = await api('sessions', { cwd: r.cwd, account: r.account, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean });
+  localStorage.setItem('draft-' + s.id, text + '\n\nContinue from here.'); L.open({ kind: 'chat', key: s.id, title: 'New session' });
+}
+async function contextView(sid) {
+  const d = await api(`sessions/${sid}/context`), used = d.categories.filter(c => c.kind === 'used'), total = used.reduce((s, c) => s + c.tokens, 0);
+  const max = d.maxTokens || d.rawMaxTokens || S.sessions.get(sid).window || 0;
+  const g = h('dialog', h('h2', 'What fills the context'), h('p.muted', `${num(total)}${max ? ' of ' + num(max) : ''} tokens`), h('table.plain', used.sort((a, b) => b.tokens - a.tokens).map(c => h('tr', h('td', c.name), h('td.bar', h('i', { style: { width: 100 * c.tokens / Math.max(1, used[0].tokens) + '%' } })), h('td.num', num(c.tokens))))), h('div.row.end', h('button', { onclick: () => g.close() }, 'Close')));
+  g.onclose = () => g.remove(); document.body.append(g); g.showModal();
+}
+export { contextView };
