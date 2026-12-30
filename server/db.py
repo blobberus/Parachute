@@ -2,8 +2,11 @@
 import json
 import sqlite3
 import time
+from contextvars import ContextVar
 
 from .config import DB, DEFAULTS, OWN
+
+WHO = ContextVar("who", default="")         # the account of the paired device this request came from, "" on this computer
 
 SCHEMA = """
 create table if not exists kv(k text primary key, v text);
@@ -20,6 +23,8 @@ create table if not exists turns(
 create index if not exists turns_ts on turns(ts);
 create index if not exists turns_sid on turns(sid);
 create table if not exists devices(hash text primary key, name text, created real, seen real);
+create table if not exists peers(
+  id text primary key, name text, url text, token text, account text, added real);
 """
 
 
@@ -36,6 +41,10 @@ class Store:
                 self.run(f"alter table sessions add column {col} text default ''")
         if "pinned" not in have:
             self.run("alter table sessions add column pinned integer default 0")
+        if "role" not in {r["name"] for r in self.all("pragma table_info(devices)")}:
+            self.run("alter table devices add column role text default 'full'")       # full, or view: only looks at chats
+            self.run("alter table devices add column account text default ''")        # the one it belongs to, '' for this computer
+            self.run("update devices set account='main' where name='Phone'")
         if self.get("effects").get("weave") is False and not self.one("select 1 x from kv where k='pattern'"):
             self.set("pattern", {**DEFAULTS["pattern"], "kind": "none"})       # it used to be an on-off effect
 
@@ -80,14 +89,24 @@ class Store:
             self.run("delete from kv where k=?", f"{k}@{account}")
 
     def get(self, k, account=""):
+        if k == "account" and WHO.get():
+            return WHO.get()
         r = self.one("select v from kv where k=?", self.key(k, account))
         return json.loads(r["v"]) if r else DEFAULTS.get(k)
 
     def set(self, k, v):
         self.run("insert or replace into kv values(?,?)", self.key(k), json.dumps(v))
 
-    def settings(self):
-        return {k: self.get(k) for k in DEFAULTS}
+    def settings(self, account=None):
+        """As the device that asks sees them, or one of `account`: only its own account. "" is this computer."""
+        t = WHO.set(WHO.get() if account is None else account)
+        try:
+            out = {k: self.get(k) for k in DEFAULTS}
+            if WHO.get():
+                out["accounts"] = [a for a in out["accounts"] if a["id"] == WHO.get()]
+            return out
+        finally:
+            WHO.reset(t)
 
     # sessions
     def update(self, sid, **f):
@@ -110,6 +129,10 @@ class Store:
                         "order by seq desc limit ?", sid, before, before, limit)
         return [{"seq": r["seq"], "ts": r["ts"], **json.loads(r["body"])} for r in reversed(rows)]
 
+    def events_after(self, sid, seq):
+        return [{"seq": r["seq"], "ts": r["ts"], **json.loads(r["body"])} for r in
+                self.all("select seq,ts,body from events where sid=? and seq>? order by seq limit 400", sid, seq)]
+
     # usage
     def add_turn(self, sid, account, kind, model_usage):
         for model, u in (model_usage or {}).items():
@@ -123,3 +146,8 @@ class Store:
              "coalesce(sum(cache_read),0) cache_read, coalesce(sum(cache_write),0) cache_write, "
              "coalesce(sum(cost),0) cost from turns ")
         return self.one(q + "where sid=?", sid) if sid else self.one(q)
+
+    def all_totals(self):
+        return {r.pop("sid"): r for r in self.all(
+            "select sid, sum(input) input, sum(output) output, sum(cache_read) cache_read, "
+            "sum(cache_write) cache_write, sum(cost) cost from turns group by sid")}

@@ -23,7 +23,7 @@ class Db(dict):
 @pytest.fixture
 def chat(tmp_path):
     sent = []
-    m = N(db=Db(DEFAULTS), hub=N(clients={1: 1}, send=lambda **k: sent.append(k)), view=lambda i: {"id": i}, push_session=lambda i: None,
+    m = N(db=Db(DEFAULTS), hub=N(clients={1: 1}, send=lambda **k: sent.append(k)), tell_settings=lambda: sent.append({"ch": "settings"}), view=lambda i: {"id": i}, push_session=lambda i: None,
           parallel=lambda i: {"id": "p"}, create=lambda *a, **k: {"id": "n"})
     row = {"cwd": str(tmp_path), "account": "main", "model": "m", "effort": "", "mode": "manual", "lean": 1}
     return N(m=m, id="s", row=row, opened=0, auto=False, sent=sent)

@@ -30,7 +30,7 @@ TOOL = {
         "path": {"type": "string", "description": "file, project, or the folder for git, terminal, new_chat. Defaults to this chat's folder."},
         "line": {"type": "integer"},
         "place": {"type": "string", "enum": list(PLACES)},
-        "page": {"type": "string", "enum": ["look", "chats", "accounts", "phone"], "description": "settings"},
+        "page": {"type": "string", "enum": ["look", "chats", "accounts", "devices"], "description": "settings"},
         "query": {"type": "string", "description": "search"},
         "theme": {"type": "string", "description": "look: theme id, such as tokyo-night"},
         "pattern": {"type": "string", "enum": PATTERNS, "description": "look: background"},
@@ -59,7 +59,7 @@ def look(m, a):
         done.append("accent")
     if not done:
         raise ValueError("Give a theme, pattern or accent.")
-    m.hub.send(ch="settings", settings=m.db.settings())
+    m.tell_settings()
     return "Changed the " + " and ".join(done) + "."
 
 

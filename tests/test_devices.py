@@ -1,0 +1,195 @@
+"""Phones belong to one account; other computers only look. Two servers here play two computers."""
+import asyncio
+import json
+import re
+import sqlite3
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from aiohttp import web
+from conftest import DATA, PORT, Client
+
+from server import peers
+from server.db import WHO, Store
+from server.hub import Hub
+from server.sessions import Manager
+
+
+@pytest.fixture
+def viewer(anon, api, code):
+    """A computer paired with this one, to look on."""
+    r = anon("POST", "/api/peer/pair", {"code": code(role="view"), "name": "Laptop"})
+    assert r.status == 200 and r.json["token"]
+    c = Client()
+    c.cookie = "parachute=" + r.json["token"]
+    return c
+
+
+@pytest.fixture
+def chat(api, tmp_path):
+    sid = api("POST", "/api/sessions", {"cwd": str(tmp_path)}).json["id"]
+    yield sid
+    api("DELETE", f"/api/sessions/{sid}")
+
+
+def test_a_computer_that_looks_on_can_do_nothing_else(viewer, chat):
+    for method, path in (("GET", "/"), ("GET", "/api/boot"), ("GET", "/api/tree?path=C:/"), ("GET", "/ws"), ("GET", "/js/main.js"),
+                         ("GET", f"/api/sessions/{chat}/events"), ("GET", "/api/devices"), ("POST", "/api/devices"),
+                         ("POST", "/api/sessions"), ("PATCH", f"/api/sessions/{chat}"), ("DELETE", f"/api/sessions/{chat}"),
+                         ("PATCH", "/api/settings"), ("POST", "/api/terms"), ("POST", "/api/ask"), ("GET", "/api/peers/x/news")):
+        assert viewer(method, path, {} if method != "GET" else None).status == 403, path
+    d = viewer("GET", "/api/peer/news").json
+    assert chat in [r["id"] for r in d["chats"]] and d["all"]
+    assert not {"account", "resume_path", "mode"} & set(d["chats"][0])
+    assert viewer("GET", f"/api/peer/chats/{chat}/events").status == 200
+    for method in ("POST", "PATCH", "DELETE", "PUT"):
+        assert viewer(method, f"/api/peer/chats/{chat}/events", {}).status == 405
+
+
+def test_codes_are_for_one_kind_of_device(anon, code):
+    view = code(role="view")
+    assert anon("GET", "/pair?code=" + view).status == 401                  # a link for looking on opens no browser
+    assert anon("POST", "/api/peer/pair", {"code": code()}).status == 403    # and the other way round
+    assert anon("POST", "/api/peer/pair", {"code": view}).status == 200
+    assert anon("POST", "/api/peer/pair", {"code": view}).status == 403
+
+
+def test_other_accounts_are_not_shown(anon, code, chat):
+    c = Client()
+    c.cookie = "parachute=" + anon("POST", "/api/peer/pair", {"code": code(role="view", account="two")}).json["token"]
+    assert c("GET", "/api/peer/news").json["chats"] == []
+    assert c("GET", f"/api/peer/chats/{chat}/events").status == 404
+    assert c("GET", f"/api/peer/chats/{chat}/transcript").status == 404
+
+
+def test_news_sends_only_what_changed(api, viewer, chat, tmp_path):
+    other = api("POST", "/api/sessions", {"cwd": str(tmp_path)}).json["id"]
+    ver = viewer("GET", "/api/peer/news").json["ver"]
+    api("PATCH", f"/api/sessions/{chat}", {"title": "Renamed"})
+    d = viewer("GET", f"/api/peer/news?ver={ver}").json
+    assert not d["all"] and [(r["id"], r["title"]) for r in d["chats"]] == [(chat, "Renamed")]
+    api("DELETE", f"/api/sessions/{other}")
+    assert viewer("GET", f"/api/peer/news?ver={d['ver']}").json["gone"] == [other]
+
+
+def test_unpairing_ends_it_and_leaving_too(api, viewer):
+    assert viewer("POST", "/api/peer/leave", {}).status == 200
+    assert viewer("GET", "/api/peer/news").status == 401
+
+
+def test_only_tailnet_addresses(api):
+    for link in ("http://127.0.0.1:8830/connect#" + "a" * 32, "https://evil.example/connect#" + "a" * 32,
+                 "http://x.ts.net.evil.example/connect#" + "a" * 32, "http://x.ts.net@evil.example/connect#" + "a" * 32, "http://a.b.ts.net:8831"):
+        assert api("POST", "/api/devices", {"op": "connect", "link": link}).status == 400, link
+    assert peers.HOST.fullmatch("http://pc.tail1.ts.net:8831/connect#" + "a" * 32)
+
+
+@pytest.fixture
+def here(tmp_path):
+    db = Store(tmp_path / "here.db")
+    m = Manager(db, Hub(), "claude")
+    return SimpleNamespace(db=db, mgr=m, peers=peers.Peers(db))
+
+
+def test_look_and_copy(api, code, here, tmp_path, monkeypatch):
+    """The whole way: connect by link, read, copy the history here, carry on from it."""
+    monkeypatch.setattr(peers, "HOST", re.compile(r"(http://127\.0\.0\.1:\d+)(?:/connect#([\w-]{20,60}))?"))
+    monkeypatch.setattr(peers, "FORKS", tmp_path / "forks")
+    old = str(uuid.uuid4())
+    folder = tmp_path / "work"
+    folder.mkdir()
+    # a finished conversation on the other computer, brought in from its Claude Code history
+    sid = api("POST", "/api/sessions", {"cwd": str(folder)}).json["id"]
+    log = tmp_path / f"{old}.jsonl"
+    log.write_text('{"type":"user"}\n{"type":"assistant"}\n{"half', "utf-8")
+    c = sqlite3.connect(DATA + "/parachute.db", timeout=10)
+    c.execute("update sessions set title='Tides', started=1, resume_path=?, context=1234 where id=?", (str(log), sid))
+    for n, e in enumerate(({"t": "user", "text": "hi", "images": ["a.png"]}, {"t": "tool", "id": "T", "name": "Bash", "input": {}}), 1):
+        c.execute("insert into events values(?,?,1,?)", (sid, n, json.dumps(e)))
+    c.commit()
+    c.close()
+
+    async def go():
+        app = web.Application()
+        app["peers"], app["mgr"] = here.peers, here.mgr
+        pid = await here.peers.connect(f"http://127.0.0.1:{PORT}/connect#{code(role='view')}")
+        with pytest.raises(ValueError):
+            await here.peers.connect(f"http://127.0.0.1:{PORT}/connect#{code(role='view')}")
+        req = lambda **k: SimpleNamespace(app=app, match_info={"peer": pid, **k}, query={})
+        got = json.loads((await peers.look(req(what="news"))).body)
+        assert "Tides" in [r["title"] for r in got["chats"]]
+
+        async def body():
+            return {"sid": sid}
+        r = req()
+        r.json = body
+        row = json.loads((await peers.copy(r)).body)["row"]
+        folder.rename(tmp_path / "moved")                     # a folder this computer does not have
+        assert json.loads((await peers.copy(r)).body) == {"folder": str(folder)}
+        await here.peers.drop(pid)
+        await here.peers.close()
+        return row
+    row = asyncio.run(go())
+    assert row["id"] != sid and row["title"] == "Tides" and row["context"] == 1234 and not row["started"]
+    full = here.db.one("select * from sessions where id=?", row["id"])
+    assert Path(full["fork_from"]).read_text() == '{"type":"user"}\n{"type":"assistant"}\n'
+    evs = here.db.events(row["id"])
+    assert evs[0]["images"] == [] and [e["t"] for e in evs] == ["user", "tool", "done", "notice"]
+    assert here.peers.listing() == []
+
+
+def test_a_phone_sees_its_own_account_only(tmp_path):
+    db = Store(tmp_path / "t.db")
+    db.set("accounts", [{"id": "main", "name": "Main", "dir": str(tmp_path)}, {"id": "two", "name": "Two", "dir": str(tmp_path)}])
+    db.adopt("two")
+    hub = Hub()
+    m = Manager(db, hub, "claude")
+    a, b = m.create(tmp_path)["id"], m.create(tmp_path, "two")["id"]
+
+    async def go():
+        desk, phone = hub.add("desk"), hub.add("phone", "two")
+        read = lambda c: [json.loads(c.q.get_nowait()) for _ in range(c.q.qsize())]
+        m.push_session(a), m.push_session(b)
+        assert [x["row"]["id"] for x in read(desk)] == [a, b] and [x["row"]["id"] for x in read(phone)] == [b]
+        hub.send(ch="live", sid=b, d="x")
+        assert not read(desk) and not read(phone)                        # nobody has it on screen
+        phone.watch = {a, b}
+        hub.send(ch="live", sid=a, d="x"), hub.send(ch="live", sid=b, d="y")
+        assert [x["d"] for x in read(phone)] == ["y"]
+        t = WHO.set("two")
+        try:
+            assert [r["id"] for r in m.views()] == [b] and m.account == "two"
+            db.set("theme", "phone-theme")
+            assert m.view(m.create(tmp_path)["id"])["account"] == "two"
+            assert [x["id"] for x in db.settings()["accounts"]] == ["two"]
+        finally:
+            WHO.reset(t)
+        read(desk), read(phone)
+        m.tell_settings()
+        assert read(desk)[0]["settings"]["theme"] != "phone-theme" and read(phone)[0]["settings"]["theme"] == "phone-theme"
+        await m.get(b).configure(account="main")                         # moved away: the phone drops it
+        assert [x["ch"] for x in read(phone)] == ["gone"]
+    asyncio.run(go())
+
+
+def test_waiting_for_news(tmp_path):
+    async def go():
+        hub = Hub()
+        hub.owner = lambda sid: sid[0]
+        v = hub.ver
+        assert hub.news("a", 0) is None and hub.news("a", v + 9) is None and hub.news("a", v) == []
+        w = asyncio.ensure_future(hub.wait("a", v, 5))
+        await asyncio.sleep(0.01)
+        hub.send(ch="session", sid="b1")                                 # another account's chat wakes nobody
+        await asyncio.sleep(0.01)
+        assert not w.done()
+        hub.send(ch="live", sid="a1", d="word")
+        await asyncio.sleep(0.01)
+        assert not w.done()
+        hub.send(ch="session", sid="a1")
+        await asyncio.wait_for(w, 1)
+        assert hub.news("a", v) == ["a1"]
+        await asyncio.wait_for(hub.wait("a", hub.ver, 0.05), 1)
+    asyncio.run(go())

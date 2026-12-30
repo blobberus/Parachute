@@ -5,13 +5,14 @@ import pytest
 
 from server import sessions
 from server.db import Store
+from server.hub import Hub
 
 
 @pytest.fixture
 def m(tmp_path):
     db = Store(tmp_path / "t.db")
     db.set("accounts", [{"id": "main", "name": "Main", "dir": str(tmp_path / "a")}, {"id": "two", "name": "Two", "dir": str(tmp_path / "b")}])
-    return sessions.Manager(db, SimpleNamespace(send=lambda **k: None), "claude")
+    return sessions.Manager(db, Hub(), "claude")
 
 
 def test_chats_stay_with_their_account(m, tmp_path):

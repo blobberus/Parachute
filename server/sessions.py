@@ -441,7 +441,11 @@ class Session:
 
     async def configure(self, **f):
         """Change model, effort, mode, lean or account. Live where the CLI allows it."""
+        old = self.m.owner(self.id)
         self.m.db.update(self.id, **f)
+        if f.get("account", old) != old:
+            self.m.owners.pop(self.id, None)
+            self.m.hub.send(old, ch="gone", sid=self.id)          # its old account's phones no longer list it
         if not (self.proc and self.proc.returncode is None):
             return
         if "lean" in f:
@@ -465,7 +469,8 @@ class Session:
 class Manager:
     def __init__(self, db, hub, claude):
         self.db, self.hub, self.claude = db, hub, claude
-        self.open = {}
+        self.open, self.owners = {}, {}
+        hub.owner = self.owner
         self.catalog = {"models": [], "commands": [], "agents": []}
 
     def account_dir(self, aid):
@@ -484,8 +489,22 @@ class Manager:
         """Shows another account's chats, tabs and settings. Chats stay with their account and keep working."""
         self.account_dir(aid)
         self.db.set("account", aid)
-        self.hub.send(ch="settings", settings=self.db.settings())
-        self.hub.send(ch="account", id=aid)
+        self.tell_settings()
+        self.hub.send("", ch="account", id=aid)
+
+    def owner(self, sid):
+        """The account of a chat. Kept in memory, as it is asked for every word that streams."""
+        if sid not in self.owners:
+            r = self.db.one("select account from sessions where id=?", sid)
+            if not r:
+                return ""
+            self.owners[sid] = r["account"]
+        return self.owners[sid]
+
+    def tell_settings(self):
+        """Every device hears about its own account's settings."""
+        for a in {c.account for c in self.hub.clients.values()}:
+            self.hub.send(a, ch="settings", settings=self.db.settings(a))
 
     def config_dir(self, aid):
         return Path(self.account_dir(aid) or Path.home() / ".claude")
@@ -505,6 +524,7 @@ class Manager:
                 KEPT.mkdir(exist_ok=True)
                 self.db.update(row["id"], resume_path=str(shutil.copy2(path, KEPT / path.name)))
             self.db.update(row["id"], account="main")
+            self.owners.pop(row["id"], None)
 
     def learn(self, info):
         cat = {"models": info.get("models", []),
@@ -529,6 +549,7 @@ class Manager:
         self.account_dir(account)
         sid = sid or str(uuid.uuid4())
         now = time.time()
+        self.owners.pop(sid, None)
         g = lambda k: self.db.get(k, account)
         self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,created,updated,started) "
                     "values(?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
@@ -591,19 +612,40 @@ class Manager:
             if e["status"] == "running":
                 self.db.add_event(sid, {**{k: v for k, v in e.items() if k not in ("seq", "ts")}, "status": "stopped"})
 
+    def receive(self, new, src, events, cwd, path, where):
+        """A chat copied from another computer: its whole history, to carry on from here."""
+        self.create(cwd, "", src["title"], sid=new)
+        self.db.update(new, fork_from=str(path), context=src["context"], window=src["window"])
+        rows = [(new, e.pop("seq"), e.pop("ts"), json.dumps({**e, "images": []} if e["t"] == "user" else e, ensure_ascii=False))
+                for e in events]                                       # the pictures stay on the other computer
+        self.db.run("begin")                                           # one write to disk instead of thousands
+        self.db.c.executemany("insert into events values(?,?,?,?)", rows)
+        self.db.run("commit")
+        self.settle(new)
+        self.db.add_event(new, {"t": "notice", "text": f"Copied from \u201c{src['title']}\u201d on {where}. What you write here stays here."})
+        self.push_session(new)
+        return self.view(new)
+
+    def listed(self, sid, account):
+        """Whether an account's list has this chat: not deleted, archived or moved away."""
+        return bool(self.db.one("select 1 x from sessions where id=? and account=? and archived=0", sid, account))
+
     def view(self, sid):
-        row = self.db.one("select * from sessions where id=?", sid)
-        s = self.open.get(sid)
+        return self.dress(self.db.one("select * from sessions where id=?", sid), self.db.totals(sid))
+
+    def dress(self, row, totals):
+        s = self.open.get(row["id"])
         row["status"] = s.status if s else "idle"
         row.pop("seed"), row.pop("fork_from")
         row["agents"] = len(s.agents) if s else 0
-        row["totals"] = self.db.totals(sid)
+        row["totals"] = totals
         return row
 
     def views(self):
         """The newest 200 of each account, so a busy one does not push out the chats of another."""
-        return [self.view(r["id"]) for a in self.db.get("accounts") for r in
-                self.db.all("select id from sessions where archived=0 and account=? order by pinned desc, updated desc limit 200", a["id"])]
+        spent, none = self.db.all_totals(), dict.fromkeys(("input", "output", "cache_read", "cache_write", "cost"), 0)
+        return [self.dress(r, spent.get(r["id"], none)) for a in self.db.settings()["accounts"] for r in
+                self.db.all("select * from sessions where archived=0 and account=? order by pinned desc, updated desc limit 200", a["id"])]
 
     def push_session(self, sid):
         self.hub.send(ch="row", row=self.view(sid))

@@ -32,7 +32,7 @@ def test_settings_are_checked(api):
 def test_window_replaces_its_old_sign_in(anon, code, api):
     for _ in range(3):
         anon("GET", "/pair?code=" + code(window=True))
-    names = [d["name"] for d in api("GET", "/api/phone").json["devices"]]
+    names = [d["name"] for d in api("GET", "/api/devices").json["devices"]]
     assert names.count("Parachute window") == 1
 
 

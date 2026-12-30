@@ -13,16 +13,16 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, files, gitops, history, images, limits, office, phone, projects, skills, slides, voice
+from . import agents, ask, files, gitops, history, images, limits, office, peers, phone, projects, skills, slides, voice
 from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, PORT, THEMES, USER_THEMES, VENDOR, WEB)
-from .db import Store
+from .db import WHO, Store
 from .hub import Hub
 from .phone import WINDOW
 from .sessions import MODES, Manager
 from .terminal import Terminals
 
 COOKIE = "parachute"
-OPEN_PATHS = {"/pair", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/api/health",
+OPEN_PATHS = {"/pair", "/connect", "/api/peer/pair", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/api/health",
               "/api/launch"}
 routes = web.RouteTableDef()
 json_out = lambda d, **k: web.json_response(d, dumps=lambda o: json.dumps(o, ensure_ascii=False), **k)
@@ -37,10 +37,17 @@ async def guard(req, handler):
     if req.host not in allowed:                                  # DNS rebinding
         return web.Response(status=421, text="Unknown host")
     raw = req.path.startswith("/raw/")
-    if not raw and req.path not in OPEN_PATHS and not app["auth"].check(req.cookies.get(COOKIE)):
-        if req.path == "/":
-            return web.FileResponse(WEB / "locked.html", status=401)
-        return web.Response(status=401, text="Not signed in")
+    if not raw and req.path not in OPEN_PATHS:
+        req["device"] = d = app["auth"].check(req.cookies.get(COOKIE))
+        if not d:
+            if req.path == "/":
+                return web.FileResponse(WEB / "locked.html", status=401)
+            return web.Response(status=401, text="Not signed in")
+        if (d["role"] == "view") != req.path.startswith("/api/peer/"):        # another computer only looks at chats
+            return json_out({"error": "This device can only look at chats."}, status=403)
+        WHO.set(d["account"])
+        if d["account"] and req.path.startswith("/api/sessions/") and req.match_info.get("id", "new") != "new":
+            mine(app, req.match_info["id"])
     origin = req.headers.get("Origin")
     if origin and (req.method not in ("GET", "HEAD") or req.headers.get("Upgrade")):
         if urlsplit(origin).netloc != req.host:                  # another site driving this one
@@ -63,6 +70,13 @@ async def guard(req, handler):
     return res
 
 
+def mine(app, sid):
+    """A device sees the chats of its own account. This keeps accounts apart; it is not a wall around a full device,
+    which can open a terminal."""
+    if WHO.get() and app["mgr"].owner(sid) != WHO.get():
+        raise web.HTTPNotFound(text="Not found")
+
+
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
        "font-src 'self' data:; media-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; "
        "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -75,13 +89,20 @@ async def index(req):
 
 @routes.get("/pair")
 async def pair(req):
-    token = req.app["auth"].redeem(req.query.get("code", ""))
+    code = req.query.get("code", "")
+    named = req.app["auth"].codes.get(code, (0, ""))[1]
+    token = req.app["auth"].redeem(code, called=phone.kind(req.headers.get("User-Agent", "")) if named == "Phone" else "")
     if not token:
         return web.FileResponse(WEB / "locked.html", status=401)
     # A Strict cookie set on a redirect from a QR scan is not sent on that redirect, so land via a page.
     page = web.Response(content_type="text/html", text='<!doctype html><meta http-equiv="refresh" content="0;url=/">')
     page.set_cookie(COOKIE, token, max_age=400 * 86400, httponly=True, samesite="Strict", path="/")
     return page
+
+
+@routes.get("/connect")
+async def connect_page(req):
+    return web.Response(text="This link is for another computer. Paste it in Parachute there: Devices, Connect a computer.")
 
 
 @routes.get("/api/health")
@@ -99,6 +120,8 @@ async def launch(req):
     if b.get("stop"):
         asyncio.get_running_loop().call_later(0.2, req.app["stop"].set)
         return json_out({})
+    if b.get("role") == "view":
+        return json_out({"code": req.app["auth"].code("Computer", 60, "view", b.get("account") or "main")})
     return json_out({"code": req.app["auth"].code(WINDOW if b.get("window") else "This computer", 60),
                      "keep": req.app["db"].get("keep_running")})
 
@@ -118,7 +141,7 @@ async def boot(req):
     m = a["mgr"]
     return json_out({"settings": a["db"].settings(), "sessions": m.views(), "themes": themes(),
                      "projects": await off(projects.listing), "catalog": m.catalog, "terms": a["terms"].view(),
-                     "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES})
+                     "peers": a["peers"].listing(), "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES})
 
 
 @routes.patch("/api/settings")
@@ -131,9 +154,8 @@ async def set_settings(req):
         if not isinstance(v, type(DEFAULTS[k])) and not (isinstance(v, (int, float)) and isinstance(DEFAULTS[k], int)):
             raise ValueError(f"Wrong type for {k}")
         req.app["db"].set(k, v)
-    s = req.app["db"].settings()
-    req.app["hub"].send(ch="settings", settings=s)
-    return json_out(s)
+    req.app["mgr"].tell_settings()
+    return json_out(req.app["db"].settings())
 
 
 @routes.put("/api/themes/{id}")
@@ -195,7 +217,7 @@ async def add_account(req):
     d.mkdir(parents=True)
     db.set("accounts", [*db.get("accounts"), {"id": aid, "name": name, "dir": str(d)}])
     db.adopt(aid)
-    req.app["hub"].send(ch="settings", settings=db.settings())
+    req.app["mgr"].tell_settings()
     return json_out({"id": aid, "term": req.app["terms"].open("login", str(Path.home()), str(d)).id})
 
 
@@ -206,13 +228,15 @@ async def edit_account(req):
         return json_out({"term": req.app["terms"].open("login", str(Path.home()), req.app["mgr"].account_dir(aid)).id})
     db.set("accounts", [{**a, "name": b["name"].strip()[:40] or a["name"]} if a["id"] == aid else a
                         for a in db.get("accounts")])
-    req.app["hub"].send(ch="settings", settings=db.settings())
+    req.app["mgr"].tell_settings()
     return json_out({})
 
 
 @routes.post("/api/accounts/{id}/use")
 async def use_account(req):
     m, aid = req.app["mgr"], req.match_info["id"]
+    if WHO.get():
+        raise PermissionError("This device belongs to one account. Move it under Devices on the computer.")
     a = next((a for a in m.db.get("accounts") if a["id"] == aid), None)
     if not a:
         raise ValueError("That account is no longer here.")
@@ -242,7 +266,10 @@ async def drop_account(req):
     if d.exists() and d.parent == ACCOUNTS:
         from send2trash import send2trash
         await off(send2trash, str(d))
-    req.app["hub"].send(ch="settings", settings=db.settings())
+    for x in db.all("select hash from devices where account=?", aid):
+        drop_device(req.app, x["hash"])
+    db.run("delete from peers where account=?", aid)
+    m.tell_settings()
     return json_out({})
 
 
@@ -392,6 +419,7 @@ async def quick(req):
         await res.write((json.dumps(o, ensure_ascii=False) + "\n").encode())
     try:
         if b.get("side"):                       # answered with the conversation's own context
+            mine(req.app, b["side"])
             s = m.get(b["side"])
             q = f"About this passage:\n\n{b['text'][:20000]}\n\n{b['question']}" if b.get("text") else b["question"]
             await out(d=await s.side(q))
@@ -697,32 +725,60 @@ async def plan_limits(req):
     return json_out({"accounts": await req.app["limits"].get("fresh" in req.query), "today": today})
 
 
-# ---- phone ------------------------------------------------------------------
-@routes.get("/api/phone")
-async def phone_state(req):
-    a = req.app
-    return json_out({"link": await off(phone.link),
-                     "devices": a["db"].all("select hash,name,created,seen from devices order by seen desc")})
+# ---- devices ----------------------------------------------------------------
+def drop_device(app, k):
+    app["auth"].revoke(k)
+    app["hub"].kick(k)
 
 
-@routes.post("/api/phone")
-async def phone_act(req):
+@routes.get("/api/devices")
+async def devices(req):
+    """Paired phones and computers, the other computers this one looks at, and the link that carries both."""
+    a, me = req.app, WHO.get()
+    link = await off(phone.link)
+    there = link.pop("others", {})
+    return json_out({"link": link, "me": req["device"]["hash"],
+                     "peers": [{**p, "online": there.get(urlsplit(p["url"]).hostname, False)} for p in a["peers"].listing()],
+                     "devices": a["db"].all("select hash,name,created,seen,role,account from devices "
+                                            "where ?='' or account=? order by seen desc", me, me)})
+
+
+@routes.post("/api/devices")
+async def device_act(req):
     a, b = req.app, await req.json()
-    if b["op"] == "link":
+    op, db = b["op"], a["db"]
+    if op == "link":
         st = await off(phone.enable, bool(b["on"]))
-        a["db"].set("allowed_hosts", [st["host"]] if st.get("on") else [])
+        db.set("allowed_hosts", [st["host"]] if st.get("on") else [])
         return json_out(st)
-    if b["op"] == "code":
+    if op == "code":
         st = await off(phone.link)
         if not st.get("on"):
-            raise ValueError("Turn on the phone link first.")
-        a["db"].set("allowed_hosts", [st["host"]])
-        url = f"{'https' if st.get('https') else 'http'}://{st['host']}/pair?code={a['auth'].code('Phone')}"
+            raise ValueError("Turn on the link first.")
+        db.set("allowed_hosts", [st["host"]])
+        me = a["mgr"].account
+        if b.get("role") == "view":
+            return json_out({"url": f"{st['url']}/connect#{a['auth'].code('Computer', role='view', account=me)}"})
+        url = f"{st['url']}/pair?code={a['auth'].code('Phone', account=me)}"
         return json_out({"url": url, "qr": phone.qr(url)})
-    if b["op"] == "revoke":
-        a["auth"].revoke(b["hash"])
-        return json_out({})
-    raise ValueError("Unknown operation")
+    if op == "revoke":
+        drop_device(a, b["hash"])
+    elif op == "rename":
+        a["auth"].change(b["hash"], name=b["name"].strip()[:60] or "Device")
+    elif op == "move":
+        a["mgr"].account_dir(b["account"])
+        a["auth"].change(b["hash"], account=b["account"])
+        a["hub"].kick(b["hash"])                              # it reconnects and loads the other account's chats
+    elif op == "connect":
+        return json_out({"id": await a["peers"].connect(b["link"])})
+    elif op == "peer_rename":
+        a["peers"].one(b["id"])
+        db.run("update peers set name=? where id=?", b["name"].strip()[:60] or "Computer", b["id"])
+    elif op == "peer_drop":
+        await a["peers"].drop(b["id"])
+    else:
+        raise ValueError("Unknown operation")
+    return json_out({})
 
 
 # ---- terminals --------------------------------------------------------------
@@ -745,7 +801,7 @@ async def end_term(req):
 @routes.get("/ws/term/{id}")
 async def term_ws(req):
     t = req.app["terms"].items[req.match_info["id"]]
-    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4_000_000)
+    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4_000_000, compress=away(req))
     await ws.prepare(req)
     q = asyncio.Queue()
     if t.buf:
@@ -784,13 +840,13 @@ async def term_ws(req):
 @routes.get("/ws")
 async def live(req):
     a = req.app
-    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=40_000_000)
+    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=40_000_000, compress=away(req))
     await ws.prepare(req)
-    q = a["hub"].add(ws)
+    c = a["hub"].add(ws, WHO.get(), req["device"]["hash"])
 
     async def pump():
         while True:
-            await ws.send_str(await q.get())
+            await ws.send_str(await c.q.get())
     task = asyncio.ensure_future(pump())
     try:
         async for msg in ws:
@@ -798,6 +854,15 @@ async def live(req):
                 continue
             b = json.loads(msg.data)
             try:
+                if b["do"] == "watch":                          # the chats on its screen, none while it is hidden
+                    new = set(b["sids"]) - c.watch
+                    c.watch = set(b["sids"])
+                    for sid in new:                             # what was written so far of a reply in progress
+                        if (s := a["mgr"].open.get(sid)) and s.live and WHO.get() in ("", a["mgr"].owner(sid)):
+                            a["hub"].put(ws, c, json.dumps({"ch": "live", "sid": sid, "start": s.live["kind"], "name": s.live["name"],
+                                                            "d": s.live["text"]}, ensure_ascii=False))
+                    continue
+                mine(a, b["sid"])
                 s = a["mgr"].get(b["sid"])
                 if b["do"] == "send":
                     asyncio.ensure_future(s.send(b.get("text", ""), b.get("images") or (), b.get("refs") or ()))
@@ -805,7 +870,7 @@ async def live(req):
                     asyncio.ensure_future(s.interrupt())
                 elif b["do"] == "answer":
                     s.answer(b["rid"], bool(b["allow"]), b.get("message", ""), b.get("updated"), bool(b.get("always")))
-            except (KeyError, ValueError) as e:
+            except (KeyError, ValueError, web.HTTPNotFound) as e:
                 await ws.send_str(json.dumps({"ch": "error", "text": f"{e}"}))
     finally:
         a["hub"].drop(ws)
@@ -814,6 +879,11 @@ async def live(req):
 
 
 # ---- app --------------------------------------------------------------------
+def away(req):
+    """Whether the answer crosses a network. On this computer compressing only costs time."""
+    return req.host.split(":")[0] not in ("127.0.0.1", "localhost")
+
+
 @web.middleware
 async def static_cache(req, handler):
     res = await handler(req)
@@ -836,9 +906,11 @@ def make_app():
     m.catalog = db.get("catalog") or m.catalog
     app["limits"] = limits.Limits(m)
     app["terms"] = Terminals(app["hub"], claude)
+    app["peers"] = peers.Peers(db)
     app["stop"] = asyncio.Event()
     skills.ensure()
     app.add_routes(routes)
+    app.add_routes(peers.routes)
     app.router.add_static("/js", WEB / "js")
     app.router.add_static("/css", WEB / "css")
     app.router.add_static("/vendor", VENDOR)
@@ -850,6 +922,7 @@ def make_app():
         yield
         t.cancel()
         app["terms"].close()
+        await app["peers"].close()
         await m.close()
     app.cleanup_ctx.append(life)
     return app

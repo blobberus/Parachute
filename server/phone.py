@@ -26,39 +26,56 @@ class Auth:
             LAUNCH_KEY.write_text(secrets.token_urlsafe(32))
         self.key = LAUNCH_KEY.read_text().strip()
 
-    def code(self, name, life=CODE_LIFE):
+    def code(self, name, life=CODE_LIFE, role="full", account=""):
         now = time.time()
         self.codes = {c: v for c, v in self.codes.items() if v[0] > now}
         c = secrets.token_urlsafe(24)
-        self.codes[c] = (now + life, name)
+        self.codes[c] = (now + life, name, role, account)
         return c
 
-    def redeem(self, code):
-        exp, name = self.codes.pop(code, (0, ""))
-        if exp < time.time():
+    def redeem(self, code, role="full", called=""):
+        """A code for looking on is refused where a full one is asked for, and stays usable."""
+        exp, name, kind, account = self.codes.get(code, (0, "", "", ""))
+        if exp < time.time() or kind != role:
             return None
+        del self.codes[code]
         token = secrets.token_urlsafe(32)
         if name == WINDOW:                       # each start signs in afresh, so drop the last one
             self.known.clear()
             self.db.run("delete from devices where name=?", name)
-        self.db.run("insert into devices values(?,?,?,?)", h(token), name, time.time(), time.time())
+        self.db.run("insert into devices(hash,name,created,seen,role,account) values(?,?,?,?,?,?)",
+                    h(token), called[:60] or name, time.time(), time.time(), role, account)
         return token
 
     def check(self, token):
+        """The device a token belongs to, or None. Asked on every request, so remembered for 5 minutes."""
         if not token:
-            return False
+            return None
         k = h(token)
-        if time.time() - self.known.get(k, 0) < 300:
-            return True
-        if not self.db.one("select 1 x from devices where hash=?", k):
-            return False
-        self.known[k] = time.time()
-        self.db.run("update devices set seen=? where hash=?", time.time(), k)
-        return True
+        at, d = self.known.get(k, (0, None))
+        if time.time() - at < 300:
+            return d
+        d = self.db.one("select hash, name, role, account from devices where hash=?", k)
+        if d:
+            self.known[k] = time.time(), d
+            self.db.run("update devices set seen=? where hash=?", time.time(), k)
+        return d
 
     def revoke(self, k):
         self.known.pop(k, None)
         self.db.run("delete from devices where hash=?", k)
+
+    def change(self, k, **f):
+        self.known.pop(k, None)
+        for col in ("name", "account"):
+            if col in f:
+                self.db.run(f"update devices set {col}=? where hash=?", f[col], k)
+
+
+def kind(agent):
+    """What to call a device, from its browser's own description."""
+    return next((n for n in ("iPhone", "iPad", "Android") if n in agent), "Mac" if "Macintosh" in agent else
+                "Windows browser" if "Windows" in agent else "Phone")
 
 
 def _ts(*a, timeout=20):
@@ -79,9 +96,12 @@ def link():
         serve = json.loads(_ts("serve", "status", "--json") or "{}")
     except (RuntimeError, KeyError, ValueError, subprocess.TimeoutExpired) as e:
         return {"available": False, "on": False, "why": str(e)}
-    return {"available": bool(name), "on": str(SERVE_PORT) in (serve.get("TCP") or {}),
-            "host": f"{name}:{SERVE_PORT}",
-            "https": (serve.get("TCP") or {}).get(str(SERVE_PORT), {}).get("HTTPS", False),
+    port = (serve.get("TCP") or {}).get(str(SERVE_PORT)) or {}
+    host = f"{name}:{SERVE_PORT}"
+    return {"available": bool(name), "url": f"{'https' if port.get('HTTPS') else 'http'}://{host}",
+            "others": {p["DNSName"].rstrip("."): bool(p.get("Online")) for p in (st.get("Peer") or {}).values() if p.get("DNSName")},
+            "on": str(SERVE_PORT) in (serve.get("TCP") or {}),
+            "host": host, "https": port.get("HTTPS", False),
             "certs": bool(st.get("CertDomains"))}
 
 
