@@ -36,7 +36,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
 - **Git and GitHub.** Stage, commit, publish, read and open pull requests.
 - **Accounts.** Each keeps its own sign-in, so switching never signs you out. Each has its own chats, tabs, theme, chat defaults and usage counts. One button in the status line switches, and work on the other account carries on.
-- **Devices.** Use it from your phone or iPad, and look at the chats on your other computers and copy them here to continue.
+- **Devices.** Use it from your phone or iPad, and see the chats on your other computers, copy them here, or work there in full if that computer allows it.
 - **Notifications.** When Claude has a question, finishes, or you asked to be pinged. Choose which in Settings.
 - **Autocontinue.** One button under the message box carries on by itself once a usage limit resets.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.
@@ -58,6 +58,7 @@ Notifications and the microphone button need HTTPS: turn on HTTPS Certificates i
 in Devices off and on, and pair again at the new address.
 
 A second computer with Parachute gives you a link under **Settings, Devices, Let a computer look at this one**. Paste it here under **Connect a computer** to read its chats.
+To work on it from here too, choose **Full control** under **What other computers may do here**, on that computer.
 
 ## Privacy
 

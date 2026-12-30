@@ -70,6 +70,28 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 42. Hide the sidebar with a button (2026-12-30)
+A button at the top of the sidebar hides it, so the chat gets the whole window. One at the left of the tabs and one in the status
+line bring it back. Ctrl+B still works. Remembered on each device.
+- Files: `web/js/explorer.js`, `web/js/layout.js`, `web/js/main.js`, `web/js/keys.js`, `web/js/util.js`, `web/css/app.css`
+- Check: `toggleSide` in `web/js/explorer.js`; `showside` in `web/js/layout.js`
+- Commits: `1766b97` `aeb246d`
+
+### 41. Commands in one line, your message at the top (2026-12-30)
+Commands, reads and searches in a row are one closed line, such as "3 commands", that opens to each command and its output. Changes to
+files, agents and questions keep their own line. Your message stays at the top in one line while you scroll through its answer.
+- Files: `web/js/chat.js`, `web/css/app.css`
+- Check: `tally` in `web/js/chat.js`; `pinned` in `web/js/chat.js`
+- Commits: `1766b97`
+
+### 40. Full control of another computer (2026-12-30)
+Settings, Devices, What other computers may do here: view only, or full control. It is set on the computer that is used, and works at
+once. With full control the whole window works on that computer: chats, files, Git, terminals. Devices and further computers stay out.
+Both computers need this version.
+- Files: `server/peers.py`, `server/app.py`, `server/config.py`, `web/js/util.js`, `web/js/devices.js`, `web/js/store.js`, `web/js/notify.js`, `web/js/main.js`, `tests/test_devices.py`
+- Check: `peer_control` in `server/config.py`; `relay` in `server/peers.py`; `remote` in `web/js/util.js`
+- Commits: `76588b5` `ad02c90`
+
 ### 39. Fold the files away (2026-12-30)
 The arrow beside the folder's name in the sidebar, or Space then E, hides the file list and gives its room to the chats. Remembered.
 - Files: `web/js/explorer.js`, `web/js/palette.js`, `web/js/links.js`, `web/css/app.css`

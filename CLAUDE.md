@@ -41,7 +41,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
 | Settings, Devices: pairing, links, the Tailscale switch | `devicesPage` in `web/js/devices.js`, `server/phone.py` |
-| Chats of other computers | `server/peers.py`, `far` in `devices.js`, `receive` in `sessions.py` |
+| Chats of other computers, full control | `server/peers.py`, `far` and `useDevice` in `devices.js`, `receive` in `sessions.py` |
+| Steps folded into one line, the message kept at the top | `fold`, `tally`, `pin` in `chat.js` |
 | Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js` |
 | Claude's questions | `web/js/question.js` |
 | Autocontinue | `carry_on` in `sessions.py`, `.auto` in `chat.js` |
@@ -105,8 +106,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - One account is in use (`kv.account`), and a chat belongs to one account (`sessions.account`). `Manager.use` changes only what is on show; nothing is stopped. The page knows every chat, so a hidden one can ask for an answer, but lists `myChats()`. Tabs are kept per account in `layout.js` (`use`, `away`), with their views alive. Moving a chat by hand restarts its process on the new account at its next message. Usage is booked to `ran_as`, the account that really answered.
 - A web page tab is a second WebView2 control laid over its tab, in the window's own browser process with a separate profile (`web`), so sites never get Parachute's cookie. It covers anything HTML draws, so it hides while a menu or dialog overlaps it: add new overlays to `OVER` in `web.js`. Hidden tabs are suspended. Claude's window tool cannot open pages on purpose: an address can carry data out without a permission prompt.
 - Settings in `OWN` (`config.py`) are kept per account: Main under the plain name, others as `name@account`. `Store.get` and `set` pick the account in use. A new account starts with a copy. Usage is filtered by `turns.account`.
-- A device has a role and an account (`devices` table). `guard` puts its account in `db.WHO`; settings, chats and events follow it. `view` devices reach only `/api/peer/*`.
+- A device has a role and an account (`devices` table). `guard` puts its account in `db.WHO`; settings, chats and events follow it. `view` devices reach only `/api/peer/*`, and with the setting `peer_control` on also what `peers.may` allows.
 - Another computer is reached through the local server (`/api/peers/...`), which waits on one long poll for news, so looking on costs almost nothing. Its tabs are of kind `far`, in a tab space named `account~computer`.
+- Full control: `remote` in `util.js` holds the other computer's id for this tab (`sessionStorage.device`). `api()`, both WebSockets, pictures and previews then go through `/api/peers/<id>/to/...` and `/raw-of/<id>/...`; `home()` always means this computer. **A new request in the page must use `api`, `home`, `via` or `rawUrl`, never a bare `/api/...`**, or it reaches the wrong computer.
 - Words of a reply go only to pages that show the chat (`watch`). Hidden pages watch nothing.
 - `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping.
 - Use `every()` from `util.js` for a repeating job in the page, not `setInterval`: it rests while hidden.
@@ -153,7 +155,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at and copying chats of a second server, question cards, notifications in the window, restart after an update, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, window start, single instance and close.
 
 Not yet tried for real:
 
