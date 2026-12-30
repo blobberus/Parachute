@@ -1,0 +1,106 @@
+# Parachute: guide for agents
+
+Desktop harness around the `claude` CLI. Python server, browser interface with no build step, WebView2 window.
+Update **Status** and any table below in the same commit as the change that makes it wrong.
+
+## Rules
+
+- **The repository is public. Never commit personal information**: names, emails, account details, private paths, chats.
+  `.githooks/pre-commit` blocks secrets and the patterns in `%LOCALAPPDATA%\Parachute\private-patterns.txt`. Turn it on in a new clone with `git config core.hooksPath .githooks`.
+- Small commits, one change each. The owner's goal is 75 on a day of work, made of real changes only.
+- Priorities: speed, then token cost, then ease of use. Measure before claiming a saving.
+- Runtime state belongs in `%LOCALAPPDATA%\Parachute` (`DATA`), never here: this folder may be synced to a cloud drive.
+- No frameworks, no build step. Prefer the platform and what is already in `util.js`.
+
+## Run and check
+
+```powershell
+$py = "$env:LOCALAPPDATA\Parachute\venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File install.ps1     # set up or update
+& $py desktop.py                                         # the app
+& $py -m server.app                                      # server only, http://127.0.0.1:8830
+& $py -m pip install -r requirements-dev.txt; & $py -m pytest -q tests    # about 3 s, no tokens spent
+```
+
+For a separate copy while the real one runs, set `PARACHUTE_PORT`, `PARACHUTE_DATA` and `PARACHUTE_PROJECTS`, and copy `vendor/` into the new data folder.
+A browser needs a code first: POST `{"key": <contents of DATA/launch.key>}` to `/api/launch`, then open `/pair?code=...`.
+Static files are served fresh, so reload after a client change. Restart the server after a Python change.
+
+## Map
+
+| Want to change | Look in |
+| --- | --- |
+| Window, start and stop | `desktop.py`, `install.ps1` |
+| HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
+| Talking to `claude`, permissions, status, cost | `server/sessions.py` |
+| Settings and defaults, lean tool list | `server/config.py` |
+| Tables: sessions, events, turns, devices | `server/db.py` |
+| Highlight questions, commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` |
+| Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
+| File reading, search, previews | `server/files.py`, `web/js/viewer.js` |
+| Code editor (Monaco, light version on touch) | `web/js/editor.js` |
+| Slides, Word, Excel | `server/slides.py`, `server/office.py`, `web/js/slides.js` |
+| Git and GitHub | `server/gitops.py`, `web/js/git.js` |
+| Terminals | `server/terminal.py`, `web/js/term.js` |
+| Projects | `server/projects.py`, `web/js/projects.js` |
+| Importing earlier conversations | `server/history.py` |
+| Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
+| Usage, settings, accounts, phone pages | `web/js/panels.js` |
+| Tabs and split panes | `web/js/layout.js` |
+| Sidebar, new chats | `web/js/explorer.js` |
+| Leader keys, search | `web/js/palette.js` |
+| Status bar, phone tab bar, start screen | `web/js/main.js` |
+| Colours, effects | `web/js/theme.js`, `themes/*.conf`, `web/css/app.css` |
+| Shared state and live updates | `web/js/store.js`, `server/hub.py` |
+| DOM helpers, Markdown, menus, dialogs, icons | `web/js/util.js` |
+| Browser library versions | `server/bootstrap.py` (pinned, integrity-checked) |
+
+## How to add
+
+- **A kind of tab:** `L.register('name', { icon, open(tab, el) { ...; return { show, focus, canClose, close } } })`, then `L.open({ kind: 'name', key, title })`. Import the file in `main.js`.
+- **A file viewer:** give it a kind in `files.read`, then a branch in `draw()` in `viewer.js`.
+- **A setting:** add it to `DEFAULTS`, then a control in `panels.js`. The API accepts only known keys of the right type.
+- **A theme:** drop a kitty `.conf` in `themes/` with `## name:` and `## blurb:` lines.
+- **An effect:** a line in `FX` in `theme.js` and a `.fx-name` rule in `app.css`.
+- **A leader key:** the list in `palette.js`.
+- **A skill in the picked list:** `catalog.json`. `starter: true` puts it in the one-click set.
+- **A quick ask:** a prompt in `SYSTEM` in `ask.py`.
+
+## How it works
+
+- Each chat is one `claude -p` process speaking stream-json both ways. It starts on the first message, stops after 20 idle minutes, and resumes from its transcript.
+- Server to client: one WebSocket (`/ws`) with a `ch` field. `store.js` turns messages into events.
+- Accounts are separate `CLAUDE_CONFIG_DIR` folders. Changing a chat's account resumes the same transcript with `--allow-account-switch`.
+- Skills live in one private plugin folder passed with `--plugin-dir`, so every account has them.
+- Every request needs a device cookie from a single-use code, a known Host, and a matching Origin. Previews run in a sandbox with an opaque origin.
+- There is deliberately no way to skip permissions, and deleting goes to the Recycle Bin.
+
+## Measured, CLI 2.1.358 (one run each)
+
+- With many claude.ai connectors, after three short turns: lean tools 23k tokens of context, all tools 33k, lean without `ToolSearch` 48k. **Keep `ToolSearch` in `LEAN_TOOLS`.**
+- A quick ask has about 700 to 1,000 tokens of input.
+- Changing model in the middle of a chat reads the whole context again.
+- `result.model_usage_since_last_result` is per turn. `modelUsage` is cumulative.
+
+## Traps
+
+- Claude Code does not load CLAUDE.md in folders under the system temp folder. Test instructions elsewhere.
+- pywebview: reading `win.width` in the closing event deadlocks. `text_select=True` is needed for highlighting.
+- Never find our window by title alone. A File Explorer tab on this folder has the same title.
+- Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
+- `replaceChildren` prints `false` and `undefined`. Use `put()`.
+- iPhone Safari allows the microphone button only over HTTPS, which needs Tailscale certificates.
+- Slide pictures come from PowerPoint in a separate process. Without it the outline is shown.
+
+## Status
+
+Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone layout at 390 px, window start, single instance and close.
+
+Not yet tried for real:
+
+- [ ] Adding a second account and moving a chat to it
+- [ ] Pairing an actual iPhone over Tailscale
+- [ ] Camera and screen capture on real devices
+- [ ] Creating a pull request or posting a comment from the app
+
+Ideas, not started: tests for the interface, searching across all chats, a macOS build.
