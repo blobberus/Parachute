@@ -16,7 +16,8 @@ import win32event
 import win32gui
 import winerror
 
-from server.config import DATA, LAUNCH_KEY, NO_WINDOW, PORT, ROOT, WEB, child_env
+from server.config import DATA, LAUNCH_KEY, NO_WINDOW, PORT, ROOT, child_env
+from server.shortcut import APP_ID, ICON
 
 URL = f"http://127.0.0.1:{PORT}"
 LOG = DATA / "server.log"
@@ -59,6 +60,18 @@ def start_server():
     raise RuntimeError(f"The Parachute server did not start.\n\n{LOG.read_text('utf-8', 'replace')[-900:]}")
 
 
+def stop_server():
+    """Unless it should keep running for the phone. The window is gone, so a failure is not worth a dialog."""
+    for _ in range(3):
+        try:
+            if not shell_call()["keep"]:
+                shell_call(stop=True)
+            return
+        except (OSError, ValueError):
+            if not alive():
+                return
+
+
 class Bridge:
     """The page tells the window when a file has unsaved changes."""
     def __init__(self):
@@ -90,13 +103,6 @@ def open_window():
     return found[0] if found else None
 
 
-def set_icon(win):
-    hwnd = win.native.Handle.ToInt32()
-    for which, size in ((win32con.ICON_SMALL, 16), (win32con.ICON_BIG, 48)):
-        ico = win32gui.LoadImage(0, str(WEB / "icon.ico"), win32con.IMAGE_ICON, size, size, win32con.LR_LOADFROMFILE)
-        win32gui.SendMessage(hwnd, win32con.WM_SETICON, which, ico)
-
-
 def main():
     mutex = win32event.CreateMutex(None, False, f"Parachute-{PORT}")
     if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
@@ -104,7 +110,7 @@ def main():
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE if win32gui.IsIconic(hwnd) else win32con.SW_SHOW)
             ctypes.windll.user32.SetForegroundWindow(hwnd)    # Windows may refuse; then it only flashes
         return
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Parachute.App")
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     start_server()
     bridge = Bridge()
     win = webview.create_window(TITLE, f"{URL}/pair?code={shell_call(window=True)['code']}", js_api=bridge, text_select=True,
@@ -122,10 +128,8 @@ def main():
                                          "height": round((y2 - y) / k)}))
 
     win.events.closing += closing
-    win.events.shown += lambda: set_icon(win)
-    webview.start(private_mode=False, storage_path=str(DATA / "webview"))
-    if not shell_call()["keep"]:
-        shell_call(stop=True)
+    webview.start(private_mode=False, storage_path=str(DATA / "webview"), icon=str(ICON))
+    stop_server()
     mutex.Close()
 
 
