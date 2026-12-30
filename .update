@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 22. File links in chats open (2026-12-30)
+Fixes links that did nothing or opened the wrong file: full Windows paths, `app.py:42`, names with spaces or ending in a digit.
+A link can name a line or a folder. If several files fit, a menu asks which. The same links work in agent reports, quick
+asks, plans and documents.
+- Files: `server/files.py`, `server/app.py`, `web/js/links.js`, `web/js/util.js`, `web/js/main.js`, `web/js/chat.js`, `web/js/agents.js`, `web/js/ask.js`, `web/js/viewer.js`, `tests/test_links.py`
+- Check: `def locate` in `server/files.py`; `fileLinks` in `web/js/util.js`
+- Commits: `ca38e1e` `7f29b67`
+
 ### 21. Title bar in the theme's colours (2026-12-30)
 Windows' title bar takes the colour of the frame and changes with the theme. The panes sit right under it, and the icon and name
 show once, in the sidebar. Colours need Windows 11.
