@@ -14,7 +14,7 @@ export async function slidesView(el, f, tab) {
   };
   function draw() {
     if (!d.slides.length) { put(stage, h('p.muted', 'This deck has no slides.')); return; }
-    put(bar, h('span.muted', `Slide ${at + 1} of ${d.slides.length}`), h('span.grow'), h('small.muted', 'Click text to edit it'), d.slides[at].img && h('button', { onclick: () => emit('picture', d.slides[at].img) }, 'Circle for Claude'), ib('right', 'Present full screen', present));
+    put(bar, h('span.muted', `Slide ${at + 1} of ${d.slides.length}`), h('span.grow'), h('small.muted.hint', 'Click text to edit it'), d.slides[at].img && h('button', { onclick: () => emit('picture', d.slides[at].img) }, 'Circle for Claude'), ib('right', 'Present full screen', present));
     put(strip, ...d.slides.map((s, i) => h('button.sthumb', { class: i === at ? 'on' : '', 'aria-label': `Slide ${i + 1}`, onclick: () => { at = i; draw(); } }, h('small', String(i + 1)), s.img ? h('img', { src: s.img, alt: '', loading: 'lazy' }) : h('span', s.shapes.find(x => x.text)?.text || 'Empty'))));
     strip.children[at].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const s = d.slides[at]; note.textContent = s.notes ? 'Notes: ' + s.notes : '';
