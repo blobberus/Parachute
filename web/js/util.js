@@ -64,7 +64,7 @@ const P = {
   agents: 'M2 6h4v4H2zM10 2h4v4h-4zM10 10h4v4h-4zM6 8h2M8 4v8M8 4h2M8 12h2', term: 'M3 4l4 4-4 4M8 12h5', git: 'M5 5v6M5 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM5 14a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11 7a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11 7c0 3-6 1.5-6 4',
   usage: 'M3 13V8M8 13V3M13 13V6', skill: 'M8 2l1.8 4.2L14 8l-4.2 1.8L8 14l-1.8-4.2L2 8l4.2-1.8z',
   gear: 'M8 10.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4',
-  phone: 'M5 1.5h6v13H5zM7 12.5h2', splitr: 'M2 3h12v10H2zM8 3v10', splitd: 'M2 3h12v10H2zM2 8h12', chat: 'M2 3h12v8H7l-3 3v-3H2z',
+  phone: 'M5 1.5h6v13H5zM7 12.5h2', screen: 'M2 3h12v8H2zM5.500 13.500h5M8 11v2.500', splitr: 'M2 3h12v10H2zM8 3v10', splitd: 'M2 3h12v10H2zM2 8h12', chat: 'M2 3h12v8H7l-3 3v-3H2z',
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01', up: 'M8 13V3M4 7l4-4 4 4', stop: 'M4.5 4.5h7v7h-7z', ext: 'M9 3h4v4M13 3L7 9M11 9v4H3V5h4',
   search: 'M7 12A5 5 0 107 2a5 5 0 000 10zM11 11l3 3', right: 'M6 3l5 5-5 5', edit: 'M3 13l.500-3L11 2.5 13.5 5 6 12.5zM2 14.5h12', sun: 'M8 11a3 3 0 100-6 3 3 0 000 6zM8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15',
   reload: 'M13 8a5 5 0 11-1.5-3.6M13 2v3h-3', menu: 'M2 4h12M2 8h12M2 12h12', mic: 'M8 10a2 2 0 002-2V4a2 2 0 10-4 0v4a2 2 0 002 2zM4 8a4 4 0 008 0M8 12v2.5',

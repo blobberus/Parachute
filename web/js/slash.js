@@ -32,7 +32,8 @@ export const COMMANDS = {
   context: { hint: 'what fills the context', run: r => contextView(r.id) },
   clear: { hint: 'start fresh in the same folder', run: async r => { const s = await api('sessions', { cwd: r.cwd, account: r.account, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean }); L.open({ kind: 'chat', key: s.id, title: s.title }); } },
   skills: { hint: 'add or turn off skills', run: () => openPage('skills') },
-  settings: { hint: 'defaults, look, accounts, phone', run: () => openPage('settings') },
+  devices: { hint: 'your phone and other computers', run: () => openPage('devices') },
+  settings: { hint: 'defaults, look, accounts', run: () => openPage('settings') },
 };
 
 /** Suggestions for what is typed, or null when it is not one of ours. ctx: {row, set(text), done()} */

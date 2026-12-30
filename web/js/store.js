@@ -1,7 +1,7 @@
 // App state and the live connection. Modules subscribe with on(channel, fn).
 import { api, toast } from './util.js';
 
-export const S = { settings: {}, sessions: new Map(), themes: [], projects: [], catalog: { models: [], commands: [] }, limits: {}, today: null, terms: [], home: '', online: false };
+export const S = { settings: {}, sessions: new Map(), themes: [], projects: [], catalog: { models: [], commands: [] }, limits: {}, today: null, terms: [], peers: [], device: '', home: '', online: false };
 const subs = {};
 export const on = (ch, fn) => { (subs[ch] ||= new Set()).add(fn); return () => subs[ch].delete(fn); };
 export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
@@ -10,7 +10,10 @@ export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
 export const mine = s => s?.account === S.settings.account;
 export const myChats = () => [...S.sessions.values()].filter(mine);
 
-let ws, tries = 0, queue = [];
+let ws, tries = 0, queue = [], want = [], told = '';
+/** Tells the server which chats are on screen. Only those stream word by word, and none while the page is hidden. */
+export function watch(sids) { want = sids; tell(); }
+function tell() { const s = document.hidden ? [] : want, k = s.join(); if (ws?.readyState !== 1 || k === told) return; told = k; ws.send(JSON.stringify({ do: 'watch', sids: s })); }
 export function wsSend(o) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(o));
   else { queue.push(o); toast('Reconnecting. This will send when the link is back.'); }
@@ -22,10 +25,13 @@ export async function load() {
   emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('terms', {});
 }
 
+/** The other computers this account can look at. */
+export const loadPeers = async () => { const b = await api('peers').catch(() => []); S.peers = b; emit('peers'); };
+
 export function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   ws.onopen = async () => {
-    const again = tries > 0; tries = 0; S.online = true; emit('online');
+    const again = tries > 0; tries = 0; S.online = true; told = ''; tell(); emit('online');
     for (const m of queue.splice(0)) ws.send(JSON.stringify(m));
     if (again) { await load().catch(() => {}); emit('resync'); }
   };
@@ -46,7 +52,7 @@ export function connect() {
   };
 }
 // iOS drops the socket in the background: reconnect as soon as the app is looked at again.
-addEventListener('visibilitychange', () => { if (!document.hidden && ws?.readyState > 1) { tries = Math.max(1, tries); } });
+addEventListener('visibilitychange', () => { tell(); if (!document.hidden && ws?.readyState > 1) { tries = Math.max(1, tries); } });
 
 /** Plan limits and today's totals for every account. Reading them spends no tokens. */
 /** What an account has used today in Parachute. */

@@ -22,11 +22,14 @@ export const paneOf = tid => leaves().find(l => l.tabs.some(t => t.id === tid));
 export const activeTab = () => active?.tabs.find(t => t.id === active.cur);
 export const allTabs = () => leaves().flatMap(l => l.tabs);
 export const dirtyTabs = () => [root, ...[...away.values()].map(a => a.root)].flatMap(r => leaves(r).flatMap(l => l.tabs)).filter(t => t.dirty).length;
+/** The tabs on screen now. */
+export const seen = () => allTabs().filter(t => views.get(t.id) && !views.get(t.id).el.hidden);
 export const viewOf = tid => views.get(tid)?.api;
 const same = (a, b) => a.kind === b.kind && a.key && String(a.key).toLowerCase() === String(b.key).toLowerCase();
 
 /** Opens a tab, or shows it if it is already open. where: 'here' | 'side' | 'right' | 'down' */
 export function open(tab, where = 'here') {
+  if (space.includes('~') && !kinds[tab.kind].far) emit('gohome');       // only another computer's chats fit among its tabs
   const old = allTabs().find(t => same(t, tab));
   // An empty tab makes way for whatever is opened from it.
   const empty = tab.kind !== 'blank' && activeTab()?.kind === 'blank' ? activeTab() : null; if (empty && (where === 'side' || where === 'down')) where = 'here';
@@ -155,7 +158,7 @@ function activate(p) {
   for (const e of area().querySelectorAll(':scope > .pane')) e.classList.toggle('on', e.dataset.id === p.id);
   save(); emit('active', activeTab());
 }
-const setBox = (el, r) => Object.assign(el.style, { left: r.x + 1 + 'px', top: r.y + BAR + 'px', width: r.w - 2 + 'px', height: r.h - BAR - 1 + 'px' });
+const setBox = (el, r) => { const [x, bar] = mobile.matches ? [0, 1] : [1, BAR]; Object.assign(el.style, { left: r.x + x + 'px', top: r.y + bar + 'px', width: r.w - 2 * x + 'px', height: r.h - bar - x + 'px' }); };
 function tabEl(t, pane) {
   const k = kinds[t.kind], onNow = paneOf(t.id)?.cur === t.id && (!mobile.matches || t.id === active.cur);
   const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, draggable: !mobile.matches, title: t.path || t.title,
@@ -198,6 +201,8 @@ export function use(account, ok) {
   if (!was) { root = active = null; return restore(ok); }
   ({ root, active } = was); sweep(ok); render(); viewOf(active?.cur)?.focus?.();
 }
+/** Forgets the tabs of a computer that was disconnected. */
+export function forget(s) { const a = away.get(s); away.delete(s); for (const t of leaves(a?.root).flatMap(l => l.tabs)) { const v = views.get(t.id); v?.api?.close?.(); v?.el.remove(); views.delete(t.id); } localStorage.removeItem('parachute-layout@' + s); }
 /** Drops tabs whose chat was deleted, archived or moved to another account. */
 export function sweep(ok) {
   const gone = allTabs().filter(t => !ok(t)); if (!gone.length) return;

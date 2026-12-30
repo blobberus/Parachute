@@ -6,6 +6,7 @@ import { attach, fromBlob, markup } from './pictures.js';
 import { start as dictate } from './voice.js';
 import { slash, models, efforts, modes, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
+import { far, farEvents, farImage, farMenu, copyHere, deviceName } from './devices.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
 const abs = (cwd, p) => isAbs(p) ? p : join(cwd, p);
@@ -13,27 +14,27 @@ const SHORT = { Bash: i => i.command, PowerShell: i => i.command, Read: i => i.f
   Glob: i => i.pattern, Grep: i => i.pattern + (i.path ? ' in ' + i.path : ''), WebFetch: i => i.url, WebSearch: i => i.query, Skill: i => i.skill || i.command, Agent: i => i.description, Task: i => i.description };
 const brief = (t, cwd) => { let s = SHORT[t.name]?.(t.input) ?? Object.values(t.input || {}).find(v => typeof v === 'string') ?? ''; s = String(s).split('\n')[0]; const c = cwd + '\\'; return s.toLowerCase().startsWith(c.toLowerCase()) ? s.slice(c.length) : s; };
 
-function toolBody(t, done, cwd) {
+function toolBody(t, done, cwd, away) {
   const i = t.input || {}, out = [];
   if (t.name === 'Edit' && i.old_string != null) out.push(diffView(change(i.old_string, i.new_string || '')));
   else if (t.name === 'Write') out.push(h('pre', (i.content || '').slice(0, 6000)));
   else if (i.command) out.push(h('pre', i.command));
   else if (Object.keys(i).length && !['Read', 'Glob', 'Grep'].includes(t.name)) out.push(h('pre', JSON.stringify(i, null, 2).slice(0, 6000)));
-  if (i.file_path) out.unshift(h('div.row', h('button.link', { onclick: () => openFile(abs(cwd, i.file_path)) }, 'Open file')));
+  if (i.file_path && !away) out.unshift(h('div.row', h('button.link', { onclick: () => openFile(abs(cwd, i.file_path)) }, 'Open file')));
   if (done?.text) out.push(h('pre.out', { class: done.error ? 'err' : '' }, done.text, done.cut ? h('span.muted', `\n${size(done.cut)} more not recorded`) : null));
   return out;
 }
 
-L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S.sessions.get(t.key)) : [], open(tab, el) {
-  const sid = tab.key, row = () => S.sessions.get(sid) || {};
-  const list = h('div.msgs', { data: { ask: 'this conversation', sid } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
+const kind = away => ({ icon: 'chat', far: away, menu: t => away ? far.rows.has(t.key) ? farMenu(far.rows.get(t.key)) : [] : S.sessions.has(t.key) ? chatMenu(S.sessions.get(t.key)) : [], open(tab, el) {
+  const sid = tab.key, row = () => (away ? far.rows : S.sessions).get(sid) || {};           // `away`: on another computer, to read only
+  const list = h('div.msgs', { data: { ask: 'this conversation', ...(away ? { away: '1' } : { sid }) } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
   const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
   const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
   const plusB = ib('plus', 'Add a picture or file', e => attach(e.currentTarget, addPic, [{ label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
   const micB = ib('mic', 'Dictate (hold Ctrl+Space)', () => dictate(input, input._voice())), refbox = h('div.refs');
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
   const box = h('div.composer', perms, sug, refbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
-  const scroller = h('div.scroll', older, list); el.append(scroller, down, box);
+  const scroller = h('div.scroll', older, list), note = h('div.viewonly'); el.append(scroller, down, away ? note : box);
   let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], hist = -1, dead = false;
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
@@ -43,21 +44,21 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
   scroller.oncontextmenu = e => {
     if (touch.matches || e.target.closest('a, img, input, textarea')) return; e.preventDefault();
     const x = getSelection().toString().trim();
-    menu(e, [...(x ? [{ label: 'Copy', run: () => navigator.clipboard.writeText(x) }, { label: 'Parallel chat about this passage', hint: 'knows only the passage, costs least', run: () => parallel(sid, { keep: false, passage: x, source: row().title }) }, { label: 'Parallel chat about it, with this history', run: () => parallel(sid, { passage: x, source: row().title }) }, null] : []), ...chatMenu(row())]);
+    menu(e, [...(x ? [{ label: 'Copy', run: () => navigator.clipboard.writeText(x) }, { label: 'Parallel chat about this passage', hint: 'knows only the passage, costs least', run: () => parallel(away ? 'new' : sid, { keep: false, passage: x, source: row().title, cwd: away ? S.settings.recent_folders[0] || S.home : undefined }) }, !away && { label: 'Parallel chat about it, with this history', run: () => parallel(sid, { passage: x, source: row().title }) }, null].filter(i => i !== false) : []), ...(away ? row().id ? farMenu(row()) : [] : chatMenu(row()))]);
   };
   // ---- messages
   function node(ev) {
     const cwd = row().cwd || '';
-    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = `/api/image/${sid}/${n}`; return h('button', { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null), replyB(ev.text, 'my message'));
-    if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: true }); m.append(replyB(ev.text, 'Claude’s message')); return m; }
+    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), h('span.ut', ev.text), Array.isArray(ev.images) && ev.images.length ? h('div.pics', ev.images.map(n => { const u = away ? farImage(sid, n) : `/api/image/${sid}/${n}`; return h('button', away ? null : { title: 'Circle something for Claude to look at', onclick: guard(() => mark(u)) }, h('img', { src: u, alt: 'Picture you sent', loading: 'lazy' })); })) : null, ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null), away ? null : replyB(ev.text, 'my message'));
+    if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), h('div', ev.text));
     if (ev.t === 'tool') {
       const d = h('details.msg.tool', { class: ev.parent ? 'sub' : '' }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
       const t = { ev, d }; tools.set(ev.id, t);
-      d.addEventListener('toggle', () => { if (d.open && !t.drawn) { t.drawn = true; d.append(h('div.tbody', toolBody(ev, t.done, cwd))); } });
+      d.addEventListener('toggle', () => { if (d.open && !t.drawn) { t.drawn = true; d.append(h('div.tbody', toolBody(ev, t.done, cwd, away))); } });
       const up = ev.parent && tools.get(ev.parent);                       // an agent's steps go inside its own line
       if (up) { up.subs ||= up.d.appendChild(h('div.subs')); up.subs.append(d); up.d.querySelector('.count').textContent = `${up.subs.children.length} step${up.subs.children.length > 1 ? 's' : ''}`; return null; }
-      if (['Agent', 'Task'].includes(ev.name)) d.firstChild.append(h('small.muted.count'), h('button.link', { onclick: e => { e.preventDefault(); openAgents(sid); } }, 'map'));
+      if (['Agent', 'Task'].includes(ev.name)) d.firstChild.append(h('small.muted.count'), away ? '' : h('button.link', { onclick: e => { e.preventDefault(); openAgents(sid); } }, 'map'));
       return d;
     }
     if (ev.t === 'agent') { const t = tools.get(ev.id); if (t) { t.state = ev.status; const st = t.d.querySelector('.st'); if (ev.status === 'running') put(st, h('span.spin')); else { st.textContent = ev.status === 'completed' ? '✓' : ev.status === 'failed' ? '✗' : '–'; st.className = 'st ' + (ev.status === 'completed' ? 'ok' : ev.status === 'failed' ? 'bad' : ''); } } return null; }
@@ -65,10 +66,10 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
       const t = tools.get(ev.id); if (!t) return null; t.done = ev;
       if (t.state === 'running' && !ev.error) return null;                 // launched in the background: its own end marks it
       const st = t.d.querySelector('.st'); st.textContent = ev.error ? '✗' : '✓'; st.className = 'st ' + (ev.error ? 'bad' : 'ok');
-      if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd)); }
+      if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd, away)); }
       return null;
     }
-    if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`)); }
+    if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, !away && ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`)); }
     if (ev.t === 'notice') { if (ev.level === 'error') settle(); return h('p.msg.notice', { class: ev.level === 'error' ? 'err' : '' }, ev.text); }
     return null;
   }
@@ -83,7 +84,7 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
 
   // Streaming text is re-rendered at most every 60ms, and only the message being written.
   function stream(m) {
-    if (m.start) { dropLive(); live = { kind: m.start, text: '', el: m.start === 'text' ? h('article.msg.md.live') : h('div.msg.livebar', h('span.spin'), m.start === 'thinking' ? 'thinking' : 'preparing ' + (m.name || 'a tool')) }; list.append(live.el); bottom(); return; }
+    if (m.start) { dropLive(); live = { kind: m.start, text: '', el: m.start === 'text' ? h('article.msg.md.live') : h('div.msg.livebar', h('span.spin'), m.start === 'thinking' ? 'thinking' : 'preparing ' + (m.name || 'a tool')) }; list.append(live.el); bottom(); if (!m.d) return; }
     if (!live) return; live.text += m.d;
     if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; md(live.el, live.text, { live: true, cwd: row().cwd, paths: true }); bottom(); }, 60);
   }
@@ -129,6 +130,9 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
     if (p.agent) c.prepend(h('small.muted', p.agent_name ? `From the agent “${p.agent_name}”` : 'From an agent'));
     c.dataset.rid = p.rid; perms.append(c); bottom();
   }
+
+  // ---- in place of the composer, on another computer's chat
+  const drawNote = () => { const s = row(), busy = s.status && s.status !== 'idle'; put(note, h('p', h('b', 'View only'), h('span.muted', s.status === 'waiting' ? ` It waits for an answer on ${deviceName()}.` : busy ? ` Claude is working on ${deviceName()}.` : ` This chat is on ${deviceName()}.`)), h('button.primary', { disabled: !s.id, onclick: () => copyHere(s) }, 'Copy to my chats')); };
 
   // ---- composer
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
@@ -197,6 +201,19 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
     put(sug, o.head, ...o.items.map((i, n) => h('button', { class: n === first ? 'on' : '', onclick: guard(i.run) }, h('span', (i.on ? '✓ ' : '') + i.label), i.hint && h('small', i.hint)))); sug.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }
   // ---- loading
+  if (away) {
+    let last = 0;
+    const page = async () => {
+      const d = await farEvents(sid); if (dead) return; tools = new Map(); first = d.events[0]?.seq || 0; last = d.events.at(-1)?.seq || 0; older.hidden = first <= 1;
+      if (!far.rows.has(sid)) far.rows.set(sid, d.row);
+      put(list, d.events.map(node), d.events.length ? null : h('p.msg.hint', 'Nothing in this chat yet.')); if (d.row.status === 'idle') settle(); L.retitle(tab.id, d.row.title); drawNote(); bottom();
+      far.views.set(sid, { seq: () => last, gone: () => L.close(tab.id), add: evs => { list.querySelector('.hint')?.remove(); for (const e of evs) if (e.seq > last) { last = e.seq; add(e); } } });
+    };
+    older.onclick = guard(async () => { const d = await farEvents(sid, first), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...d.events.map(node).filter(Boolean)); scroller.scrollTop += scroller.scrollHeight - at; });
+    const off = on('far', () => { if (row().title) L.retitle(tab.id, row().title); drawNote(); }), load = () => page().catch(e => put(list, h('p.msg.notice.err', e.message), h('p', h('button.link', { onclick: load }, 'Try again'))));
+    drawNote(); load();
+    return { show: bottom, close() { dead = true; off(); far.views.delete(sid); } };
+  }
   async function reload() {
     news = []; const d = await api(`sessions/${sid}/events`); if (dead) return;
     S.sessions.set(sid, d.row); tools = new Map(); live = null; first = d.events[0]?.seq || 0; older.hidden = first <= 1;
@@ -215,6 +232,7 @@ L.register('chat', { icon: 'chat', menu: t => S.sessions.has(t.key) ? chatMenu(S
   reload().catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
   return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => bottom(), close() { dead = true; offs.forEach(f => f()); } };
 } });
+L.register('chat', kind(false)); L.register('far', kind(true));
 
 let recent = null;
 on('active', t => { if (t?.kind === 'chat') recent = t.id; });
