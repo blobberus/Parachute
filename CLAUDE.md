@@ -44,9 +44,10 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Chats of other computers, full control | `server/peers.py`, `far` and `useDevice` in `devices.js`, `receive` in `sessions.py` |
 | Steps folded into one line, the message kept at the top | `fold`, `tally`, `pin` in `chat.js` |
 | Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js` |
+| Messages waiting for the turn to end | `next`, `push`, `send`, `enqueue` in `sessions.py`, `drawQueue` in `chat.js` |
 | Claude's questions | `web/js/question.js` |
 | Autocontinue | `carry_on` in `sessions.py`, `.auto` in `chat.js` |
-| Swipes, holding a finger, the phone keyboard | `web/js/touch.js` |
+| Drawer, swipes, holding a finger, the phone keyboard | `web/js/touch.js`, `#scrim` in `app.css` |
 | Phone header and open windows | `drawBar`, `windows` in `main.js` |
 | Phone and tablet layout | the media queries in `app.css`, the same ones in `util.js` (`mobile`, `tablet`, `drawer`) |
 | Talking to `claude`, permissions, status, cost | `server/sessions.py` |
@@ -111,6 +112,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Full control: `remote` in `util.js` holds the other computer's id for this tab (`sessionStorage.device`). `api()`, both WebSockets, pictures and previews then go through `/api/peers/<id>/to/...` and `/raw-of/<id>/...`; `home()` always means this computer. **A new request in the page must use `api`, `home`, `via` or `rawUrl`, never a bare `/api/...`**, or it reaches the wrong computer.
 - Words of a reply go only to pages that show the chat (`watch`). Hidden pages watch nothing.
 - `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping.
+- A message sent while Claude works waits in `Manager.queue` (table `queue`) and starts a turn of its own; `now=True` writes it to the CLI at once, which reads it after the running command. The queue rests after a stop, an error or a restart. Code that must not wait passes `now=True`.
 - Use `every()` from `util.js` for a repeating job in the page, not `setInterval`: it rests while hidden.
 - Phones and tablets use the same page as the window. A phone shows one tab at a time, whatever the panes are.
 - Skills live in one private plugin folder passed with `--plugin-dir`, so every account has them.
@@ -155,12 +157,12 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, typing ahead, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, window start, single instance and close.
 
 Not yet tried for real:
 
 - [ ] Adding a second account and moving a chat to it
-- [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture on a real iPad
+- [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
 - [ ] Autocontinue after a real usage limit (covered by unit tests)
 - [ ] A second real computer as a device
 - [ ] Camera and screen capture on real devices

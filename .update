@@ -70,6 +70,30 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 46. Tabs show what their chat is doing (2026-12-30)
+A spinner stands in front of the name while Claude works, and an exclamation mark while the chat waits for an answer.
+- Files: `web/js/layout.js`, `web/js/chat.js`, `web/css/app.css`
+- Check: `const faces` in `web/js/layout.js`
+- Commits: `3d268f6` `3fb3fc1`
+
+### 45. Phone and upright tablet: drawer and keyboard (2026-12-30)
+The sidebar is a drawer over the page that follows the finger, from anywhere that does not scroll sideways, and closes by a swipe back or a tap beside it. The message box sits right above the keyboard, also where the system shrinks the page itself. Pulling the chat down puts the keyboard away.
+- Files: `web/js/touch.js`, `web/js/main.js`, `web/index.html`, `web/css/app.css`
+- Check: `function settle` in `web/js/touch.js`; `#scrim` in `web/css/app.css`
+- Commits: `3fb3fc1`
+
+### 44. Ctrl+D goes to the next device (2026-12-30)
+Through all paired computers and back to this one. In a terminal and in the code editor Ctrl+D keeps its own meaning.
+- Files: `web/js/devices.js`, `web/js/keys.js`, `webpane.py`
+- Check: `nextDevice` in `web/js/devices.js`; `Keys.D` in `webpane.py`
+- Commits: `b140801`
+
+### 43. Messages wait their turn (2026-12-30)
+What is sent while Claude works is queued and goes out when the turn ends, one turn each. Ctrl+Enter sends at once, and in an empty box sends what is queued: Claude reads it at its next step. Waiting messages can be edited (Up in an empty box), sent on their own or removed. After a stop, an error or a restart the queue pauses until Enter or Carry on. It is kept in the new table `queue`, made at the next start.
+- Files: `server/sessions.py`, `server/db.py`, `server/app.py`, `server/images.py`, `web/js/chat.js`, `web/js/help.js`, `web/css/app.css`, `tests/test_queue.py`
+- Check: `def enqueue` in `server/sessions.py`; `function drawQueue` in `web/js/chat.js`
+- Commits: `88d0c02` `e9cde83`
+
 ### 42. Hide the sidebar with a button (2026-12-30)
 A button at the top of the sidebar hides it, so the chat gets the whole window. One at the left of the tabs and one in the status
 line bring it back. Ctrl+B still works. Remembered on each device.
