@@ -3,7 +3,7 @@ import json
 import sqlite3
 import time
 
-from .config import DB, DEFAULTS
+from .config import DB, DEFAULTS, OWN
 
 SCHEMA = """
 create table if not exists kv(k text primary key, v text);
@@ -41,6 +41,9 @@ class Store:
         if self.get("effects").get("weave") is False and not self.one("select 1 x from kv where k='pattern'"):
             self.set("pattern", {**DEFAULTS["pattern"], "kind": "none"})       # it used to be an on-off effect
 
+        for a in self.get("accounts"):
+            self.adopt(a["id"])
+
     def all(self, q, *a):
         return [dict(r) for r in self.c.execute(q, a)]
 
@@ -52,12 +55,27 @@ class Store:
         self.c.execute(q, a)
 
     # settings
-    def get(self, k):
-        r = self.one("select v from kv where k=?", k)
+    def key(self, k, account=""):
+        """Main keeps the plain names, so settings from before accounts had their own still apply to it."""
+        account = account or (self.get("account") if k in OWN else "")
+        return f"{k}@{account}" if k in OWN and account != "main" else k
+
+    def adopt(self, account):
+        """A new account starts with a copy of the settings in use, and changes on its own from there."""
+        for k in OWN:
+            if account != "main" and not self.one("select 1 x from kv where k=?", f"{k}@{account}"):
+                self.run("insert into kv values(?,?)", f"{k}@{account}", json.dumps(self.get(k)))
+
+    def forget(self, account):
+        for k in OWN:
+            self.run("delete from kv where k=?", f"{k}@{account}")
+
+    def get(self, k, account=""):
+        r = self.one("select v from kv where k=?", self.key(k, account))
         return json.loads(r["v"]) if r else DEFAULTS.get(k)
 
     def set(self, k, v):
-        self.run("insert or replace into kv values(?,?)", k, json.dumps(v))
+        self.run("insert or replace into kv values(?,?)", self.key(k), json.dumps(v))
 
     def settings(self):
         return {k: self.get(k) for k in DEFAULTS}

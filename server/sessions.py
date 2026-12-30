@@ -501,7 +501,7 @@ class Manager:
         self.account_dir(account)
         sid = sid or str(uuid.uuid4())
         now = time.time()
-        g = self.db.get
+        g = lambda k: self.db.get(k, account)
         self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,created,updated,started,own) "
                     "values(?,?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
                     o.get("model") or g("model"), o.get("effort") or g("effort"), o.get("mode") or g("mode"),

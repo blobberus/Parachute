@@ -78,3 +78,34 @@ def test_unknown_account_is_refused(api):
     assert api("POST", "/api/accounts/nope/use", {}).status >= 400
     assert api("PATCH", "/api/settings", {"account": "nope"}).status >= 400
     assert api("GET", "/api/boot").json["settings"]["account"] == "main"
+
+
+def test_each_account_keeps_its_own_settings(m, tmp_path):
+    db = m.db
+    db.set("theme", "one")
+    db.adopt("two")
+    m.use("two")
+    assert db.get("theme") == "one"                  # starts as a copy
+    db.set("theme", "other")
+    db.set("model", "haiku")
+    db.set("recent_folders", ["x"])                  # belongs to the computer
+    m.use("main")
+    assert db.get("theme") == "one" and db.get("model") != "haiku" and db.get("recent_folders") == ["x"]
+    assert m.view(m.create(tmp_path, "two")["id"])["model"] == "haiku"
+    db.set("theme", "third")
+    m.use("two")
+    assert db.settings()["theme"] == "other"
+    db.forget("two")
+    assert not db.all("select k from kv where k like '%@two'")
+
+
+def test_usage_is_counted_per_account(api):
+    import sqlite3
+    import time
+    from conftest import DATA
+    c = sqlite3.connect(DATA + "/parachute.db", isolation_level=None)
+    for a, n in (("uA", 3), ("uB", 4)):
+        c.execute("insert into turns values('',?,?,'ask','haiku',1,?,0,0,1)", (time.time(), a, n))
+    c.close()
+    out = lambda q: sum(x["output"] for x in api("GET", "/api/usage?days=7" + q).json["days"])
+    assert out("&account=uA") == 3 and out("&account=uB") == 4 and out("") >= 7

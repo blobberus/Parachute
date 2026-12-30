@@ -39,6 +39,9 @@ DEFAULTS = {
     "accounts": [{"id": "main", "name": "Main", "dir": ""}],
 }
 
+# Each account keeps its own copy of these. The rest belongs to the computer: folders, pins, the phone link.
+OWN = {"theme", "effects", "pattern", "accent", "font_size", "model", "effort", "mode", "lean", "ask_model", "voice_clean"}
+
 # Built-in tools a lean session keeps. Measured on CLI 2.1.358 with many claude.ai connectors, after
 # three short turns: 23k context tokens with these, 33k with the full set, and 48k without
 # ToolSearch, because connector tools are then loaded in full instead of on demand.
