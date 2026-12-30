@@ -31,7 +31,7 @@ function accountMenu(at) {
 function accountSwitch() {
   const all = S.settings.accounts, now = all.find(a => a.id === S.settings.account) || all[0], other = all.length === 2 && all.find(a => a !== now);
   return h('button.acct', { title: other ? `On ${now.name}. Click to switch every chat to ${other.name} (Space a). Right-click for more.` : `On ${now.name}. Click to switch or add an account.`, 'aria-label': `Account: ${now.name}. Switch`, 'aria-haspopup': other ? null : 'menu',
-    onclick: e => other ? nextAccount() : accountMenu(e.currentTarget), oncontextmenu: e => { e.preventDefault(); accountMenu(e.currentTarget); } }, icon('swap'), ...(other ? all.map(a => h('span', { class: a === now ? 'on' : '' }, a.name)) : [h('span.on', now.name)]));
+    onclick: e => other ? nextAccount() : accountMenu(e.currentTarget), oncontextmenu: e => { e.preventDefault(); accountMenu(e.currentTarget); } }, icon('swap'), h('span', now.name));
 }
 let branch = {}, q0 = 0;
 async function getBranch() { const f = folder; if (!f) return; const g = await api('git/status?' + q({ cwd: f })).catch(() => ({})); if (f === folder) { branch = g; drawStatus(); } }
@@ -39,13 +39,13 @@ function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() 
   const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = S.limits[s?.account || S.settings.account]?.limits?.[0];
   const out = (s?.totals.output || 0) + (busy ? s.live || 0 : 0), mode = !S.online ? 'OFFLINE' : !s ? 'READY' : s.status === 'waiting' ? 'NEEDS YOU' : busy ? 'WORKING' : { manual: 'ASK FIRST', acceptEdits: 'EDITS OK', plan: 'PLAN', auto: 'AUTO' }[s.mode];
   put(st, ...[h('span.mode', { class: !S.online ? 'bad' : s?.status === 'waiting' ? 'warn' : busy ? 'busy' : '' }, mode), folder && h('button', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)),
-    branch.repo && h('button', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
+    accountSwitch(),
+    branch.repo && h('button.branch', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
     h('button.keys', { title: 'Leader keys', onclick: leader }, 'Space keys'),
     s && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : 'context')),
     s?.agents && h('button', { title: 'Agents working. Click for the map.', onclick: () => openAgents(s.id) }, h('span.spin'), `${s.agents} agent${s.agents > 1 ? 's' : ''}`),
     s && h('button.num', { title: 'Tokens Claude has written in this chat', onclick: () => openPage('usage') }, `${num(out)} out`), s && h('button.num', { title: 'This chat at API list price', onclick: () => openPage('usage') }, usd(s.totals.cost)),
-    lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`),
-    accountSwitch()].filter(Boolean));
+    lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`)].filter(Boolean));
   const waiting = [...S.sessions.values()].filter(x => x.status === 'waiting').length; document.title = (waiting ? `(${waiting}) ` : '') + 'Parachute'; drawBar(waiting);
 }); }
 function drawBar(waiting) {
