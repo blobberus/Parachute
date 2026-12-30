@@ -73,6 +73,7 @@ function move(tid, to, edge) {
   from.tabs = from.tabs.filter(x => x !== t); if (from.cur === tid) from.cur = from.tabs[0]?.id;
   dst.tabs.push(t); dst.cur = tid; if (!from.tabs.length) prune(from); active = dst; render();
 }
+export function beside(tid) { const from = paneOf(tid), o = leaves().find(l => l !== from); move(tid, o || from, o ? '' : 'right'); }
 export function splitActive(dir) {
   const t = activeTab(); if (!t) return;
   if (active.tabs.length > 1) { const n = split(dir, active); active.tabs = active.tabs.filter(x => x !== t); active.cur = active.tabs.at(-1).id; n.tabs = [t]; n.cur = t.id; active = n; render(); }
@@ -143,7 +144,7 @@ function tabEl(t, pane) {
   const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, draggable: !mobile.matches, title: t.path || t.title,
     onclick: () => show(t.id), onkeydown: e => { if (e.key === 'Enter') show(t.id); }, onauxclick: e => { if (e.button === 1) close(t.id); },
     ondragstart: e => { e.dataTransfer.setData('text/tab', t.id); setTimeout(() => zones(true)); }, ondragend: () => zones(false),
-    oncontextmenu: e => { e.preventDefault(); menu(e, [{ label: 'Close', run: () => close(t.id) },
+    oncontextmenu: e => { e.preventDefault(); menu(e, [...(k.menu?.(t).slice(0, 4) || []), { label: 'Close', run: () => close(t.id) },
       { label: 'Close others here', run: async () => { for (const o of pane.tabs.filter(o => o !== t)) await close(o.id); } }, null,
       { label: 'Move to a new pane on the right', run: () => move(t.id, paneOf(t.id), 'right') }, { label: 'Move to a new pane below', run: () => move(t.id, paneOf(t.id), 'bottom') }]); } },
   icon(k.icon), h('span', t.title), h('button.x', { 'aria-label': 'Close ' + t.title, onclick: e => { e.stopPropagation(); close(t.id); } }, t.dirty ? '●' : icon('x')));
@@ -170,7 +171,8 @@ function drag(e, o) {
 // ---- remembering ------------------------------------------------------------
 const KEY = 'parachute-layout';
 const slim = n => n.kids ? { dir: n.dir, sizes: n.sizes, kids: n.kids.map(slim) } : { cur: n.tabs.findIndex(t => t.id === n.cur), on: n === active, tabs: n.tabs.map(({ kind, key, title, path }) => ({ kind, key, title, path })) };
-function save() { try { localStorage.setItem(KEY, root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
+let ready = false;      // the first redraw comes before restore() and must not save an empty layout
+function save() { if (!ready) return; try { localStorage.setItem(KEY, root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
 export function restore(ok) {
   const grow = n => {
     if (n.kids) { const kids = n.kids.map(grow), keep = kids.map((k, i) => [k, n.sizes[i]]).filter(k => k[0]); if (!keep.length) return null; if (keep.length === 1) return keep[0][0]; const s = keep.reduce((a, k) => a + k[1], 0); return { dir: n.dir, kids: keep.map(k => k[0]), sizes: keep.map(k => k[1] / s) }; }
@@ -178,6 +180,6 @@ export function restore(ok) {
     const l = leaf(tabs); l.cur = (tabs[n.cur] || tabs[0]).id; if (n.on) active = l; return l;
   };
   try { const s = localStorage.getItem(KEY); if (s) root = grow(JSON.parse(s)); } catch { root = null; }
-  active ||= leaves()[0]; render();
+  ready = true; active ||= leaves()[0]; render();
 }
 new ResizeObserver(() => render()).observe(area());
