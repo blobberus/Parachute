@@ -19,7 +19,7 @@ on('folder', p => { setFolder(p); });
 export async function newChat(o = {}) {
   if (o.account && o.account !== S.settings.account) { await useAccount(o.account); if (o.account !== S.settings.account) return; }
   const cwd = o.cwd || folder || S.settings.recent_folders[0] || await chooseFolder(); if (!cwd) return;
-  const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); emit('rows'); closeSide();
+  const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); folded.delete(s.cwd.toLowerCase()); keepFolds(); emit('rows'); closeSide();      // it must not start out of sight
   return L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here');
 }
 export const sideOpen = () => drawer() ? document.body.classList.contains('side-open') : !document.body.classList.contains('side-off');
@@ -126,8 +126,19 @@ export function mount() {
 /** On a phone the drawer shows the chats or the files, not both. */
 function views() { const b = (on, name) => h('button', { class: on ? '' : 'on', onclick: e => { document.body.classList.toggle('show-files', on); for (const x of e.currentTarget.parentElement.children) x.classList.toggle('on', x === e.currentTarget); } }, name); return h('div.seg.views', b(false, 'Chats'), b(true, 'Files')); }
 let tm, late = false, cq = 0;
+const folded = new Set(JSON.parse(localStorage.getItem(kept('folded')) || '[]')), keepFolds = () => localStorage.setItem(kept('folded'), JSON.stringify([...folded].slice(-300)));
+/** One group of the sidebar: an arrow that folds it, its name, and `add`, the button at the end. Folded, it still tells what its chats are doing.
+    o: {title, open, menu, add}. Without `open` the name folds it too. */
+export function group(key, name, list, rows, o = {}) {
+  const shut = folded.has(key), flip = () => { folded[shut ? 'delete' : 'add'](key); keepFolds(); drawChats(); }, some = f => shut && list.some(s => f(s.status));
+  return h('section', h('div.dirrow', { oncontextmenu: o.menu && (e => { e.preventDefault(); menu(e, o.menu()); }) },
+    h('button.gfold', { 'aria-expanded': String(!shut), 'aria-label': `${shut ? 'Show' : 'Fold'} ${name}`, title: shut ? 'Show' : 'Fold', data: { fold: key }, onclick: flip }, shut ? '▸' : '▾'),
+    h('button.dir', { title: o.title || '', onclick: o.open || flip }, name),
+    some(s => s === 'waiting') ? h('small.asks', 'needs you') : some(s => s && s !== 'idle') ? h('span.spin', { title: 'Working' }) : shut && list.length ? h('small.muted', String(list.length)) : null, o.add), shut ? null : rows());
+}
 function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() => {
-  if (S.device) return put(chats, farList(closeSide));
+  const at = chats.contains(document.activeElement) && document.activeElement.dataset.fold, back = () => at && chats.querySelector(`[data-fold="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+  if (S.device) { put(chats, farList(closeSide)); return back(); }
   const act = L.activeTab(), by = new Map(), all = myChats().sort((a, b) => b.updated - a.updated), pins = all.filter(s => s.pinned);
   for (const s of all) { if (s.pinned) continue; const k = s.cwd.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
   const row = s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, draggable: false, oncontextmenu: e => { e.preventDefault(); menu(e, chatMenu(s)); } },
@@ -136,10 +147,14 @@ function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() =
   const proj = p => h('div.sess', { class: act?.kind === 'project' && samePath(act.key, p.path) ? 'on' : '', oncontextmenu: e => { e.preventDefault(); menu(e, projectMenu(p)); } },
     h('button', { title: p.path, onclick: () => { closeSide(); openProject(p); } }, icon('folder'), h('span.t', p.name)), ib('plus', 'New chat in ' + p.name, () => newChat({ cwd: p.path })), ib('more', 'More', e => menu(e.currentTarget, projectMenu(p))));
   const top = S.projects.filter(p => pinnedProject(p.path)), rest = S.projects.filter(p => !pinnedProject(p.path));
-  put(chats, top.length || pins.length ? h('section', h('div.dir', 'Pinned'), top.map(proj), pins.map(row)) : null,
-    h('section', h('div.dirrow', h('button.dir', { title: 'All projects (Space P)', onclick: () => { closeSide(); emit('openprojects'); } }, 'Projects'), ib('plus', 'New project', () => { closeSide(); createProject(); })), rest.slice(0, 8).map(proj), rest.length > 8 ? h('button.link', { onclick: () => emit('openprojects') }, `All ${S.projects.length} projects`) : null),
+  put(chats, top.length || pins.length ? group('pinned', 'Pinned', pins, () => [top.map(proj), pins.map(row)]) : null,
+    group('projects', 'Projects', [], () => [rest.slice(0, 8).map(proj), rest.length > 8 ? h('button.link', { onclick: () => emit('openprojects') }, `All ${S.projects.length} projects`) : null],
+      { title: 'All projects (Space P)', open: () => { closeSide(); emit('openprojects'); }, add: ib('plus', 'New project', () => { closeSide(); createProject(); }) }),
     ...(all.length ? [...by.values()].map(list => { const cwd = list[0].cwd, p = S.projects.find(p => samePath(p.path, cwd));
-      return h('section', h('button.dir', { title: cwd, onclick: () => p ? openProject(p) : setFolder(cwd), oncontextmenu: e => { e.preventDefault(); menu(e, p ? projectMenu(p) : [{ label: 'New chat here', run: () => newChat({ cwd }) }, { label: 'Make a project with this folder', run: () => createProject([cwd]) }]); } }, p?.name || base(cwd)), list.slice(0, 12).map(row)); }) : [h('p.muted', 'No chats yet.')]));
+      const name = p?.name || base(cwd);
+      return group(cwd.toLowerCase(), name, list, () => list.slice(0, 12).map(row), { title: cwd, open: () => p ? openProject(p) : setFolder(cwd), add: ib('plus', 'New chat in ' + name, guard(() => newChat({ cwd }))),
+        menu: () => p ? projectMenu(p) : [{ label: 'New chat here', run: () => newChat({ cwd }) }, { label: 'Make a project with this folder', run: () => createProject([cwd]) }] }); }) : [h('p.muted', 'No chats yet.')]));
+  back();
 }); }
 
 // Folding the files away leaves the sidebar to the chats. Remembered on each device; a phone shows the two in turn anyway.

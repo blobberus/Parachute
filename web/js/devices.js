@@ -4,7 +4,7 @@
 import { h, api, q, ib, icon, menu, dialog, toast, guard, ago, base, copy, put, home, remote } from './util.js';
 import { S, on, emit, listenHome } from './store.js';
 import * as L from './layout.js';
-import { chooseFolder } from './explorer.js';
+import { chooseFolder, group } from './explorer.js';
 import { openPage } from './panels.js';
 import { local, pushMissing, pushOn, setPush, goHome } from './notify.js';
 
@@ -98,7 +98,7 @@ export function farList(close) {
     h('button', { title: s.title, onclick: () => { close(); openFar(s); } }, h('span.st', s.status === 'waiting' ? '!' : s.status === 'idle' ? '' : h('span.spin')), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'asks there' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, farMenu(s))));
   return [h('div.farhead', h('b', deviceName()), h('small.muted', 'View only. Right-click a chat to copy it to yours.'), far.control ? h('button.link', { onclick: () => { const id = S.device; useDevice(); useDevice(id); } }, 'It allows full control. Use it') : null, h('button.link', { onclick: () => useDevice() }, `Back to ${HOME}`)),
     far.state && far.state !== 'loading' ? h('p.err', far.state) : null, far.state === 'loading' ? h('p.muted', h('span.spin'), ' Connecting') : null,
-    ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => h('section', h('div.dir', { title: list[0].cwd }, k ? base(list[0].cwd) : 'Pinned'), list.slice(0, 30).map(row))), !all.length && !far.state ? h('p.muted', 'No chats there on this account.') : null];
+    ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => group(S.device + '/' + k, k ? base(list[0].cwd) : 'Pinned', list, () => list.slice(0, 30).map(row), { title: k && list[0].cwd })), !all.length && !far.state ? h('p.muted', 'No chats there on this account.') : null];
 }
 /** Brings a chat's whole history here as a new chat. The original stays as it is. */
 export const copyHere = guard(async (s, cwd) => {
