@@ -8,30 +8,34 @@ import { openAgents } from './agents.js';
 import { parse, pick } from './theme.js';
 import { useAccount, contextView, parallel, handoff } from './chat.js';
 import { switchModel } from './cache.js';
+import { isClaude, who, laneOf, modelsOf, providerOf, providerItems, loginItems, accounts } from './providers.js';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const MODES = [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']];
 const set = (r, k, v) => api('sessions/' + r.id, { [k]: v }, 'PATCH');
-const modelOf = r => S.catalog.models.find(m => m.value === r.model);
+const modelOf = r => modelsOf(providerOf(r)).find(m => m.value === r.model);
+/** Another provider's model may not know the effort the chat had. */
+const otherModel = (r, m) => api('sessions/' + r.id, { model: m.value, ...(m.supportedEffortLevels?.length && !m.supportedEffortLevels.includes(r.effort) && { effort: m.supportedEffortLevels.includes('medium') ? 'medium' : m.supportedEffortLevels[0] }) }, 'PATCH');
 /** Choices for one chat. Each: {label, hint, on, run} */
-export const models = r => (S.catalog.models.length ? S.catalog.models.map(m => [m.value, m.displayName, m.description]) : [['claude-opus-5-5', 'Opus 5.5'], ['opus', 'Opus, newest'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]).map(([v, label, hint]) => ({ label, hint, on: v === r.model, run: () => switchModel(r, v, handoff) }));
-export const efforts = r => EFFORTS.filter(x => !modelOf(r)?.supportedEffortLevels || modelOf(r).supportedEffortLevels.includes(x)).map(x => ({ label: x, on: x === r.effort, run: () => set(r, 'effort', x) }));
+export const models = r => !isClaude(r) ? modelsOf(providerOf(r)).map(m => ({ label: m.displayName, hint: m.description, on: m.value === r.model, run: () => otherModel(r, m) })) : (S.catalog.models.length ? S.catalog.models.map(m => [m.value, m.displayName, m.description]) : [['claude-opus-5-5', 'Opus 5.5'], ['opus', 'Opus, newest'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]).map(([v, label, hint]) => ({ label, hint, on: v === r.model, run: () => switchModel(r, v, handoff) }));
+export const efforts = r => (modelOf(r)?.supportedEffortLevels || (isClaude(r) ? EFFORTS : [])).map(x => ({ label: x, on: x === r.effort, run: () => set(r, 'effort', x) }));
 export const modes = r => MODES.map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set(r, 'mode', v) }));
 
 export const COMMANDS = {
+  provider: { hint: 'who answers: Claude, ChatGPT or Gemini (Ctrl+M)', items: r => providerItems(r).filter(Boolean) },
   model: { hint: 'switch this chat’s model', items: models },
-  effort: { hint: 'how long Claude thinks', items: efforts },
-  usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[r.account], t = todayOf(r.account); return h('div.sughead', ...(x?.limits || []).map(meter), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
+  effort: { hint: 'how long it thinks', items: efforts },
+  usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[laneOf(r)], t = todayOf(laneOf(r)); return h('div.sughead', ...(x?.limits || []).map(meter), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
     items: r => [{ label: 'Open the usage page', run: () => openPage('usage') }, { label: 'What fills this chat’s context', run: () => contextView(r.id) }] },
   agents: { hint: 'see, send and stop subagents', run: r => openAgents(r.id) },
   agent: { hint: 'send one now: /agent then the job', arg: true, run: async (r, text) => { if (text) await api(`sessions/${r.id}/agents`, { jobs: [{ task: text }] }); openAgents(r.id); if (!text) emit('sendagents', r.id); } },
   parallel: { hint: 'branch this chat and carry on in both', run: r => parallel(r.id) },
   mode: { hint: 'what Claude may do without asking', items: modes },
-  account: { hint: 'its own chats, tabs and settings', items: () => [...S.settings.accounts.map(a => ({ label: a.name, on: a.id === S.settings.account, run: () => useAccount(a.id) })), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
+  account: { hint: 'its own chats, tabs and settings', items: r => [...(isClaude(r) ? accounts().map(a => ({ label: a.name, on: a.id === S.settings.account, run: () => useAccount(a.id) })) : loginItems(r)), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
   tools: { hint: 'lean or all tools', items: r => [{ label: 'Lean', hint: 'about 10,000 fewer tokens at the start', on: !!r.lean, run: () => set(r, 'lean', true) }, { label: 'All', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set(r, 'lean', false) }] },
   theme: { hint: 'change the look', items: () => S.themes.map(t => ({ label: parse(t.text).name || t.id, on: t.id === S.settings.theme, run: () => pick(t.id) })) },
   context: { hint: 'what fills the context', run: r => contextView(r.id) },
-  clear: { hint: 'start fresh in the same folder', run: async r => { const s = await api('sessions', { cwd: r.cwd, account: r.account, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean }); L.open({ kind: 'chat', key: s.id, title: s.title }); } },
+  clear: { hint: 'start fresh in the same folder', run: async r => { const s = await api('sessions', { cwd: r.cwd, account: r.account, provider: r.provider, login: r.login, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean }); L.open({ kind: 'chat', key: s.id, title: s.title }); } },
   skills: { hint: 'add or turn off skills', run: () => openPage('skills') },
   devices: { hint: 'your phone and other computers', run: () => openPage('devices') },
   settings: { hint: 'defaults, look, accounts', run: () => openPage('settings') },

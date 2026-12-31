@@ -1,6 +1,6 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
 import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, every, mobile, touch, put, via, remote } from './util.js';
-import { S, on, emit, wsSend, unsent } from './store.js';
+import { S, on, emit, wsSend, unsent, load } from './store.js';
 import { words } from './math.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
@@ -12,6 +12,7 @@ import { chooseFile } from './explorer.js';
 import { finder } from './find.js';
 import { chatFiles, maker, save as keep } from './files.js';
 import { BIG, cacheOf, fromSummary } from './cache.js';
+import { who, isClaude, modelsOf, providerOf, providerItems, loginItems, laneName, laneOf, nameOf, limitedUntil, waysOn, wayName, nextLogin, accounts } from './providers.js';
 import { far, farEvents, farImage, farMenu, copyHere, copyHome, HOME, deviceName } from './devices.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
@@ -34,6 +35,7 @@ function tally(run) {
 /** Adds a message to a list, folding it into the run of steps before it if it belongs there. */
 function fold(list, n) {
   let at = list.lastElementChild;
+  if (n.matches('.turned') && at?.matches('.turned')) return at.replaceWith(n);            // passed through on the way to another
   if (!foldable(n) || !foldable(at)) return list.append(n);
   if (!isRun(at)) { const run = h('details.msg.tool.run', h('summary', h('span.st'), h('b'), h('span.arg')), h('div.steps')); at.replaceWith(run); run.lastChild.append(at); at = run; }
   at.lastChild.append(n); tally(at);
@@ -85,11 +87,15 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   // ---- messages
   /** Pictures as buttons. A click opens them: showPic in pictures.js. */
   const pics = (names, alt) => Array.isArray(names) && names.length ? h('div.pics', names.map(n => { const url = away ? farImage(sid, n) : `${via}/api/image/${sid}/${n}`; return h('span.pic', h('button', { title: 'Open' }, h('img', { src: url, alt })), ib('down', 'Download', () => keep({ name: 'picture-' + n.slice(0, 6) + n.slice(n.lastIndexOf('.')), url }), 'dl')); })) : null;
+  const typed = new Map(), refused = new Set();            // your messages by number, and those a limit sent back: they wait above the box
   function node(ev) {
     const cwd = row().cwd || '';
+    if (ev.t === 'unsent') { refused.add(ev.of); typed.get(ev.of)?.remove(); return null; }
+    if (ev.t === 'user' && refused.has(ev.seq)) return null;
+    if (ev.t === 'turned') return h('p.msg.notice.turned', ev.text);
     if (ev.t === 'user' && !ev.ahead) makes.forget();
-    if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), words(h('span.ut'), ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
-    if (ev.t === 'text') { makes.said(ev.text, p => abs(cwd, p)); const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
+    if (ev.t === 'user') { const n = h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), words(h('span.ut'), ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent during a reply') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message')); typed.set(ev.seq, n); return n; }
+    if (ev.t === 'text') { makes.said(ev.text, p => abs(cwd, p)); const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, who(row()) + '’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), words(h('div'), ev.text));
     if (ev.t === 'tool') {
       const d = h('details.msg.tool', { class: (ev.parent ? 'sub' : '') + (/^(AskUserQuestion|ExitPlanMode)$/.test(ev.name) || ev.parent ? '' : ' quiet'), data: { kind: ev.input?.command ? 'cmd' : EDITS.test(ev.name) ? 'edit' : AGENTS.test(ev.name) ? 'agent' : '' } }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
@@ -109,7 +115,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       // What a tool made is shown in the chat. What Claude only looked at stays inside its step.
       return ev.parent || t.ev.name === 'Read' || !ev.images?.length ? null : h('div.msg', pics(ev.images, 'Picture from ' + t.ev.name.replace(/^mcp__(.+?)__/, '$1: ')));
     }
-    if (ev.t === 'result') { settle(); return h('div.msg.fin', makes.row(), ev.error && ev.text ? h('p.err', ev.text) : null, !away && ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`, ev.calls ? `, ${many(ev.calls + (ev.agent_calls || 0), 'call')}` : '', (ev.rebuilt || []).filter(x => x.cause !== 'first').map(x => `, cache rebuilt: ${num(x.tokens)}, ${WHY[x.cause] || x.cause}`))); }
+    if (ev.t === 'result') { settle(); return h('div.msg.fin', makes.row(), ev.error && ev.text ? h('p.err', ev.text) : null, !away && ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out${ev.cost == null ? '' : '  ' + usd(ev.cost)}`, ev.calls ? `, ${many(ev.calls + (ev.agent_calls || 0), 'call')}` : '', (ev.rebuilt || []).filter(x => x.cause !== 'first').map(x => `, cache rebuilt: ${num(x.tokens)}, ${WHY[x.cause] || x.cause}`))); }
     if (ev.t === 'notice') { if (ev.level === 'error') settle(); return h('p.msg.notice', { class: ev.level === 'error' ? 'err' : '' }, ev.text); }
     return null;
   }
@@ -176,7 +182,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     } else {
       const always = p.suggestions.length && p.suggestions.map(s => s.type === 'setMode' ? 'accept all edits this session' : s.rules ? 'always allow ' + s.rules.map(r => r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName).join(', ') : s.type === 'addDirectories' ? 'allow this folder' : 'always allow this').join('; ');
       c = h('div.perm', h('div', h('strong', `Allow ${p.tool.replace(/^mcp__(.+?)__/, '$1: ')}?`), p.reason && h('small.muted', ' ' + p.reason)), h('div.permbody', toolBody({ name: p.tool, input: p.input }, null, row().cwd), p.input.file_path && h('small.muted', p.input.file_path)),
-        h('div.row.end', h('button', { onclick: () => ans(false) }, 'Deny'), h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Deny and explain', fields: [{ name: 'why', label: 'Tell Claude what to do instead', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why }); }) }, 'Deny, and say why'),
+        h('div.row.end', h('button', { onclick: () => ans(false) }, 'Deny'), h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Deny and explain', fields: [{ name: 'why', label: 'What to do instead', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why }); }) }, 'Deny, and say why'),
           always && h('button', { title: always, onclick: () => ans(true, { always: true }) }, 'Allow, and ' + (always.length > 46 ? 'stop asking' : always)), h('button.primary', { onclick: () => ans(true) }, 'Allow')));
     }
     if (p.agent) c.prepend(h('small.muted', p.agent_name ? `From the agent “${p.agent_name}”` : 'From an agent'));
@@ -185,7 +191,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
 
   // ---- in place of the composer, on another computer's chat
-  const drawNote = () => { const s = row(), busy = s.status && s.status !== 'idle'; put(note, h('p', h('b', 'View only'), h('span.muted', s.status === 'waiting' ? ` It waits for an answer on ${deviceName()}.` : busy ? ` Claude is working on ${deviceName()}.` : ` This chat is on ${deviceName()}.`)), h('button', { onclick: () => chatFiles(sid, true) }, 'Files'), h('button.primary', { disabled: !s.id, onclick: () => copyHere(s) }, 'Copy to my chats')); };
+  const drawNote = () => { const s = row(), busy = s.status && s.status !== 'idle'; put(note, h('p', h('b', 'View only'), h('span.muted', s.status === 'waiting' ? ` It waits for an answer on ${deviceName()}.` : busy ? ` It is working on ${deviceName()}.` : ` This chat is on ${deviceName()}.`)), h('button', { onclick: () => chatFiles(sid, true) }, 'Files'), h('button.primary', { disabled: !s.id, onclick: () => copyHere(s) }, 'Copy to my chats')); };
 
   // ---- composer
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
@@ -195,8 +201,9 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   /** What a waiting message holds: its text, attached files by name, then pictures and references. */
   const gist = (text, pics, refs) => { const more = [count(pics, 'picture'), count(refs, 'reference')].filter(Boolean).join(', '), t = text.replace(/^Attached file: .*[\\/](.+)$/gm, '📎 $1').replace(/\n{2,}/g, '\n'); return h('span', t, more && h('small.muted', (t ? '  ' : '') + more)); };
   function drawQueue() {
-    const r = row(), w = r.queue || [], late = away ? [] : unsent(sid), rest = !r.status || r.status === 'idle', now = JSON.stringify([w, rest, late.map(o => o.cid), S.online]); if (now === shown) return; shown = now; queued.hidden = !w.length && !late.length;
-    put(queued, w.length ? h('div.qhead', h('span', rest ? `${w.length} waiting. Paused` : `${w.length} waiting for this turn to end`), h('button.link', { title: rest ? 'Enter in the empty box does this too' : 'Claude reads them at its next step (Ctrl+Enter)', onclick: () => pushOut() }, rest ? 'Carry on' : w.length > 1 ? 'Send all now' : 'Send now')) : null,
+    const r = row(), w = r.queue || [], late = away ? [] : unsent(sid), rest = !r.status || r.status === 'idle', until = !away && rest && S.providers ? limitedUntil(r) : 0, now = JSON.stringify([w, rest, until, r.autocontinue, late.map(o => o.cid), S.online]); if (now === shown) return; shown = now; queued.hidden = !w.length && !late.length && !until;
+    const at = until && new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    put(queued, until ? h('div.qhead.limit', h('span', `${who(r)} is at its usage limit until ${at}.${w.length ? ` ${w.length} waiting${r.autocontinue ? ', sent then' : ''}` : r.autocontinue ? ' It continues then' : ''}`), h('span.row', h('button.link', { title: 'Asks again now, in case the limit has lifted', onclick: guard(() => api('sessions/' + sid, { go: true }, 'PATCH')) }, 'Try now'), h('button.link', { 'aria-haspopup': 'menu', onclick: e => { const x = waysOn(row()); menu(e.currentTarget, [{ head: 'Pick up where this left off' }, ...(x.length ? x : [{ label: 'Sign in to another account', run: () => emit('openaccounts') }])]); } }, 'Continue with…'))) : w.length ? h('div.qhead', h('span', rest ? `${w.length} waiting. Paused` : `${w.length} waiting for this turn to end`), h('button.link', { title: rest ? 'Enter in the empty box does this too' : 'They are read at its next step (Ctrl+Enter)', onclick: () => pushOut() }, rest ? 'Carry on' : w.length > 1 ? 'Send all now' : 'Send now')) : null,
       w.map(x => h('div.qrow', h('button.qtext', { title: 'Edit', onclick: () => takeBack(x.id) }, gist(x.text, x.images, x.refs)),
         w.length > 1 && ib('up', 'Send this one now', () => pushOut(x.id)), ib('x', 'Remove', guard(() => api(`sessions/${sid}/queue/${x.id}`, undefined, 'DELETE'))))),
       late.map(o => h('div.qrow.late', h('div.qtext', gist(o.text, o.images.length, o.refs.length)), h('small.muted', S.online ? 'Sending' : 'Waiting for the link'), h('span.spin')))); bottom();
@@ -213,23 +220,25 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
   const cacheMenu = (e, c) => menu(e.currentTarget, [{ head: c.tip }, row().summary_at > 0 && { label: 'New chat from the summary', hint: 'this one stays as it is', run: () => fromSummary(row()) }, { label: 'Compact now', hint: 'summarise to free context', run: () => compact(row()) }, { label: 'What fills the context', run: () => contextView(sid) }].filter(Boolean));
   function draw() {
-    drawQueue(); drawOffer(); const r = row(), cache = cacheOf(r); clock = cache?.text || ''; const busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
+    drawQueue(); drawOffer(); const r = row(), cache = cacheOf(r); clock = cache?.text || ''; const busy = r.status && r.status !== 'idle', ai = who(r), mine = isClaude(r), model = modelsOf(providerOf(r)).find(m => m.value === r.model), levels = efforts(r);
+    if (input.dataset.ai !== ai) { input.dataset.ai = ai; input.placeholder = `Message ${ai}` + (touch.matches ? '' : '   / skills   @ files'); input.setAttribute('aria-label', 'Message ' + ai); }
     const halt = busy && !input.value.trim() && !images.length && !refs.length && !paths.length; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
-    put(chips, 
+    put(chips,
+      S.providers && h('button.chip.ai', { data: { provider: sid }, title: `Who answers (/provider). Ctrl+M goes to the next one.${r.then ? ' The change is made when this reply ends.' : ''}${r.fallback ? ` At a usage limit it goes on with ${wayName(r.fallback, r)}.` : ''}`, 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, providerItems(row())) }, ai, r.then && h('span', ` → ${r.then.provider ? nameOf(r.then.provider) : 'other account'}`)),
       h('button.chip', { title: 'Model (/model). Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, models(r)) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
-      h('button.chip', { title: 'Effort (/effort): how long Claude thinks', onclick: e => menu(e.currentTarget, efforts(r)) }, r.effort ? r.effort + ' effort' : 'auto effort'),
+      h('button.chip', { title: 'Effort (/effort): how long it thinks', hidden: !levels.length, onclick: e => menu(e.currentTarget, levels) }, r.effort ? r.effort + ' effort' : 'auto effort'),
       cache && h('button.chip.cache', { class: cache.warm ? '' : 'cold', title: cache.tip, 'aria-haspopup': 'menu', onclick: e => cacheMenu(e, cache) }, cache.text),
-      mobile.matches && r.context > 0 && h('button.chip', { title: COMPACT, disabled: compacting(r), onclick: () => compact(r) }, '/COMPACT'),
+      mobile.matches && r.context > 0 && r.provider !== 'gemini' && h('button.chip', { title: COMPACT, disabled: compacting(r), onclick: () => compact(r) }, '/COMPACT'),
       h('button.chip.auto', { class: r.autocontinue ? 'on' : '', 'aria-pressed': String(!!r.autocontinue), title: r.autocontinue ? 'On: when a usage limit stops this chat, it continues by itself once the limit resets. Parachute has to be running then.' : 'When a usage limit stops this chat, continue by itself once the limit resets.', onclick: guard(() => api('sessions/' + sid, { autocontinue: !r.autocontinue }, 'PATCH')) }, r.autocontinue && r.limit_until * 1000 > Date.now() ? 'continues ' + new Date(r.limit_until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : (r.autocontinue ? '✓ ' : '') + 'autocontinue'),
-      h('button.chip', { title: 'What Claude may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
-      h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
+      h('button.chip', { title: 'What it may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
+      mine && h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
       h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
-      S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
+      !mine ? h('button.chip', { title: `The ${ai} account this chat uses (Ctrl+S for the next)`, onclick: e => menu(e.currentTarget, [...loginItems(r), null, { label: 'Manage accounts', run: () => emit('openaccounts') }]) }, laneName(laneOf(r)).split(': ')[1]) : S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
       ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Find in this chat', hint: touch.matches ? '' : 'Ctrl+F', run: () => finding.open() }, { label: 'Files from this chat', hint: 'open or download', run: () => chatFiles(sid) },
-        { label: 'Compact now', hint: 'summarise to free context', run: () => compact(r) }, { label: 'What fills the context', run: () => contextView(sid) },
+        r.provider !== 'gemini' && { label: 'Compact now', hint: 'summarise to free context', run: () => compact(r) }, { label: 'What fills the context', run: () => contextView(sid) },
         { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(sid) }, { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
-        { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,
-        { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: r.title }], ok: 'Rename' }); if (x) await api('sessions/' + sid, { title: x.t }, 'PATCH'); } }])));
+        mine && { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,
+        { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: r.title }], ok: 'Rename' }); if (x) await api('sessions/' + sid, { title: x.t }, 'PATCH'); } }].filter(x => x !== false))));
   }
   /** `now`: do not wait for the turn to end (Ctrl+Enter). */
   async function submit(now = false) {
@@ -343,16 +352,19 @@ export const currentSession = () => { const t = L.allTabs().find(t => t.id === l
 
 /** Shows another account: its own chats, tabs and settings. Work on this one carries on. */
 export const useAccount = guard(async id => {
-  const a = S.settings.accounts.find(x => x.id === id); if (!a || id === S.settings.account) return;
+  const a = accounts().find(x => x.id === id); if (!a || id === S.settings.account) return;
   const r = await api(`accounts/${id}/use`, {});
   if (!r.signed_in) { if (await dialog({ title: `${a.name} is not signed in`, text: 'Sign in once, then switch. You stay on the current account until then.', ok: 'Sign in' })) emit('signin', id); return; }
-  arrived(a, r);
+  return arrived(a, r);
 });
-const arrived = (a, r) => { S.settings = r.settings; emit('settings', {}); emit('account', {}); emit('rows'); toast('Now on ' + a.name); };
+const arrived = async (a, r) => {
+  if (S.visit?.length) { await load(); emit('account', {}); toast('Now on ' + a.name); return; }              // a device that belongs to one account sees only that one's chats
+  S.settings = r.settings; emit('settings', {}); emit('account', {}); emit('rows'); toast('Now on ' + a.name); };
 /** The next account that is signed in (Ctrl+S). With none, it offers to sign in to the next one. */
 let turning = false;
 export const nextAccount = guard(async () => {
-  const all = S.settings.accounts, i = all.findIndex(x => x.id === S.settings.account), rest = [...all.slice(i + 1), ...all.slice(0, i)];
+  const cur = currentSession(); if (cur && !isClaude(cur)) return nextLogin(cur);
+  const all = accounts(), i = all.findIndex(x => x.id === S.settings.account), rest = [...all.slice(i + 1), ...all.slice(0, i)];
   if (!rest.length) return remote ? toast('The other computer ties this one to a single account. To change it, open Settings, Devices there and choose “Move to” in the menu beside this computer.') : emit('addaccount');
   if (turning) return; turning = true;
   try { for (const a of rest) { const r = await api(`accounts/${a.id}/use`, {}); if (r.signed_in) return arrived(a, r); } } finally { turning = false; }
@@ -386,7 +398,7 @@ export async function handoff(sid, model) {
   const r = S.sessions.get(sid); toast('Writing the handoff');
   const { stream } = await import('./ask.js');
   const { text } = await stream({ side: sid, question: 'Write a handoff so a fresh session can continue this work without this conversation. Cover: the goal, what is done, decisions and why, files that matter, what is left, and known problems. Be complete but brief.' });
-  const s = await api('sessions', { cwd: r.cwd, account: r.account, model: model || r.model, effort: r.effort, mode: r.mode, lean: !!r.lean });
+  const s = await api('sessions', { cwd: r.cwd, account: r.account, model: model || r.model, effort: r.effort, mode: r.mode, lean: !!r.lean, provider: r.provider, login: r.login });
   localStorage.setItem('draft-' + s.id, text + '\n\nContinue from here.'); L.open({ kind: 'chat', key: s.id, title: 'New session' });
 }
 async function contextView(sid) {

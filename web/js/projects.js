@@ -4,6 +4,7 @@ import { S, on, emit, myChats, saveSetting } from './store.js';
 import * as L from './layout.js';
 import { openFile } from './chat.js';
 import { pickFile } from './pictures.js';
+import { ready, nameOf, modelsOf } from './providers.js';
 import { newChat, chooseFolder, setFolder, folder } from './explorer.js';
 
 export const openProjects = () => L.open({ kind: 'projects', key: 'projects', title: 'Projects' }, 'here');
@@ -44,6 +45,14 @@ L.register('project', { icon: 'folder', open(tab, el) {
   ins.oninput = () => { saved.textContent = ''; clearTimeout(t); t = setTimeout(guard(async () => { await up({ instructions: ins.value }); saved.textContent = 'Saved'; }), 600); };
   const read = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1] || ''); r.onerror = () => rej(new Error('Could not read ' + f.name)); r.readAsDataURL(f); });
   const add = guard(async files => { for (const f of files) { if (f.size > 40e6) { toast(f.name + ' is over 40 MB. Link its folder instead.', true); continue; } p = await api('projects', { op: 'add', path, name: f.name, data: await read(f) }); } draw(); });
+  /** The project's exception from the settings: a provider, and with it a model and an effort. */
+  function start() {
+    const s = p.start || {}, m = s.provider && modelsOf(s.provider).find(x => x.value === s.model), closed = p.only || p.folders.some(f => f.access === 'read'), set = guard(async o => { await up({ start: o }); draw(); });
+    const pick = (label, opts, v, run) => h('select', { 'aria-label': label, onchange: e => run(e.target.value) }, opts.map(([k, n]) => h('option', { value: k, selected: k === (v || '') }, n)));
+    return [h('div.row.wrap', h('div.seg', [['', 'As in Settings'], ...ready().filter(x => x === 'claude' || !closed).map(x => [x, nameOf(x)])].map(([k, n]) => h('button', { class: (s.provider || '') === k ? 'on' : '', 'aria-pressed': String((s.provider || '') === k), onclick: () => set(k ? { provider: k } : {}) }, n))),
+      s.provider && pick('Model', [['', 'Its default model'], ...modelsOf(s.provider).map(x => [x.value, x.displayName])], s.model, v => set({ provider: s.provider, model: v })), s.provider && m?.supportedEffortLevels?.length ? pick('Effort', [['', 'Its default effort'], ...m.supportedEffortLevels.map(x => [x, x + ' effort'])], s.effort, v => set({ ...s, effort: v })) : null),
+      closed && ready().length > 1 ? h('p.muted', 'Only Claude can be held to the folder limits below, so this project’s chats stay with it.') : null];
+  }
   const pickFiles = async () => add(await pickFile({ accept: '' }));
   function draw() {
     const chats = myChats().filter(s => s.cwd.toLowerCase() === path.toLowerCase()).sort((x, y) => y.updated - x.updated);
@@ -58,6 +67,7 @@ L.register('project', { icon: 'folder', open(tab, el) {
           h('button', { onclick: guard(async () => { await up({ folders: p.folders.filter(x => x !== f) }); draw(); }) }, 'Unlink'))),
         h('div.srow', h('div', h('b', 'Only these folders'), h('p.muted', p.only ? 'Claude’s file tools are blocked everywhere else.' : 'Off: Claude may ask to use other folders.')), h('label.switch', h('input', { type: 'checkbox', checked: p.only, 'aria-label': 'Only these folders', onchange: guard(async e => { await up({ only: e.target.checked }); draw(); }) }))),
         p.only || p.folders.some(f => f.access === 'read') ? h('p.muted', 'Terminal commands can reach any folder, so in this project each one asks you first.') : null),
+      S.providers && 'start' in p ? h('section', h('h2', 'Model'), h('p.muted', 'What new chats in this project start with. Settings decide otherwise.'), start()) : null,
       h('section', h('h2', 'Chats'), chats.map(s => h('button.lrow', { onclick: () => L.open({ kind: 'chat', key: s.id, title: s.title }) }, h('span', s.title), h('small.muted', ago(s.updated)))), !chats.length && h('p.muted', 'None yet.')), h('section', h('div.row', h('span.grow'), h('button.bad', { onclick: () => deleteProject(p) }, 'Delete project'))));
   }
   el.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); el.classList.add('dropping'); } }; el.ondragleave = () => el.classList.remove('dropping'); el.ondrop = e => { el.classList.remove('dropping'); if (e.dataTransfer.files.length) { e.preventDefault(); add([...e.dataTransfer.files]); } };

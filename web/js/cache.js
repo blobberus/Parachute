@@ -19,7 +19,7 @@ const about = d => d === null ? '' : `, about ${usd(d)}`;
 
 /** What is known of a chat's cache: {warm, left (minutes), text, tip}, or null before its first message or from an older server. */
 export function cacheOf(r) {
-  if (!r?.called || !('cache_ttl' in r) || !r.context) return null;
+  if (!r?.called || r.provider && r.provider !== 'claude' || !('cache_ttl' in r) || !r.context) return null;
   const left = r.cached ? Math.ceil((r.cached + r.cache_ttl - Date.now() / 1000) / 60) : 0, again = `${num(r.context)} tokens${about(storing(r.model, r.context))} at API list prices`;
   if (r.compacted) return { warm: false, small: true, left: 0, text: `compacted, ~${num(r.context)} next`, tip: `This chat was compacted. The next message stores what is left of it: ${again}.` };
   if (left > 0) return { warm: true, left, text: `cache ${left} min`, tip: `The cache of this chat is warm for ${left} more minute${left > 1 ? 's' : ''}, so the next message reads ${num(r.context)} tokens from it cheaply. Every message starts the time again.` };
@@ -33,6 +33,7 @@ export async function fromSummary(r, { model, draft } = {}) {
 /** Changes the model. In a big chat it first says what that costs and offers a new chat. `handoff` writes one with this chat's context. */
 export async function switchModel(r, v, handoff) {
   const set = () => api('sessions/' + r.id, { model: v }, 'PATCH');
+  if (r.provider && r.provider !== 'claude') return set();
   if (full(v) === full(r.model) || !r.started || !(r.context >= BIG) || r.compacted) return set();
   const c = cacheOf(r), warm = !c || c.warm, to = nameOf(v), size = num(r.context), read = reading(r.model, r.context), ready = r.summary_at > 0;
   const text = (warm ? `Each model has its own cache, so the next message stores this chat’s ${size} tokens again for ${to}${about(storing(v, r.context))} at API list prices. ${nameOf(r.model)} would read them from its cache${read === null ? '' : ` for about ${usd(read)}`}.`

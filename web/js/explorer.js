@@ -7,6 +7,7 @@ import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
 import { newWeb } from './web.js';
+import { laneOf, laneName } from './providers.js';
 import { farList } from './devices.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
 
@@ -99,8 +100,8 @@ const use = h('button.usebox', { title: 'Usage (Space u)', onclick: () => { clos
 let useQ = 0;
 /** Plan limits of the account in view, always on screen. */
 function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
-  const id = currentSession()?.account || S.settings.account, x = S.limits[id], t = todayOf(id);
-  put(use, h('b', S.settings.accounts.find(a => a.id === id)?.name), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out, ${usd(t.cost)}` : ''));
+  const id = laneOf(currentSession()), x = S.limits[id], t = todayOf(id);
+  put(use, h('b', laneName(id)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''));
 }); }
 let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };
 const chats = h('div.chats'), tree = h('div.tree', { role: 'tree', 'aria-label': 'Files' }), fhead = h('div.fhead');
@@ -115,7 +116,7 @@ export function mount() {
     h('div', { id: 'who' }), views(), h('div.half', chats), h('div.half.files', fhead, tfind, tree), use, h('footer', ib('folder', 'Projects (Space P)', () => { closeSide(); emit('openprojects'); }), ib('git', 'Git and GitHub (Space g)', () => { closeSide(); openGit(folder || S.home); }), ib('term', 'Terminal (Space t)', () => { closeSide(); guard(newTerm)(folder || S.home); }), ib('usage', 'Usage (Space u)', () => { closeSide(); openPage('usage'); }), ib('skill', 'Skills', () => { closeSide(); openPage('skills'); }), h('span.grow'), ib('phone', 'Devices (Space d)', () => { closeSide(); openPage('devices'); }), ib('gear', 'Settings', () => { closeSide(); openPage('settings'); })));
   for (const c of ['rows', 'status', 'projects', 'settings', 'far', 'peers']) on(c, drawChats); on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
   on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(() => { late = true; catchUp(); }, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
-  for (const c of ['limits', 'active', 'settings', 'account']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
+  for (const c of ['limits', 'active', 'settings', 'account', 'rows']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
   every(600000, askUse);
   // The file list is read again only while someone can see it.
   const catchUp = () => { if (late && !document.hidden && sideOpen()) { late = false; drawTree(); } };

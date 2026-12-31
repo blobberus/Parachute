@@ -11,6 +11,7 @@ import './remote.js';
 import './web.js';
 import './links.js';
 import './asks.js';
+import { accounts, isClaude, laneOf, laneName, left, loginItems, who } from './providers.js';
 import { measure, measuring } from './touch.js';
 import { openFromLink } from './notify.js';
 import './keys.js';
@@ -30,28 +31,32 @@ function canopy(used) {
   return s;
 }
 // ---- one click shows the other account, with its own chats and tabs; three or more open a list ----
-const left = id => (S.limits[id]?.limits || []).slice(0, 2).map(l => `${l.name} ${Math.round(l.used)}%`).join(', ');
 function accountMenu(at) {
-  menu(at, [{ head: 'Switch account' }, ...S.settings.accounts.map(a => ({ label: a.name, hint: left(a.id), on: a.id === S.settings.account, run: () => useAccount(a.id) })), null, { label: 'Add an account', run: () => emit('addaccount') }, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]);
+  menu(at, [{ head: 'Switch account' }, ...accounts().map(a => ({ label: a.name, hint: left(a.id), on: a.id === S.settings.account, run: () => useAccount(a.id) })), null, { label: 'Add an account', run: () => emit('addaccount') }, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]);
 }
 function accountSwitch() {
-  const all = S.settings.accounts, now = all.find(a => a.id === S.settings.account) || all[0], other = all.length === 2 && all.find(a => a !== now);
+  const s = currentSession();
+  if (s && !isClaude(s)) {                                      // the chat is with another provider: its account, and Ctrl+S goes through those
+    const more = e => menu(e.currentTarget, [{ head: `${who(s)} account for this chat` }, ...loginItems(s), null, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]), name = laneName(laneOf(s));
+    return h('button.acct', { title: `This chat is with ${name}. Click for its other accounts, or press Ctrl+S for the next one.`, 'aria-label': `Account: ${name}. Switch`, 'aria-haspopup': 'menu', onclick: more, oncontextmenu: e => { e.preventDefault(); more(e); } }, icon('swap'), h('span', name));
+  }
+  const all = accounts(), now = all.find(a => a.id === S.settings.account) || all[0], other = all.length === 2 && all.find(a => a !== now);
   return h('button.acct', { title: other ? `On ${now.name}. Click for ${other.name}, with its own chats and tabs (Ctrl+S). Right-click for more.` : `On ${now.name}. Click to switch or add an account, or press Ctrl+S for the next one.`, 'aria-label': `Account: ${now.name}. Switch`, 'aria-haspopup': other ? null : 'menu',
     onclick: e => other ? nextAccount() : accountMenu(e.currentTarget), oncontextmenu: e => { e.preventDefault(); accountMenu(e.currentTarget); } }, icon('swap'), h('span', now.name));
 }
 let branch = {}, q0 = 0;
 async function getBranch() { const f = folder; if (!f) return; const g = await api('git/status?' + q({ cwd: f })).catch(() => ({})); if (f === folder) { branch = g; drawStatus(); } }
 function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() => {
-  const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = S.limits[s?.account || S.settings.account]?.limits?.[0];
+  const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = S.limits[laneOf(s)]?.limits?.[0];
   const out = (s?.totals.output || 0) + (busy ? s.live || 0 : 0), mode = !S.online ? 'OFFLINE' : S.device ? 'VIEW ONLY' : !s ? 'READY' : s.status === 'waiting' ? 'NEEDS YOU' : busy ? 'WORKING' : { manual: 'ASK FIRST', acceptEdits: 'EDITS OK', plan: 'PLAN', auto: 'AUTO' }[s.mode];
   put(st, ...[h('button.sidebtn', { 'aria-label': 'Show or hide the sidebar', title: 'Show or hide the sidebar (Ctrl+B)', onclick: () => toggleSide() }, icon(tablet.matches ? 'menu' : 'side')), h('span.mode', { class: !S.online ? 'bad' : s?.status === 'waiting' ? 'warn' : busy ? 'busy' : '' }, mode), folder && !S.device && h('button', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)),
     accountSwitch(), deviceSwitch(),
     branch.repo && !S.device && h('button.branch', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
     h('button.keys', { title: 'Leader keys', onclick: leader }, 'Space keys'),
     s && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : 'context')),
-    s && !S.device && h('button.compact', { title: COMPACT, disabled: !s.context || compacting(s), onclick: () => compact(currentSession()) }, '/COMPACT'),
+    s && !S.device && s.provider !== 'gemini' && h('button.compact', { title: COMPACT, disabled: !s.context || compacting(s), onclick: () => compact(currentSession()) }, '/COMPACT'),
     s?.agents && h('button', { title: 'Agents working. Click for the map.', onclick: () => openAgents(s.id) }, h('span.spin'), `${s.agents} agent${s.agents > 1 ? 's' : ''}`),
-    s && h('button.num', { title: 'Tokens Claude has written in this chat', onclick: () => openPage('usage') }, `${num(out)} out`), s && h('button.num', { title: 'This chat at API list price', onclick: () => openPage('usage') }, usd(s.totals.cost)),
+    s && h('button.num', { title: 'Tokens written in this chat', onclick: () => openPage('usage') }, `${num(out)} out`), s && (isClaude(s) || s.totals.cost > 0) && h('button.num', { title: isClaude(s) ? 'This chat at API list price' : 'What Claude wrote in this chat, at API list price', onclick: () => openPage('usage') }, usd(s.totals.cost)),
     lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`)].filter(Boolean));
   const waiting = [...S.sessions.values()].filter(x => x.status === 'waiting').length; document.title = (waiting ? `(${waiting}) ` : '') + 'Parachute'; drawBar(myChats().filter(x => x.status === 'waiting').length);
 }); }
@@ -80,7 +85,7 @@ function drawBar(waiting) {
       h('b', t?.title || 'Parachute'), h('small', { class: s?.status === 'waiting' ? 'low' : '' }, s && s.status !== 'idle' && s.status !== 'waiting' && chat ? h('span.spin') : null, about)),
     tabs.length > 1 && h('button.hb.wins', { 'aria-label': `Window ${at + 1} of ${tabs.length}. Show all`, onclick: windows }, h('span', String(tabs.length))),
     h('button.hb', { 'aria-label': 'New', onclick: guard(async e => { if (S.device) useDevice(); await newChat(); }), oncontextmenu: e => { e.preventDefault(); newMenu(e.currentTarget); } }, icon('edit')));
-  put($('#who'), deviceSwitch(), S.settings.accounts.length > 1 ? accountSwitch() : h('span.muted', S.settings.accounts[0]?.name));
+  put($('#who'), deviceSwitch(), accounts().length > 1 || !isClaude(currentSession()) ? accountSwitch() : h('span.muted', S.settings.accounts[0]?.name));
 }
 // Someone new: nothing works until Claude is signed in, so the start screen offers that first.
 let unsigned = false;
@@ -100,7 +105,8 @@ function drawStart(el) {
 (async () => {
   try { await load(); } catch (e) {
     if (remote) { sessionStorage.say = e.message; delete sessionStorage.device; location.reload(); return; } document.body.append(h('p.fatal', 'Parachute could not start: ' + e.message)); return; }
-  refresh(); mount(); connect(); if (!folder && S.settings.recent_folders[0]) setFolder(S.settings.recent_folders[0]);
+  refresh(); mount(); connect(); if (S.providers && !remote) setTimeout(() => Object.values(S.providers).some(p => p.installed && !p.ready) && api('logins').catch(() => {}), 4000);      // someone may have signed in outside of Parachute
+  if (!folder && S.settings.recent_folders[0]) setFolder(S.settings.recent_folders[0]);
   const ok = t => ['chat', 'agents'].includes(t.kind) ? mine(S.sessions.get(t.key)) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true, chatOk = t => t.kind === 'term' || ok(t);
   // Every account, and every other computer looked at from it, has its own set of tabs.
   let acct = S.settings.account; const place = () => L.use(S.settings.account + (remote ? '+' + remote : S.device ? '~' + S.device : ''), ok);

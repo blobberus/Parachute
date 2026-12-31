@@ -35,7 +35,8 @@ export async function load() {
   if (!remote && S.page && b.page && b.page !== S.page) { if (!sent.size && !queue.length && !document.querySelector('.thumb, .refs .ref, dialog[open], .askcard') && !unsaved()) { location.reload(); return; } b.page = S.page; }
   if (remote) { b.peers = await home('peers'); b.vscode = false; }
   Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
-  emit('rows'); emit('settings', {}); emit('themes', {}); emit('catalog', {}); emit('terms', {}); if (S.stale !== false) emit('stale');
+  emit('settings', {}); emit('rows'); emit('themes', {});             // which account comes first: its tabs are kept by it
+  emit('catalog', {}); emit('terms', {}); if (S.stale !== false) emit('stale');
 }
 
 /** The other computers this account can look at. */
@@ -69,6 +70,7 @@ export function connect() {
     else if (m.ch === 'projects') S.projects = m.projects;
     else if (m.ch === 'themes') S.themes = m.themes;
     else if (m.ch === 'catalog') S.catalog = m.catalog;
+    else if (m.ch === 'providers') { const n = o => Object.values(o || {}).filter(p => p.ready).length, more = n(m.providers) > n(S.providers); S.providers = m.providers; emit('catalog', {}); if (more) loadLimits().catch(() => {}); }
     else if (m.ch === 'terms') S.terms = m.terms;
     else if (m.ch === 'error') S.stale !== false && /^'\w+'$/.test(m.text) || toast(m.text, true);
     emit(m.ch, m);
