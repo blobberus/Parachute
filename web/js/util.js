@@ -174,12 +174,12 @@ export async function copy(s) {
 // ---- menus and dialogs -------------------------------------------------------
 let openMenu, openAt, shut;                              // the menu, the button it hangs from, and a button that just closed its own
 export function closeMenu() { openMenu?.remove(); openAt?.classList.remove('has-menu'); openMenu = openAt = null; }
-/** items: {label, hint, on, run, bad} or null for a gap. Hangs from an element, or opens at a mouse event; a held finger counts as its row. */
+/** items: {label, hint, on, run, bad, ctrl} or null for a gap. `ctrl` runs instead when Ctrl is held. Hangs from an element, or opens at a mouse event; a held finger counts as its row. */
 export function menu(at, items) {
   const row = touch.matches && at.currentTarget?.offsetHeight < 80 ? at.currentTarget : null, el = at.getBoundingClientRect ? at : row;
   closeMenu(); if (el && el === shut) { shut = null; return; }
   const m = openMenu = h('div.menu', { role: 'menu' }, items.map(i => !i ? h('div.gap') : i.head ? h('div.head', i.head)
-    : h('button', { role: 'menuitem', class: (i.on ? 'on ' : '') + (i.bad ? 'bad' : ''), onclick: () => { closeMenu(); guard(i.run)(); } },
+    : h('button', { role: 'menuitem', class: (i.on ? 'on ' : '') + (i.bad ? 'bad' : ''), onclick: e => { closeMenu(); guard((e.ctrlKey || e.metaKey) && i.ctrl || i.run)(); } },
       h('span', i.label), i.hint && h('small', i.hint))));
   document.body.append(m);
   if (el) { openAt = el; el.classList.add('has-menu'); hang(m, el); }
