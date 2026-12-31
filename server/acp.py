@@ -56,12 +56,26 @@ def quota(x, name="", group=""):
     return [{"name": f"{short}, {group}" if group else short, "used": round(100 * (1 - left), 1), "resets": at}]
 
 
+def grouped(rows):
+    """Models from (id, name) pairs. Google lists one for each effort, "x-high" as "X (High)"; a chat takes x and the effort apart."""
+    out = {}
+    for v, n in rows:
+        m = re.fullmatch(r"(.+) \((.+)\)", n)
+        base, _, tail = v.rpartition("-")
+        effort = EFFORTS.get(m[2].lower()) if m and base else None
+        if effort and EFFORTS.get(tail) == effort:
+            v, n = base, m[1]
+        else:
+            effort = None
+        x = out.setdefault(v, {"value": v, "displayName": n, "description": "", "supportedEffortLevels": [], "default": not out})
+        if effort:
+            x.setdefault("effort", effort)                      # the first one listed is its own default
+            x["supportedEffortLevels"] = sorted({*x["supportedEffortLevels"], effort}, key=[*EFFORTS.values()].index)
+    return [*out.values()]
+
+
 def models(text):
-    out = []
-    for line in text.splitlines():
-        if m := re.match(r"\s*[*•]?\s*([a-z0-9][\w.\-]+)(?:\s{2,}|\t)(.+?)\s*$", line):
-            out.append({"value": m[1], "displayName": m[2], "description": "", "supportedEffortLevels": [], "default": not out})
-    return out
+    return grouped((m[1], m[2]) for line in text.splitlines() if (m := re.match(r"\s*[*•]?\s*([a-z0-9][\w.\-]+)(?:\s{2,}|\t)(.+?)\s*$", line)))
 
 
 async def look(argv, env):
@@ -89,7 +103,7 @@ class Gemini(Bridge):
         self.sid, self.last, self.options = o.get("thread"), {}, {}
         self.saying, self.kind = "", ""         # the message being written
         self.sides = {}
-        self.fresh = False
+        self.fresh = self.listed = False
 
     def trouble(self, e):
         s = super().trouble(e)
@@ -121,7 +135,10 @@ class Gemini(Bridge):
         for o in r.get("configOptions") or []:
             flat = [y for x in o.get("options") or [] for y in (x.get("options") or [x])]
             self.options[o.get("category") or o["id"]] = {"id": o["id"], "now": o.get("currentValue"), "values": [(y["value"], y.get("name") or y["value"]) for y in flat]}
-        if m := self.options.get("model"):
+        if all_ := (r.get("models") or {}).get("availableModels"):       # with the efforts of each, so what follows adds nothing
+            self.listed = True
+            self.out({"type": "system", "subtype": "models", "models": grouped((x["modelId"], x.get("name") or x["modelId"]) for x in all_)})
+        elif (m := self.options.get("model")) and not self.listed:
             effort = [e for v, n in self.options.get("thought_level", {}).get("values", []) if (e := EFFORTS.get(str(n).lower()) or EFFORTS.get(str(v).lower()))]
             self.out({"type": "system", "subtype": "models", "models": [{"value": v, "displayName": n, "description": "", "default": v == m["now"],
                                                                          "supportedEffortLevels": effort if v == m["now"] else []} for v, n in m["values"]]})
