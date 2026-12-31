@@ -39,9 +39,10 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Devices.** Use it from your phone or iPad, and see the chats on your other computers, copy them here, or work there in full if that computer allows it. Files Claude made in a chat can be downloaded to the device you hold, up to 500 MB each.
 - **Notifications.** When Claude has a question, finishes, or you asked to be pinged. Choose which in Settings.
 - **Queue.** Write on while Claude works: messages wait for the turn to end. `Ctrl+Enter` sends one at once.
+- **Fewer tokens.** Each chat shows whether its cache is still warm. A big idle chat gets a summary before the cache expires, so you can start from that instead of paying for the whole chat again. `/COMPACT` sits beside the context dial.
 - **Autocontinue.** One button under the message box carries on by itself once a usage limit resets.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.
-- **Usage.** Plan limits always in the sidebar, with tokens and cost by day, model and chat.
+- **Usage.** Plan limits always in the sidebar, with tokens and cost by day, model and chat, and what rebuilt the cache.
 - **Themes.** kitty theme files, live accent colours, background patterns you can adjust, and effects such as a cursor trail.
 
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.

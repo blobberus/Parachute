@@ -53,6 +53,10 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Talking to `claude`, permissions, status, cost | `server/sessions.py` |
 | Settings and defaults, lean tool list | `server/config.py` |
 | Tables: sessions, events, turns, devices | `server/db.py` |
+| Token-saving rules in every chat, what counts as a cache rebuild, when a summary is due | `server/saving.py`; `argv`, `called`, `compacted`, `summarise` in `sessions.py` |
+| Cache chip, the offer to start from the summary, the question before a model switch, list prices | `web/js/cache.js`, `drawOffer` in `chat.js` |
+| `/COMPACT` beside the context dial | `drawStatus` in `main.js`, `compact` in `chat.js` |
+| Cache rebuilds and model calls on the Usage page | `saved` in `panels.js`, tables `turn_info` and `rebuilds` |
 | Highlight questions (Branch, Explain), commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` (`onHighlight` for the keys) |
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
 | LaTeX: what counts as a formula, drawing it | `web/js/math.js`: `lift` takes formulas out before Markdown, `land` puts them back, `dollars` tells money from maths; KaTeX comes from `bootstrap.py` and loads with the first formula |
@@ -135,6 +139,10 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Subagents: `task_started`, `task_progress` and `task_notification` give state and tokens; `parent_tool_use_id` gives the edges. Stopping uses `stop_task`. Sending goes through the chat as an ordinary message, because the CLI has no direct request for it.
 - Agents message each other with `SendMessage`, by agent ID only: the CLI gives them no names, so the chat has to pass the IDs on. The map takes what a message carries from its first word (`Plan:`, `Prototype:`, `Final:`, `Review:`, `Question:`), else guesses from the roles and from whether the sender changed files.
 - The card of a highlight (Branch) belongs to a tab: `cards` in `ask.js`. It lies on the page, not in the tab, so it hides on `active`.
+- The prompt cache lasts an hour (5 minutes for some sign-ins, which `cache_ttl` follows). `sessions.called` is the last model call of the chat itself, `cached` the last read of its cache: that call or a side question. Agents have caches of their own and count for neither.
+- A rebuild is what a call stored although it was there before (`saving.rebuild`). Expiry wins over a model switch as the cause. The CLI does not show the call that compacts; `compacted` works it out from what is left of the turn's usage.
+- Summary: `Manager.reap` looks every minute for chats over 100k tokens, idle for 50 to 57 minutes, with nothing open. It asks a side question and stops the process it started. One try for each `called`. The text is in `sessions.summary`; a chat started from it (`Manager.fresh`) gets it through `seed`.
+- Everything said in the system prompt goes in one `--append-system-prompt` (`projects.session_args`), as the CLI takes only the last. It must be fixed text: whatever changes rebuilds caches.
 - New chats use Opus 5.5 at medium effort, chosen by the owner. Change it in Settings, Chats.
 - A parallel chat is `--resume <copy> --fork-session --session-id <new>`. The transcript is copied when it is made (`DATA/forks`), so later messages in the original do not leak in, and removed once the new chat has started. It reads its history from cache. A chat opened from a highlight has no history: its passage and answers wait in `sessions.seed` for the first message.
 - Claude controls the window through one MCP tool of type `sdk`, answered in `Session.request`, so there is no extra process. It is always loaded: deferred, Claude never looked for it and said it could not open things. A chat Claude started with a prompt cannot open further chats until the user writes in it.
@@ -149,6 +157,11 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Changing model in the middle of a chat reads the whole context again.
 - `result.model_usage_since_last_result` is per turn. `modelUsage` is cumulative.
 
+- The token-saving rules: 145 tokens on Opus 5.5 and on Haiku 5.5. What they save has not been measured.
+- `side_question` on a chat of 105k tokens, in a process started for it: 104,684 tokens read from the cache, 163 stored. It adds no message to the transcript. Opening a chat adds lines about mode and cost to it, whatever is asked.
+- The system prompt is recorded with the first message. Resuming or forking with another `--append-system-prompt` changes nothing and still reads the cache.
+- `--autocompact N` works with stream-json and `--resume`, is not remembered, and compacts at N minus 33,000. A chat already past that compacts at its next message. Without the flag the window varied between runs (400k and 1M).
+- Agents do not get `--append-system-prompt`. A `SubagentStart` hook callback in `initialize` that returns `additionalContext` does reach them. Not used.
 - Asking for plan limits with a process of its own: 0.8 s, 1.1 s of processor time, 190 MB for that moment. A running chat answers without any of it.
 - Scripts and styles for a phone: 550 KB plain, 194 KB compressed, nothing on the next visit.
 
@@ -162,6 +175,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - pywebview turns off the right-click menu. `allow_notes` turns it on and `main.js` limits it to text.
 - pywebview: reading `win.width` in the closing event deadlocks. `text_select=True` is needed for highlighting.
 - The window and the shortcut must share `APP_ID`, or a pinned button shows Python's icon. Rename the `.ico` if Windows keeps an old one cached.
+- `turns` has a row for each model of a turn and is filled by position: put new facts about a turn in `turn_info`, so that an older version can still write to the database.
+- `usage` in a result includes side questions asked since the last one. What was booked already is taken off (`booked`).
 - A background agent's tool call returns at once. Only `task_notification` means it finished.
 - A `result` ends the chat's turn, not its background agents. Their requests (`agent_id`) stay open until answered: the CLI waits for ever and never asks again.
 - An agent woken by a message starts again under the id of that `SendMessage` call, not of its `Agent` call. Match agents by task id.
@@ -182,10 +197,11 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, cache state, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
 
 Not yet tried for real:
 
+- [ ] A summary after a real 50 idle minutes (the wait was simulated, the rest was real)
 - [ ] Adding a second account and moving a chat to it
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
 - [ ] Autocontinue after a real usage limit (covered by unit tests)
