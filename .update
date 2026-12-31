@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 80. Ctrl+S switches to the next account (2026-12-31)
+It passes over accounts that are not signed in. In the file editor, and while the tab in front has unsaved changes, Ctrl+S still saves; in a terminal the
+shell keeps it. Reload the page. For the key to work inside a web page tab, restart Parachute.
+- Files: `web/js/keys.js`, `web/js/chat.js`, `web/js/viewer.js`, `web/js/main.js`, `webpane.py`, `README.md`
+- Check: `const turn` in `web/js/keys.js`
+- Commits: `9e1b5ed`
+
 ### 79. Fewer tokens: rules, cache state, summaries, /COMPACT (2026-12-31)
 New chats get short rules on saving tokens. Each chat shows how long its cache is warm. A chat over 100k tokens that was idle for 50 minutes gets one
 summary, and after expiry offers to start from it or to continue in full. A model switch in a big chat first says what it costs. `/COMPACT` beside the
