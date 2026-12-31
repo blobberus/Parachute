@@ -73,10 +73,10 @@ class Limits:
             todo = [a for a in self.mgr.db.get("accounts") if time.time() - self.seen.get(a["id"], {}).get("at", 0) > old(a)]
             await asyncio.gather(*(self._one(a) for a in todo))
             ids = [a["id"] for a in self.mgr.db.get("accounts")]
-            return {k: v for k, v in self.seen.items() if k in ids}
+            return {**{k: v for k, v in self.seen.items() if k in ids}, **await self.mgr.providers.all_limits(fresh)}
 
     def _chat(self, aid):
-        return next((s for s in self.mgr.open.values() if s.proc and s.proc.returncode is None and s.ran_as == aid
+        return next((s for s in self.mgr.open.values() if s.proc and s.proc.returncode is None and s.ran_as == aid and s.ran_on == "claude"
                      and s.status != "starting" and not s.stopping), None)
 
     async def _one(self, a):

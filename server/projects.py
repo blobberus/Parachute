@@ -4,7 +4,8 @@ A project is an ordinary folder, so it also works from the plain CLI:
   CLAUDE.md         the instructions, which Claude Code loads by itself
   knowledge/        reference files; Claude is told what is there and reads them when needed,
                     so they cost no context until they matter
-  .parachute.json   {"name": ..., "only": bool, "folders": [{"path": ..., "access": "edit" | "read"}]}
+  .parachute.json   {"name": ..., "only": bool, "folders": [{"path": ..., "access": "edit" | "read"}],
+                     "start": {"provider", "login", "model", "effort"}}, what its new chats use instead of the settings
 
 `limit` enforces the folder access. It runs before every file tool, whatever the permission mode.
 """
@@ -31,6 +32,11 @@ def _meta(p):
 def _folders(m):
     """Linked folders. Earlier versions stored plain paths, which could be edited."""
     return [{"path": f, "access": "edit"} if isinstance(f, str) else f for f in m.get("folders", [])]
+
+
+def start(cwd):
+    """What new chats in this folder start with, where its project has an exception from the settings."""
+    return _meta(Path(cwd)).get("start") or {}
 
 
 def is_project(p):
@@ -73,7 +79,7 @@ def view(path):
     m, md, k = _meta(p), p / "CLAUDE.md", p / "knowledge"
     files = [{"name": f.name, "size": f.stat().st_size, "path": str(f)}
              for f in sorted(k.iterdir()) if f.is_file()] if k.is_dir() else []
-    return {"path": str(p), "name": m.get("name") or p.name, "folders": _folders(m), "only": bool(m.get("only")),
+    return {"path": str(p), "name": m.get("name") or p.name, "folders": _folders(m), "only": bool(m.get("only")), "start": m.get("start") or {},
             "instructions": md.read_text("utf-8", "replace") if md.exists() else "", "files": files}
 
 
@@ -93,7 +99,9 @@ def update(path, b):
         m["folders"] = new[:20]
     if "only" in b:
         m["only"] = bool(b["only"])
-    if {"name", "folders", "only"} & set(b):
+    if "start" in b:
+        m["start"] = {k: str(v)[:80] for k, v in (b["start"] or {}).items() if k in ("provider", "login", "model", "effort") and v}
+    if {"name", "folders", "only", "start"} & set(b):
         (p / META).write_text(json.dumps(m, ensure_ascii=False, indent=1), "utf-8")
     return view(p)
 

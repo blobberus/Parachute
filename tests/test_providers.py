@@ -1,0 +1,362 @@
+"""Chats held with ChatGPT and Gemini, and moving between providers, against stand-in programs (fake_provider.py)."""
+import asyncio
+import json
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from server import codex, projects, providers, recall, sessions, window
+from server.bridge import command, edit
+from server.db import Store
+from server.hub import Hub
+
+FAKE = str(Path(__file__).with_name("fake_provider.py"))
+
+
+@pytest.fixture
+def m(tmp_path, monkeypatch):
+    db = Store(tmp_path / "t.db")
+    (tmp_path / "work").mkdir()
+    db.set("accounts", [{"id": "main", "name": "Main", "dir": str(tmp_path / "a")}, {"id": "two", "name": "Two", "dir": str(tmp_path / "b")}])
+    db.set("logins", {"chatgpt": [{"id": "main", "name": "Home", "dir": ""}, {"id": "w", "name": "Work", "dir": str(tmp_path / "cx")}],
+                      "gemini": [{"id": "main", "name": "Google", "dir": ""}]})
+    db.set("save_tokens", False)
+    log = str(tmp_path / "log")
+    monkeypatch.setattr(recall, "FOLDER", tmp_path / "recall")
+    monkeypatch.setattr(sessions.Session, "argv", lambda s, row: [sys.executable, FAKE, "claude", log])
+    monkeypatch.setattr(providers.Providers, "argv", lambda s, p, lean=True: [sys.executable, FAKE, p, log])
+    monkeypatch.setattr(providers, "find", lambda p: sys.executable)
+    m = sessions.Manager(db, Hub(), "claude")
+    m.providers.known = {p: {"ready": True, "models": [{"value": v, "displayName": n, "supportedEffortLevels": ["low", "medium"], "default": True}]}
+                         for p, v, n in (("chatgpt", "gpt-big", "GPT-Big"), ("gemini", "gemini-pro", "Gemini Pro"))}
+    m.told = []
+    m.tell = lambda *a: m.told.append(a[-1])
+    m.log = lambda: [json.loads(x) for x in (Path(log).read_text("utf-8") if Path(log).exists() else "").splitlines(True) if x.endswith("\n")]
+    m.full = lambda p, on=True: Path(f"{log}.{p}.full").touch() if on else Path(f"{log}.{p}.full").unlink()
+    m.work = str(tmp_path / "work")
+    return m
+
+
+def run(m, go):
+    async def all_():
+        try:
+            await asyncio.wait_for(go(), 25)
+        finally:
+            m.queue.clear()                                             # or the end of one turn would start the next
+            for s in m.open.values():
+                s.then = None
+                await s.stop()
+                if s.reader:
+                    await asyncio.wait_for(s.reader, 10)
+    asyncio.run(all_())
+
+
+async def until(what, t=10):
+    end = time.time() + t
+    while not what():
+        assert time.time() < end, "waited too long"
+        await asyncio.sleep(0.01)
+
+
+async def say(s, text):
+    n = len([e for e in s.m.db.events(s.id, limit=999) if e["t"] == "result"])
+    await s.send(text)
+    await until(lambda: s.status == "idle" and len([e for e in s.m.db.events(s.id, limit=999) if e["t"] == "result"]) > n)
+
+
+def texts(s, t="text"):
+    return [e["text"] for e in s.m.db.events(s.id, limit=999) if e["t"] == t]
+
+
+def sent(m, who=None):
+    return [x["text"] for x in m.log() if "text" in x and who in (None, x["who"])]
+
+
+def test_a_chat_goes_round_all_providers_and_each_hears_what_it_missed(m):
+    async def go():
+        s = m.get(m.create(m.work)["id"])
+        await say(s, "the word is plum")
+        assert sent(m) == ["the word is plum"]                          # a chat that stays with Claude is sent as before
+        m.db.update(s.id, context=777, cached=5)
+        await s.configure(provider="chatgpt")
+        row = m.view(s.id)
+        assert (row["provider"], row["login"], row["model"], row["effort"], row["context"]) == ("chatgpt", "main", "gpt-big", "medium", 0)
+        await say(s, "what was it?")
+        got = sent(m, "chatgpt")[-1]
+        assert got.startswith("<conversation_so_far>") and "USER: the word is plum" in got and "CLAUDE: claude heard" in got and got.endswith("\n\nwhat was it?")
+        assert texts(s)[-1] == "chatgpt heard: what was it?" and m.view(s.id)["context"] == 107
+        await say(s, "more")
+        assert sent(m, "chatgpt")[-1] == "more"                         # told once
+        await s.configure(provider="gemini")
+        await say(s, "hello")
+        got = sent(m, "gemini")[-1]
+        assert "CHATGPT: chatgpt heard: more" in got and got.endswith("hello") and texts(s)[-1] == "gemini heard: hello"
+        await s.configure(provider="claude")
+        assert m.view(s.id)["context"] == 777                           # its cache may still be warm
+        await say(s, "back")
+        got = sent(m, "claude")[-1]
+        assert "GEMINI: gemini heard: hello" in got and "plum" not in got.split("USER: what was it?")[0]       # Claude was there for that
+        await s.configure(provider="chatgpt")
+        await say(s, "again")
+        calls = [x for x in m.log() if x.get("call", "").startswith("thread/")]
+        assert calls[-1]["call"] == "thread/resume" and calls[-1]["thread"]
+        got = sent(m, "chatgpt")[-1]
+        assert "USER: back" in got and "what was it?" not in got
+        turned = [e for e in m.db.events(s.id, limit=999) if e["t"] == "turned"]
+        assert [t["provider"] for t in turned] == ["chatgpt", "gemini", "claude", "chatgpt"]
+        costs = [e["cost"] for e in m.db.events(s.id, limit=999) if e["t"] == "result"]
+        assert costs[0] == 0.01 and costs[1] is None                    # what a plan's tokens cost is not known
+    run(m, go)
+
+
+def test_permissions_plan_and_edits_with_chatgpt(m):
+    async def go():
+        s = m.get(m.create(m.work, provider="chatgpt")["id"])
+        await s.send("RUN")
+        await until(lambda: s.perms)
+        rid, a = next(iter(s.perms.items()))
+        assert (a["tool"], a["input"]) == ("PowerShell", {"command": "echo hi"}) and s.status == "waiting"
+        s.answer(rid, True)
+        await until(lambda: s.status == "idle")
+        assert any(x.get("decision") == "accept" for x in m.log())
+        await s.configure(mode="acceptEdits")
+        await say(s, "EDIT")                                            # in the chat's folder: not asked
+        ev = next(e for e in m.db.events(s.id, limit=99) if e["t"] == "tool" and e["name"] == "Edit")
+        assert ev["input"]["old_string"] == "old" and ev["input"]["new_string"] == "new"
+        await s.configure(mode="plan")
+        await s.send("think")
+        await until(lambda: s.perms)
+        rid, a = next(iter(s.perms.items()))
+        assert a["tool"] == "ExitPlanMode" and a["input"]["plan"] == "1. do it"
+        s.answer(rid, True)
+        await until(lambda: s.status == "idle" and texts(s)[-1:] == ["chatgpt heard: Implement the plan."])
+        assert m.view(s.id)["mode"] == "manual"
+    run(m, go)
+
+
+def test_gemini_asks_and_a_refusal_reaches_it(m):
+    async def go():
+        s = m.get(m.create(m.work, provider="gemini", model="gemini-flash")["id"])
+        await s.send("RUN")
+        await until(lambda: s.perms)
+        rid, a = next(iter(s.perms.items()))
+        assert a["input"]["command"] == "echo hi"
+        s.answer(rid, False)
+        await until(lambda: s.status == "idle")
+        log = m.log()
+        assert any(x.get("decision") == "n" for x in log) and any(x.get("set") == "gemini-flash" for x in log)
+        assert f"/mcp/{m.key}/{s.id}" in next(x["mcp"] for x in log if x.get("mcp"))
+        assert [x["value"] for x in m.providers.known["gemini"]["models"]] == ["gemini-pro", "gemini-flash"]
+    run(m, go)
+
+
+def test_stopping(m):
+    async def go():
+        s = m.get(m.create(m.work, provider="chatgpt")["id"])
+        await s.send("SLOW")
+        await until(lambda: s.status == "working" and s.proc.turn)
+        await s.interrupt()
+        await until(lambda: s.status == "idle")
+    run(m, go)
+
+
+@pytest.mark.parametrize("p", ["claude", "chatgpt", "gemini"])
+def test_a_refused_message_waits_and_can_be_changed(m, p):
+    async def go():
+        s = m.get(m.create(m.work, provider=p)["id"])
+        m.full(p)
+        await s.send("first try")
+        await until(lambda: m.queue.get(s.id))
+        q = m.view(s.id)["queue"]
+        assert [x["text"] for x in q] == ["first try"] and m.view(s.id)["limit_until"] > time.time() and s.status == "idle"
+        assert "unsent" in [e["t"] for e in m.db.events(s.id, limit=99)]
+        await s.send("and this")                                        # not refused again: it waits too
+        assert [x["text"] for x in m.view(s.id)["queue"]] == ["first try", "and this"] and len(sent(m)) == 1
+        m.unqueue(s.id, q[0]["id"])                                     # taken back to the bar, changed, sent
+        m.full(p, False)
+        m.db.update(s.id, limit_until=time.time() - 60, autocontinue=1)
+        await m.carry_on()                                              # nothing was cut off, so only what waits goes
+        await until(lambda: s.status == "idle" and len(sent(m)) == 2)
+        assert sent(m)[-1].endswith("and this") and not m.view(s.id)["queue"]
+    run(m, go)
+
+
+def test_autocontinue_goes_on_with_cut_off_work_then_the_rest(m):
+    async def go():
+        s = m.get(m.create(m.work, provider="chatgpt")["id"])
+        await say(s, "start")
+        s.sent = None
+        m.db.add_event(s.id, {"t": "user", "text": "long work"})
+        s.turn = True
+        s.set_status("working")
+        s.handle({"type": "result", "is_error": True, "result": "limit", "limited": True})      # after it had begun to answer
+        await s.send("later")
+        assert [x["text"] for x in m.view(s.id)["queue"]] == ["later"]
+        m.db.update(s.id, limit_until=time.time() - 60, autocontinue=1)
+        await m.carry_on()
+        await until(lambda: len(sent(m)) == 3 and s.status == "idle")
+        assert sent(m)[-2:] == [sessions.CONTINUE, "later"]
+    run(m, go)
+
+
+def test_at_a_limit_the_words_switch_the_chat(m):
+    async def go():
+        s = m.get(m.create(m.work)["id"])
+        await say(s, "hello")
+        m.full("claude")
+        await s.send("do the work")
+        await until(lambda: m.queue.get(s.id))
+        await s.send("Please switch to ChatGPT and pick up where you left off")
+        await until(lambda: len(sent(m, "chatgpt")) >= 2 and s.status == "idle")
+        assert m.view(s.id)["provider"] == "chatgpt" and not m.view(s.id)["queue"] and not m.view(s.id)["limit_until"]
+        assert "USER: hello" in sent(m, "chatgpt")[0]
+        assert any(t.endswith("do the work") for t in sent(m, "chatgpt"))
+    run(m, go)
+
+
+@pytest.mark.parametrize("text,to", [
+    ("switch to chatgpt", {"provider": "chatgpt"}), ("use my work account and go on", {"login": "w", "provider": "chatgpt"}),
+    ("continue with Two", {"account": "two"}), ("go on with gemini please", {"provider": "gemini"}), ("fix the gemini parser", None),
+    ("continue", None), ("switch the lights to blue", None), ("explain what chatgpt is", None)])
+def test_what_counts_as_asking_for_a_switch(m, text, to):
+    assert m.wish(text, m.db.one("select * from sessions where id=?", m.create(m.work)["id"])) == to
+
+
+def test_a_set_way_out_is_taken_at_the_limit(m):
+    async def go():
+        s = m.get(m.create(m.work)["id"])
+        window.call(s, {"open": "switch", "provider": "chatgpt", "account": "work", "when": "limit"})
+        assert m.view(s.id)["fallback"] == {"provider": "chatgpt", "login": "w"}
+        m.full("claude")
+        await s.send("build it")
+        await until(lambda: sent(m, "chatgpt") and s.status == "idle")
+        x = next(x for x in m.log() if x["who"] == "chatgpt" and "text" in x)
+        assert x["text"] == "build it" and x["home"].endswith("cx") and m.view(s.id)["login"] == "w" and not m.view(s.id)["fallback"]
+    run(m, go)
+
+
+def test_the_model_can_move_the_chat_when_its_reply_ends(m):
+    async def go():
+        s = m.get(m.create(m.work, provider="chatgpt")["id"])
+        await s.send("SLOW")
+        await until(lambda: s.status == "working" and s.proc.turn)
+        assert "ChatGPT" not in window.call(s, {"open": "switch", "provider": "claude"})
+        assert m.view(s.id)["then"] == {"provider": "claude"} and m.view(s.id)["provider"] == "chatgpt"
+        await s.send("next")                                            # waits, and is answered by the other one
+        await s.interrupt()
+        await until(lambda: sent(m, "claude") and s.status == "idle")
+        assert m.view(s.id)["provider"] == "claude" and sent(m, "claude")[0].endswith("next")
+        for bad in ({"provider": "grok"}, {"account": "nobody"}, {"model": "zzz"}, {}):
+            with pytest.raises(ValueError):
+                window.call(s, {"open": "switch", **bad})
+    run(m, go)
+
+
+def test_logins_switch_within_a_provider(m):
+    async def go():
+        s = m.get(m.create(m.work, provider="chatgpt", effort="low")["id"])
+        await say(s, "one")
+        await s.configure(login="w")
+        assert m.view(s.id)["effort"] == "low"
+        await say(s, "two")
+        x = [x for x in m.log() if "text" in x]
+        assert (x[0]["home"], x[1]["home"][-2:]) == ("", "cx") and "USER: one" in x[1]["text"] and "CHATGPT" in x[1]["text"] or "ASSISTANT" in x[1]["text"]
+        with pytest.raises(ValueError):
+            await s.configure(login="gone")
+        assert (await m.providers.all_limits())["chatgpt:w"]["limits"][0]["used"] == 12
+    run(m, go)
+
+
+def test_a_provider_nobody_signed_in_to_is_refused(m):
+    m.providers.known = {}
+    s = m.get(m.create(m.work, provider="gemini")["id"])
+    assert m.view(s.id)["provider"] == "claude"                         # a default that is not there any more
+    with pytest.raises(ValueError):
+        asyncio.run(s.configure(provider="gemini"))
+    assert m.view(s.id)["provider"] == "claude"
+
+
+def test_parallel_chats_of_another_provider_carry_the_conversation(m):
+    async def go():
+        s = m.get(m.create(m.work, provider="chatgpt")["id"])
+        await say(s, "the word is plum")
+        p = m.get(m.parallel(s.id)["id"])
+        assert m.view(p.id)["provider"] == "chatgpt"
+        await say(p, "and?")
+        assert "the word is plum" in sent(m)[-1] and sent(m)[-1].endswith("and?")
+        await p.configure(provider="claude")
+        await say(p, "you?")
+        assert "the word is plum" in sent(m, "claude")[-1]
+    run(m, go)
+
+
+def test_a_chat_from_another_computer_without_a_transcript_brings_its_record(m):
+    async def go():
+        evs = [{"seq": 1, "ts": 1, "t": "user", "text": "the word is plum", "images": []}, {"seq": 2, "ts": 1, "t": "turned", "was": "claude", "provider": "chatgpt", "text": "x"}]
+        s = m.get(m.receive("11111111-1111-1111-1111-111111111111", {"title": "T", "context": 5, "window": 9}, evs, m.work, None, "there")["id"])
+        await say(s, "go on")
+        assert "USER: the word is plum" in sent(m)[-1] and sent(m)[-1].endswith("go on")
+        await say(s, "more")
+        assert sent(m)[-1] == "more"
+    run(m, go)
+
+
+def test_a_device_may_visit_another_account(tmp_path):
+    from server.phone import Auth
+    db = Store(tmp_path / "t.db")
+    a = Auth(db)
+    token = a.redeem(a.code("Phone", account="main"), "full", "P")
+    d = a.check(token)
+    assert d["account"] == "main"
+    a.visit(d["hash"], "two")
+    assert a.check(token)["account"] == "two" and db.one("select account from devices")["account"] == "main"      # until a restart
+    a.change(d["hash"], account="main")                                 # moved by hand, under Devices
+    assert a.check(token)["account"] == "main"
+
+
+def test_defaults_and_a_projects_exception(m, tmp_path, monkeypatch):
+    m.db.set("provider", "chatgpt")
+    assert m.view(m.create(m.work)["id"])["model"] == "gpt-big"
+    monkeypatch.setattr(projects, "start", lambda cwd: {"provider": "gemini", "model": "gemini-flash"})
+    r = m.view(m.create(m.work)["id"])
+    assert (r["provider"], r["model"]) == ("gemini", "gemini-flash")
+    assert m.view(m.create(m.work, model="haiku")["id"])["provider"] == "claude"
+
+
+def test_a_project_with_folder_limits_stays_with_claude(m, monkeypatch):
+    async def go():
+        s = m.get(m.create(m.work, provider="chatgpt")["id"])
+        monkeypatch.setattr(projects, "HOME", Path(m.work).parent)
+        monkeypatch.setattr(projects, "is_project", lambda cwd: True)
+        monkeypatch.setattr(projects, "view", lambda cwd: {"only": True, "folders": []})
+        await s.send("hi")
+        assert "limits which folders" in texts(s, "notice")[-1] and s.status == "idle"
+    run(m, go)
+
+
+def test_a_database_from_before_is_kept_as_it_was(tmp_path):
+    f = tmp_path / "old.db"
+    Store(f).run("insert into sessions(id,title,cwd,account,model,effort,mode,created,updated,started) values('a','T','c','main','opus','high','manual',1,1,1)")
+    c = sqlite3.connect(f)
+    for col in ("provider", "login", "lanes", "fallback"):
+        c.execute(f"alter table sessions drop column {col}")
+    c.commit(), c.close()
+    r = Store(f).one("select * from sessions where id='a'")
+    assert (r["provider"], r["lanes"], r["model"], r["title"]) == ("claude", "{}", "opus", "T")
+
+
+def test_reading_commands_and_edits():
+    assert command('"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command \'echo \'\'a\'\'\'') == ("PowerShell", "echo 'a'")
+    assert command("bash -lc 'ls -l'") == ("Bash", "ls -l") and command("ls") == ("Bash", "ls")
+    assert edit("@@ -1,2 +1,2 @@\n a\n-b\n+c") == ("a\nb", "a\nc")
+    c = codex.Codex({"model": "", "effort": "", "mode": "acceptEdits", "cwd": str(Path.cwd())})
+    assert c.inside("x.txt") and not c.inside("../x.txt") and not c.inside(".git/hooks/pre-commit")
+
+
+def test_the_tool_over_http_needs_its_key(anon, api):
+    init = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    assert anon("POST", "/mcp/wrong/00000000-0000-0000-0000-000000000000", init).status == 404
+    assert api("GET", "/api/boot").json["providers"]["claude"]["ready"]

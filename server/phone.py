@@ -22,6 +22,7 @@ class Auth:
 
     def __init__(self, db):
         self.db, self.codes, self.known = db, {}, {}
+        self.visits = {}                         # device -> the account it switched to, until Parachute restarts
         if not LAUNCH_KEY.exists():
             LAUNCH_KEY.write_text(secrets.token_urlsafe(32))
         self.key = LAUNCH_KEY.read_text().strip()
@@ -54,19 +55,29 @@ class Auth:
         k = h(token)
         at, d = self.known.get(k, (0, None))
         if time.time() - at < 300:
-            return d
+            return self.seen_as(d)
         d = self.db.one("select hash, name, role, account from devices where hash=?", k)
         if d:
             self.known[k] = time.time(), d
             self.db.run("update devices set seen=? where hash=?", time.time(), k)
-        return d
+        return self.seen_as(d)
+
+    def seen_as(self, d):
+        """The device with the account it looks at now. One that belongs to an account may visit another."""
+        return {**d, "account": self.visits[d["hash"]]} if d and d["account"] and d["hash"] in self.visits else d
+
+    def visit(self, k, account):
+        self.visits[k] = account
 
     def revoke(self, k):
         self.known.pop(k, None)
+        self.visits.pop(k, None)
         self.db.run("delete from devices where hash=?", k)
 
     def change(self, k, **f):
         self.known.pop(k, None)
+        if "account" in f:
+            self.visits.pop(k, None)
         for col in ("name", "account"):
             if col in f:
                 self.db.run(f"update devices set {col}=? where hash=?", f[col], k)

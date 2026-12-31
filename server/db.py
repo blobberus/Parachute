@@ -59,6 +59,11 @@ class Store:
                         "summary_for real default 0"):                   # the `called` it was written after
                 self.run(f"alter table sessions add column {col}")
             self.run("update sessions set called=updated, cached=updated where started=1 and context>0")    # near enough
+        if "provider" not in have:                                       # who answers, see providers.py
+            for col in ("provider text default 'claude'", "login text default ''",
+                        "lanes text default '{}'",                       # what the chat left with each provider it was with
+                        "fallback text default ''"):                     # where to go on when a plan limit stops it, as JSON
+                self.run(f"alter table sessions add column {col}")
         if "role" not in {r["name"] for r in self.all("pragma table_info(devices)")}:
             self.run("alter table devices add column role text default 'full'")       # full, or view: only looks at chats
             self.run("alter table devices add column account text default ''")        # the one it belongs to, '' for this computer

@@ -37,7 +37,7 @@ def test_a_running_chat_answers_for_the_limits():
     async def control(what, **k):
         asked.append(what)
         return {"rate_limits": {"limits": []}}
-    chat = SimpleNamespace(proc=SimpleNamespace(returncode=None), ran_as="main", status="idle", stopping=False, control=control)
+    chat = SimpleNamespace(proc=SimpleNamespace(returncode=None), ran_as="main", ran_on="claude", status="idle", stopping=False, control=control)
     mgr = SimpleNamespace(open={"x": chat}, account="main", db=SimpleNamespace(get=lambda k: [{"id": "main"}]))
     lim = Limits(mgr)
     asyncio.run(lim._one({"id": "main"}))

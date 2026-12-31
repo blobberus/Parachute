@@ -312,7 +312,14 @@ async def copy(req):
     path = FORKS / new / f"{sid}.jsonl"
     path.parent.mkdir(parents=True)
     try:
-        await ps.ask(p["url"], f"/api/peer/chats/{sid}/transcript", p["token"], 600, to=path)
+        if any(e["t"] == "turned" for e in d["events"]):               # held with several providers: no transcript has all of it, the record has
+            return web.json_response({"row": m.receive(new, d["row"], d["events"], cwd, None, p["name"])})
+        try:
+            await ps.ask(p["url"], f"/api/peer/chats/{sid}/transcript", p["token"], 600, to=path)
+        except RuntimeError as e:
+            if "no longer has this conversation" not in str(e):
+                raise
+            return web.json_response({"row": m.receive(new, d["row"], d["events"], cwd, None, p["name"])})
         data = path.read_bytes()
         path.write_bytes(data[:data.rfind(b"\n") + 1])                 # drop a line still being written
         return web.json_response({"row": m.receive(new, d["row"], d["events"], cwd, path, p["name"])})

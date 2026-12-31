@@ -154,7 +154,7 @@ def test_autocontinue(m, chat):
     assert not sent
     chat.status = "idle"
     go(), go()
-    assert sent == [("Continue from where you left off.", {"by": "autocontinue"})]
+    assert sent == [("Continue from where you left off.", {"by": "autocontinue", "now": True})]
 
 
 def test_what_counts_as_a_limit(m, chat):

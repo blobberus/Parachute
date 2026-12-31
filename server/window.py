@@ -1,20 +1,21 @@
 """The one tool Parachute gives Claude: open parts of the app when the user asks for them.
 
 It is served over the chat's own stream-json connection (an "sdk" MCP server), so it needs no extra process.
-It is always loaded, because Claude does not think to search for it. That costs about 600 tokens a chat.
+It is always loaded, because Claude does not think to search for it. That costs about 700 tokens a chat.
 """
 import asyncio
+import json
 import re
 from pathlib import Path
 
 from . import notify
-from .config import THEMES, USER_THEMES
+from .config import NAMES, THEMES, USER_THEMES
 from .files import norm
 
 NAME = "mcp__parachute__window"
 CONFIG = {"mcpServers": {"parachute": {"type": "sdk", "name": "parachute"}}}
 PATTERNS = "none ripstop twill grid pinstripe scanline dots plus chevron waves scales canopies".split()
-OPENS = ["parallel_chat", "new_chat", "git", "file", "terminal", "agents", "projects", "project", "usage", "skills", "settings", "search", "look", "notify"]
+OPENS = ["parallel_chat", "new_chat", "git", "file", "terminal", "agents", "projects", "project", "usage", "skills", "settings", "search", "look", "notify", "switch"]
 PLACES = {"beside": "side", "below": "down", "here": "here"}
 BRANCHED = ("<note>This is the parallel chat that was just opened, a copy of the conversation so far. The request to open it is "
             "done. Do only what follows.</note>")
@@ -27,6 +28,8 @@ TOOL = {
                    "a parallel chat (knows this conversation) or new chat (starts empty), the Git workspace, a file, a terminal, "
                    "the agent map, projects, usage, skills, settings, search, or a change of look. Do not use it unasked. "
                    "notify sends the user a notification, on their phone too: when they ask to be pinged, now or once something is done, or for news that matters while they are away. "
+                   "switch moves this chat to another provider, account, model or effort, with its history: when: now (once your reply ends) "
+                   "or limit (kept ready, for when a usage limit stops this chat). Only when the user asks for it. "
                    # Not about this tool, but the cheapest place to say it: every chat reads this once.
                    "Your replies here render <font size=1 to 7> (3 is normal), LaTeX ($x$, $$x$$), picture files as ![name](path.png), your own HTML pages as ![name](path.html), and "
                    "```graph blocks, a graphing calculator with sliders. One item a line: y = a*sin(b x) | a = 1 [0, 5] (slider) | x^2 + y^2 <= 4 | "
@@ -42,7 +45,12 @@ TOOL = {
         "query": {"type": "string", "description": "search"},
         "theme": {"type": "string", "description": "look: theme id, such as tokyo-night"},
         "pattern": {"type": "string", "enum": PATTERNS, "description": "look: background"},
-        "accent": {"type": "string", "description": "look: #rrggbb"}}},
+        "accent": {"type": "string", "description": "look: #rrggbb"},
+        "provider": {"type": "string", "enum": list(NAMES), "description": "switch"},
+        "account": {"type": "string", "description": "switch: its name"},
+        "model": {"type": "string", "description": "switch"},
+        "effort": {"type": "string", "description": "switch"},
+        "when": {"type": "string", "enum": ["now", "limit"], "description": "switch"}}},
     "_meta": {"anthropic/alwaysLoad": True},
 }
 
@@ -71,6 +79,45 @@ def look(m, a):
     return "Changed the " + " and ".join(done) + "."
 
 
+def switch(s, a):
+    """Moves the chat on, at the end of this turn or when a limit stops it."""
+    m, row, pr = s.m, s.row, s.m.providers
+    p, to, plain = a.get("provider") or row["provider"], {}, lambda x: re.sub(r"[^a-z0-9]", "", str(x).lower())
+    if p not in NAMES:
+        raise ValueError("provider must be one of: " + ", ".join(NAMES))
+    if p != "claude" and not pr.known.get(p, {}).get("ready"):
+        raise ValueError(f"{NAMES[p]} is not signed in. The user can do that under Settings, Accounts.")
+    if p != row["provider"]:
+        to["provider"] = p
+    if a.get("account"):
+        all_ = m.db.get("accounts") if p == "claude" else pr.logins(p)
+        x = next((x for x in all_ if plain(x["name"]) == plain(a["account"])), None)
+        if not x:
+            raise ValueError(f"No such {NAMES[p]} account. There are: " + ", ".join(x["name"] for x in all_))
+        to["account" if p == "claude" else "login"] = x["id"]
+    if a.get("model"):
+        all_ = m.catalog["models"] if p == "claude" else pr.known[p].get("models") or []
+        x = next((x for x in all_ if plain(a["model"]) in (plain(x["value"]), plain(x["displayName"]))), None) or \
+            next((x for x in all_ if plain(a["model"]) in plain(x["value"] + x["displayName"])), None)
+        if not x:
+            raise ValueError("No such model. There are: " + ", ".join(x["value"] for x in all_))
+        to["model"] = x["value"]
+    if a.get("effort"):
+        to["effort"] = str(a["effort"]).lower()
+    if not to:
+        raise ValueError("Say what to switch to: another provider, account, model or effort.")
+    name = " ".join(x for x in (NAMES[p], a.get("account"), a.get("model")) if x)
+    if a.get("when") == "limit":
+        m.db.update(s.id, fallback=json.dumps(to))
+        m.push_session(s.id)
+        return f"Ready: when a usage limit stops this chat, it goes on with {name} by itself."
+    if s.auto:
+        raise ValueError("Claude opened this chat, so only the user can switch it now.")
+    s.then = {**to, "go": False}
+    m.push_session(s.id)
+    return f"This chat switches to {name} as soon as this reply ends. Finish your reply now; the next message is answered there."
+
+
 def call(s, a):
     """Carries out one request from the chat `s` and says what happened."""
     m, row, what = s.m, s.row, a.get("open")
@@ -78,6 +125,8 @@ def call(s, a):
         raise ValueError("open must be one of: " + ", ".join(OPENS))
     if what == "look":
         return look(m, a)
+    if what == "switch":
+        return switch(s, a)
     if what == "notify":
         text = notify.flat(str(a.get("message") or ""))
         if not text:
@@ -112,7 +161,7 @@ def call(s, a):
             raise ValueError(f"{MAX_CHATS} chats were already opened in this turn.")
         s.opened += 1
         new = m.parallel(s.id) if what == "parallel_chat" else \
-            m.create(path, row["account"], **{k: row[k] for k in ("model", "effort", "mode", "lean")})
+            m.create(path, row["account"], **{k: row[k] for k in ("provider", "login", "model", "effort", "mode", "lean") if k in row})
         if what == "parallel_chat":              # its history ends with the request to open it, which is now done
             m.db.update(new["id"], seed=BRANCHED)
             m.db.add_event(new["id"], {"t": "notice", "text": "Claude opened this chat. It is told that with its first message."})

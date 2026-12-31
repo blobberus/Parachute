@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, skills, slides, voice
+from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, providers, recall, skills, slides, voice, window
 from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
@@ -40,7 +40,7 @@ async def guard(req, handler):
     if req.host not in allowed:                                  # DNS rebinding
         return web.Response(status=421, text="Unknown host")
     raw = req.path.startswith(("/raw/", "/raw-of/"))
-    if not raw and req.path not in OPEN_PATHS:
+    if not raw and req.path not in OPEN_PATHS and not req.path.startswith("/mcp/"):
         req["device"] = d = app["auth"].check(req.cookies.get(COOKIE))
         if not d:
             if req.path == "/":
@@ -168,13 +168,14 @@ async def boot(req):
     return json_out({"settings": a["db"].settings(), "sessions": m.views(), "themes": themes(),
                      "projects": await off(projects.listing), "catalog": m.catalog, "terms": a["terms"].view(),
                      "peers": a["peers"].listing(), "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES,
-                     "stale": stale(), "page": page_version()})
+                     "providers": m.providers.view(),
+                     "visit": [{"id": x["id"], "name": x["name"]} for x in a["db"].get("accounts")] if WHO.get() and may_visit(req) else [], "stale": stale(), "page": page_version()})
 
 
 @routes.patch("/api/settings")
 async def set_settings(req):
     b = await req.json()
-    editable = set(DEFAULTS) - {"account", "accounts", "allowed_hosts"}
+    editable = set(DEFAULTS) - {"account", "accounts", "allowed_hosts", "logins"}
     if bad := set(b) - editable:
         raise ValueError(f"Not a setting: {', '.join(bad)}")
     for k, v in b.items():
@@ -262,16 +263,26 @@ async def edit_account(req):
     return json_out({})
 
 
+def may_visit(req):
+    """Whether a device that belongs to an account may switch to the others: with full control, not when it only looks."""
+    return req["device"]["role"] != "view" or bool(req.app["db"].get("peer_control"))
+
+
 @routes.post("/api/accounts/{id}/use")
 async def use_account(req):
     m, aid = req.app["mgr"], req.match_info["id"]
-    if WHO.get():
-        raise PermissionError("This device belongs to one account. Move it under Devices on the computer.")
+    here = req["device"]
+    if WHO.get() and not may_visit(req):
+        raise PermissionError("This device can only look at chats.")
     a = next((a for a in m.db.get("accounts") if a["id"] == aid), None)
     if not a:
         raise ValueError("That account is no longer here.")
     if not (await auth_status(m, a))["signed_in"]:       # its chats would fail
         return json_out({"signed_in": False})
+    if WHO.get():                                        # only what this device sees changes, and only until Parachute restarts
+        req.app["auth"].visit(here["hash"], aid)
+        asyncio.get_running_loop().call_later(0.3, req.app["hub"].kick, here["hash"])       # it reconnects as that account
+        return json_out({"signed_in": True, "settings": m.db.settings(aid)})
     m.use(aid)
     return json_out({"signed_in": True, "settings": m.db.settings()})
 
@@ -303,6 +314,73 @@ async def drop_account(req):
     return json_out({})
 
 
+# ---- the other providers ----------------------------------------------------
+@routes.get("/api/logins")
+async def logins(req):
+    """The sign-ins of ChatGPT and Gemini, each asked how it stands. Costs no tokens."""
+    pr = req.app["mgr"].providers
+    all_ = [(p, x) for p in providers.INSTALL for x in pr.logins(p)]
+    got = await asyncio.gather(*(pr.look(p, x["id"], "fresh" in req.query) for p, x in all_))
+    return json_out([{"provider": p, "id": x["id"], "name": x["name"], **{k: r.get(k) for k in ("signed_in", "installed", "email", "plan", "error")}}
+                     for (p, x), r in zip(all_, got)])
+
+
+def sign_in(req, p, lid):
+    pr = req.app["mgr"].providers
+    pr.seen.pop(f"{p}:{lid}", None)
+    return req.app["terms"].open("", str(Path.home()), run=(*pr.commands(p), pr.env(p, lid))).id
+
+
+@routes.post("/api/logins")
+async def add_login(req):
+    b = await req.json()
+    name = str(b.get("name", "")).strip()[:40]
+    if not name:
+        raise ValueError("Name the account first.")
+    lid = req.app["mgr"].providers.add(b["provider"], name)
+    return json_out({"id": lid, "term": sign_in(req, b["provider"], lid)})
+
+
+@routes.patch("/api/logins/{provider}/{id}")
+async def edit_login(req):
+    p, lid, b = req.match_info["provider"], req.match_info["id"], await req.json()
+    pr = req.app["mgr"].providers
+    pr.login(p, lid)
+    if b.get("login"):
+        return json_out({"term": sign_in(req, p, lid)})
+    pr.rename(p, lid, str(b.get("name", "")).strip()[:40])
+    return json_out({})
+
+
+@routes.delete("/api/logins/{provider}/{id}")
+async def drop_login(req):
+    """Forgets a sign-in. Its folder goes to the Recycle Bin; its chats go on with the provider's first one."""
+    m, p, lid = req.app["mgr"], req.match_info["provider"], req.match_info["id"]
+    if any(s.ran_on == f"{p}:{lid}" and s.status != "idle" for s in m.open.values()):
+        raise ValueError("A chat is working on that account. Wait for it to finish.")
+    d = m.providers.drop(p, lid)
+    for r in m.db.all("select id from sessions where provider=? and login=?", p, lid):
+        s = m.get(r["id"])
+        await s.stop()
+        m.db.update(r["id"], login="main")
+        m.push_session(r["id"])
+    if d.exists() and d.parent == ACCOUNTS:
+        from send2trash import send2trash
+        await off(send2trash, str(d))
+    return json_out({})
+
+
+@routes.post("/mcp/{key}/{sid}")
+async def tool(req):
+    """Parachute's own tool for a program that takes it over HTTP. The key is new with each start and known only to that program."""
+    import hmac
+    m = req.app["mgr"]
+    if not hmac.compare_digest(req.match_info["key"], m.key) or req.headers.get("Origin"):
+        raise web.HTTPNotFound()
+    r = window.reply(m.get(req.match_info["sid"]), await req.json())
+    return json_out(r) if r else web.Response(status=202)
+
+
 # ---- sessions ---------------------------------------------------------------
 def remember_folder(db, cwd):
     r = [f for f in db.get("recent_folders") if os.path.normcase(f) != os.path.normcase(cwd)]
@@ -316,7 +394,7 @@ async def new_session(req):
     if not cwd.is_dir():
         raise ValueError(f"Folder not found: {cwd}")
     remember_folder(m.db, str(cwd))
-    opts = {k: b[k] for k in ("model", "effort", "mode", "lean") if k in b}
+    opts = {k: b[k] for k in ("provider", "login", "model", "effort", "mode", "lean") if k in b}
     return json_out(m.create(cwd, b.get("account") or "", **opts))
 
 
@@ -387,15 +465,23 @@ async def edit_session(req):
     if "archived" in b:
         m.db.update(sid, archived=int(bool(b["archived"])))
         await s.stop()
-    live = {k: b[k] for k in ("model", "effort", "mode", "account", "lean") if k in b}
+    if "fallback" in b:
+        to = {k: str(v) for k, v in (b["fallback"] or {}).items() if k in ("provider", "login", "account", "model", "effort")}
+        m.db.update(sid, fallback=json.dumps(to) if to else "")
+    live = {k: b[k] for k in ("provider", "login", "model", "effort", "mode", "account", "lean") if k in b}
     if "mode" in live and live["mode"] not in MODES:
         raise ValueError("Unknown permission mode")
     if "account" in live:
         m.account_dir(live["account"])
         if s.status != "idle":
             raise ValueError("Wait for this reply to finish, then switch accounts.")
-    if live:
+    if live and {"provider", "login"} & set(live) and (s.status != "idle" or s.agents):
+        same = {**s.row, **live} == s.row or live.get("provider") == s.row["provider"] and "login" not in live
+        s.then = None if same else {**live, "go": bool(b.get("go"))}         # made as soon as this turn has ended
+    elif live:
         await s.configure(**live)
+    if b.get("go") and s.status == "idle":                   # "continue with" after a limit
+        s.go_on()
     m.push_session(sid)
     return json_out(m.view(sid))
 
@@ -410,6 +496,7 @@ async def delete_session(req):
     m.queue.pop(sid, None)
     m.db.run("delete from sessions where id=?", sid)
     images.forget(sid)
+    recall.forget(sid)
     shutil.rmtree(FORKS / str(uuid.UUID(sid)), ignore_errors=True)
     (KEPT / f"{uuid.UUID(sid)}.jsonl").unlink(missing_ok=True)
     m.hub.send(ch="gone", sid=sid)

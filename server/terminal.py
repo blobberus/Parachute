@@ -67,9 +67,12 @@ class Terminals:
     def view(self):
         return [{"id": t.id, "title": t.title, "cwd": t.cwd} for t in self.items.values()]
 
-    def open(self, kind, cwd, account_dir="", resume=""):
+    def open(self, kind, cwd, account_dir="", resume="", run=None):
+        """`run` is (command, title, environment) of something other than Claude Code or a shell."""
         env = child_env(account_dir)
-        if kind == "claude":
+        if run:
+            argv, title, env = run[0], run[1], {**env, **run[2]}
+        elif kind == "claude":
             argv, title = [self.claude, *(["--resume", resume] if resume else [])], "Claude Code"
         elif kind == "login":
             argv, title = [self.claude, "auth", "login"], "Sign in"
