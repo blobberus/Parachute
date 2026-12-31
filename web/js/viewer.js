@@ -66,7 +66,7 @@ L.register('file', { icon: 'file', open(tab, el) {
   const rest = every(3000, check);
   const offs = [on('session', m => { if (m.ev.t === 'done') setTimeout(check, 100); })];
   load();
-  return { focus: () => (ed || sub)?.focus?.(), show: () => { ed?.layout(); check(); }, update: t => { if (t.line) { if (mode === 'code' && ed) ed.reveal(t.line); else if (f?.text != null) { mode = 'code'; draw(); } } },
+  return { save, focus: () => (ed || sub)?.focus?.(), show: () => { ed?.layout(); check(); }, update: t => { if (t.line) { if (mode === 'code' && ed) ed.reveal(t.line); else if (f?.text != null) { mode = 'code'; draw(); } } },
     canClose: async () => !dirty || !!await dialog({ title: `Close ${base(tab.path)} without saving?`, text: 'Your changes will be lost.', ok: 'Close without saving', bad: true }),
     close() { dead = true; rest(); offs.forEach(x => x()); ed?.dispose(); sub?.close?.(); } };
 } });

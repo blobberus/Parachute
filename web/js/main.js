@@ -36,7 +36,7 @@ function accountMenu(at) {
 }
 function accountSwitch() {
   const all = S.settings.accounts, now = all.find(a => a.id === S.settings.account) || all[0], other = all.length === 2 && all.find(a => a !== now);
-  return h('button.acct', { title: other ? `On ${now.name}. Click for ${other.name}, with its own chats and tabs (Space a). Right-click for more.` : `On ${now.name}. Click to switch or add an account.`, 'aria-label': `Account: ${now.name}. Switch`, 'aria-haspopup': other ? null : 'menu',
+  return h('button.acct', { title: other ? `On ${now.name}. Click for ${other.name}, with its own chats and tabs (Ctrl+S). Right-click for more.` : `On ${now.name}. Click to switch or add an account, or press Ctrl+S for the next one.`, 'aria-label': `Account: ${now.name}. Switch`, 'aria-haspopup': other ? null : 'menu',
     onclick: e => other ? nextAccount() : accountMenu(e.currentTarget), oncontextmenu: e => { e.preventDefault(); accountMenu(e.currentTarget); } }, icon('swap'), h('span', now.name));
 }
 let branch = {}, q0 = 0;

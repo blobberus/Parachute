@@ -345,9 +345,18 @@ export const useAccount = guard(async id => {
   const a = S.settings.accounts.find(x => x.id === id); if (!a || id === S.settings.account) return;
   const r = await api(`accounts/${id}/use`, {});
   if (!r.signed_in) { if (await dialog({ title: `${a.name} is not signed in`, text: 'Sign in once, then switch. You stay on the current account until then.', ok: 'Sign in' })) emit('signin', id); return; }
-  S.settings = r.settings; emit('settings', {}); emit('account', {}); emit('rows'); toast('Now on ' + a.name);
+  arrived(a, r);
 });
-export const nextAccount = () => { const a = S.settings.accounts, i = a.findIndex(x => x.id === S.settings.account); return a.length > 1 ? useAccount(a[(i + 1) % a.length].id) : emit('addaccount'); };
+const arrived = (a, r) => { S.settings = r.settings; emit('settings', {}); emit('account', {}); emit('rows'); toast('Now on ' + a.name); };
+/** The next account that is signed in (Ctrl+S). With none, it offers to sign in to the next one. */
+let turning = false;
+export const nextAccount = guard(async () => {
+  const all = S.settings.accounts, i = all.findIndex(x => x.id === S.settings.account), rest = [...all.slice(i + 1), ...all.slice(0, i)];
+  if (!rest.length) return remote ? toast('The other computer ties this one to a single account. To change it, open Settings, Devices there and choose “Move to” in the menu beside this computer.') : emit('addaccount');
+  if (turning) return; turning = true;
+  try { for (const a of rest) { const r = await api(`accounts/${a.id}/use`, {}); if (r.signed_in) return arrived(a, r); } } finally { turning = false; }
+  return useAccount(rest[0].id);
+});
 /** Gives one chat to another account, whose list it is in from then on. */
 export async function switchAccount(sid, a) {
   const r = S.sessions.get(sid); if (!r || r.account === a.id) return;
