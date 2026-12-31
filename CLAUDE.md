@@ -82,6 +82,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Usage, settings, accounts pages | `web/js/panels.js` |
 | Tabs and split panes | `web/js/layout.js` |
 | Sidebar, new chats, folding the files away | `web/js/explorer.js` |
+| Find in a chat, similar words | `web/js/find.js` (`stem`, `cosine`, `alike`), `more` in `chat.js` brings in the older messages |
 | Leader keys, search | `web/js/palette.js` |
 | All shortcuts (Ctrl+H) | `web/js/help.js`, filled from the lists the keys run from |
 | Ctrl shortcuts | `web/js/keys.js`; `KEYS` in `webpane.py` while a web page has the keyboard |

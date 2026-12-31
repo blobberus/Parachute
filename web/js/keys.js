@@ -27,19 +27,20 @@ export async function closePane(id) {
 on('sidebar', () => toggleSide(true));
 on('closepane', id => guard(closePane)(id));
 const elsewhere = async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } };
+const seek = () => L.viewOf(L.activeTab()?.id)?.find, findHere = () => seek() ? seek()() : toast('Open a chat first.');
 const toChat = () => onHighlight('chat') || toast('Highlight some text first.');
 const DO = {
-  e: () => onHighlight('explain'), 'shift+b': toChat,
+  f: findHere, e: () => onHighlight('explain'), 'shift+b': toChat,
   n: () => newChat(), 'shift+n': elsewhere, t: newTab, 'shift+t': () => L.reopen(), w: closeTab, 'shift+w': () => closePane(),
   tab: () => L.cycle(1), 'shift+tab': () => L.cycle(-1), pagedown: () => L.cycle(1), pageup: () => L.cycle(-1),
   p: () => palette(), 'shift+f': () => palette('>'), o: async () => setFolder(await chooseFolder()), b: () => onHighlight('ask') || toggleSide(),
   ',': () => openPage('settings'), h: help, d: nextDevice, '\\': () => L.splitActive('row'), '`': () => newTerm(folder || S.home),
 };
 for (let i = 1; i < 10; i++) DO[i] = () => L.nth(i);
-const IF = { e: highlighted };                                       // else the key keeps what it does there
+const IF = { f: seek, e: highlighted };                                       // else the key keeps what it does there
 const SHELL = new Set(['d', 'p', 'o', 'b', 'e', '\\', 'pagedown', 'pageup']);          // a terminal needs these itself
 KEYS.push(['Ctrl+H', 'All shortcuts', help], ['Ctrl+K', 'Search everything', () => palette()], ['Ctrl+N', 'New chat', DO.n], ['Ctrl+Shift+N', 'New chat in another folder', elsewhere], ['Ctrl+T', 'Empty tab', newTab], ['Ctrl+W', 'Close tab', closeTab], ['Ctrl+Shift+W', 'Close the whole window (pane)', () => closePane()], ['Ctrl+Shift+T', 'Reopen what was closed', DO['shift+t']],
-  ['Ctrl+Tab', 'Next tab', DO.tab], ['Ctrl+Shift+Tab', 'Previous tab', DO['shift+tab']], ['Ctrl+1 to 9', 'Go to a tab'], ['Ctrl+P', 'Find a file', DO.p], ['Ctrl+Shift+F', 'Search text in files', DO['shift+f']], ['Ctrl+O', 'Open a folder', DO.o], ['Ctrl+B', 'Show or hide the sidebar', () => toggleSide()], ['Ctrl+B on a highlight', 'Branch: ask about it'], ['Ctrl+Shift+B on a highlight', 'Branch into a chat beside this one'], ['Ctrl+E on a highlight', 'Explain it'], ['Ctrl+D', 'Next device', nextDevice], ['Ctrl+`', 'Terminal', DO['`']], ['Ctrl+,', 'Settings', DO[',']], ['Ctrl+\\', 'Split', DO['\\']]);
+  ['Ctrl+Tab', 'Next tab', DO.tab], ['Ctrl+Shift+Tab', 'Previous tab', DO['shift+tab']], ['Ctrl+1 to 9', 'Go to a tab'], ['Ctrl+P', 'Find a file', DO.p], ['Ctrl+F', 'Find in this chat', findHere], ['Ctrl+Shift+F', 'Search text in files', DO['shift+f']], ['Ctrl+O', 'Open a folder', DO.o], ['Ctrl+B', 'Show or hide the sidebar', () => toggleSide()], ['Ctrl+B on a highlight', 'Branch: ask about it'], ['Ctrl+Shift+B on a highlight', 'Branch into a chat beside this one'], ['Ctrl+E on a highlight', 'Explain it'], ['Ctrl+D', 'Next device', nextDevice], ['Ctrl+`', 'Terminal', DO['`']], ['Ctrl+,', 'Settings', DO[',']], ['Ctrl+\\', 'Split', DO['\\']]);
 
 const run = k => { if (!document.querySelector('dialog[open]')) guard(async () => DO[k]())(); };
 addEventListener('keydown', e => {

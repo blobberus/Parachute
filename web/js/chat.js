@@ -9,6 +9,7 @@ import { slash, models, efforts, modes, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
 import { questionCard } from './question.js';
 import { chooseFile } from './explorer.js';
+import { finder } from './find.js';
 import { far, farEvents, farImage, farMenu, copyHere, copyHome, HOME, deviceName } from './devices.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
@@ -210,7 +211,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
       h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
       S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
-      ib('more', 'More', e => menu(e.currentTarget, [
+      ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Find in this chat', hint: touch.matches ? '' : 'Ctrl+F', run: () => finding.open() },
         { label: 'Compact now', hint: 'summarise to free context', run: () => wsSend({ do: 'send', sid, text: '/compact' }) }, { label: 'What fills the context', run: () => contextView(sid) },
         { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(sid) }, { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
         { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,
@@ -269,6 +270,15 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     put(sug, o.head, ...o.items.map((i, n) => h('button', { class: n === first ? 'on' : '', onclick: guard(i.run) }, h('span', (i.on ? '✓ ' : '') + i.label), i.hint && h('small', i.hint)))); sug.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }
   // ---- loading
+  let paging = null;
+  /** Puts the page of messages before the first one in place, without moving what is in view. False when there is none. */
+  const more = () => paging ||= (async () => {
+    if (first <= 1) return false;
+    const from = first, d = await (away ? farEvents(sid, from) : api(`sessions/${sid}/events?before=${from}`)); if (dead || first !== from) return false;
+    const at = scroller.scrollHeight, y = scroller.scrollTop; first = d.events[0]?.seq || 0; older.hidden = first <= 1; list.prepend(...laid(d.events)); scroller.scrollTop = y + scroller.scrollHeight - at; return d.events.length > 0;
+  })().finally(() => { paging = null; });
+  older.onclick = guard(async () => { stick = false; await more(); });
+  const finding = finder({ el, scroller, list, more, back: () => { if (!touch.matches && !away) input.focus({ preventScroll: true }); } });
   if (away) {
     let last = 0;
     const page = async () => {
@@ -277,10 +287,9 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       put(list, ...laid(d.events), d.events.length ? null : h('p.msg.hint', 'Nothing in this chat yet.')); if (d.row.status === 'idle') settle(); L.retitle(tab.id, d.row.title); drawNote(); bottom();
       far.views.set(sid, { seq: () => last, gone: () => L.close(tab.id), add: evs => { list.querySelector('.hint')?.remove(); for (const e of evs) if (e.seq > last) { last = e.seq; add(e); } } });
     };
-    older.onclick = guard(async () => { const d = await farEvents(sid, first), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...laid(d.events)); scroller.scrollTop += scroller.scrollHeight - at; });
     const off = on('far', () => { if (row().title) L.retitle(tab.id, row().title); drawNote(); }), load = () => page().catch(e => put(list, h('p.msg.notice.err', e.message), h('p', h('button.link', { onclick: load }, 'Try again'))));
     drawNote(); load();
-    return { show: bottom, close() { dead = true; off(); far.views.delete(sid); } };
+    return { show: bottom, find: finding.open, close() { dead = true; finding.gone(); off(); far.views.delete(sid); } };
   }
   async function reload() {
     news = []; const d = await api(`sessions/${sid}/events`); if (dead) return;
@@ -291,14 +300,13 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
     L.retitle(tab.id, d.row.title); draw(); bottom();
   }
-  older.onclick = guard(async () => { const d = await api(`sessions/${sid}/events?before=${first}`), at = scroller.scrollHeight; first = d.events[0]?.seq || 0; older.hidden = first <= 1; stick = false; list.prepend(...laid(d.events)); scroller.scrollTop += scroller.scrollHeight - at; });
   const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); add(m.ev); } }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
     on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
     on('catalog', draw), on('settings', draw), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
     on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
   reload().catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
-  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => bottom(), close() { dead = true; offs.forEach(f => f()); } };
+  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => bottom(), find: finding.open, close() { dead = true; finding.gone(); offs.forEach(f => f()); } };
 } });
 L.register('chat', kind(false)); L.register('far', kind(true));
 
