@@ -21,6 +21,8 @@ export const accounts = () => S.visit?.length ? S.visit : S.settings.accounts;
 export const laneOf = r => isClaude(r) ? r?.account || S.settings.account : `${r.provider}:${r.login}`;
 /** The name of such a place: "Work", or "ChatGPT: Work". */
 export const laneName = k => { const [p, id] = k.split(':'); return id ? `${nameOf(p)}: ${logins(p).find(x => x.id === id)?.name || 'removed account'}` : S.settings.accounts.find(a => a.id === k)?.name || 'Removed account'; };
+/** A plan as its maker calls it, with a capital: "plus" is Plus. */
+export const planName = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 export const limitedUntil = r => r?.limit_until * 1000 > Date.now() ? r.limit_until * 1000 : 0;
 
 /** What a provider starts with, from Settings or else its own choice. */

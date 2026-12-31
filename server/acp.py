@@ -7,6 +7,7 @@ What Google does not document is read tolerantly here: token usage of a turn, `a
 import asyncio
 import json
 import re
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from .config import NO_WINDOW, child_env
 from .skills import front
 
 NAME = "Gemini"
+CLIENT = {"protocolVersion": 1, "clientInfo": {"name": "parachute", "title": "Parachute", "version": "1"},
+          "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}
 MODES = {"manual": "default", "acceptEdits": "accept-edits", "plan": "plan", "auto": "auto"}
 LIMIT = re.compile(r"quota|usage limit|rate.?limit|resource.?exhausted|\b429\b", re.I)
 EFFORTS = {"none": "none", "low": "low", "medium": "medium", "high": "high", "extra": "xhigh", "xhigh": "xhigh", "extra high": "xhigh", "max": "max"}
@@ -78,16 +81,40 @@ def models(text):
     return grouped((m[1], m[2]) for line in text.splitlines() if (m := re.match(r"\s*[*•]?\s*([a-z0-9][\w.\-]+)(?:\s{2,}|\t)(.+?)\s*$", line)))
 
 
+PLANS = {}              # email -> the plan's name, asked once a run
+
+
+async def plan(argv, env):
+    """The name of the plan, which Google tells only to a chat. So one is opened, without a message, and deleted again."""
+    b = await Gemini({"argv": argv, "env": env, "cwd": tempfile.gettempdir(), "model": "", "effort": "", "mode": "manual"}).spawn()
+    sid = ""
+    try:
+        await b.call("initialize", CLIENT, 8)
+        r = await b.call("session/new", {"cwd": tempfile.gettempdir(), "mcpServers": []}, 8)
+        sid = r["sessionId"]
+        await b.call("session/close", {"sessionId": sid}, 2)
+    finally:
+        b.kill()
+        if re.fullmatch(r"[\w-]{8,}", sid):
+            await _run([argv[0], "conversations", "clean", "--yes", sid], env, 5)
+    return str((((r.get("_meta") or {}).get("antigravity") or {}).get("tier") or {}).get("name") or "")
+
+
 async def look(argv, env):
     exe = argv[0]
-    if (await _run([exe, "login", "--status"], env))[0]:
+    code, said = await _run([exe, "login", "--status"], env)
+    if code:
         return {"signed_in": False}
-    names, use = await asyncio.gather(_run([exe, "models"], env), _run([exe, "usage", "--json"], env), return_exceptions=True)
+    email = (re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", said) or [""])[0]
+    names, use, tier = await asyncio.gather(_run([exe, "models"], env), _run([exe, "usage", "--json"], env),
+                                            plan(argv, env) if email not in PLANS else asyncio.sleep(0, PLANS[email]), return_exceptions=True)
+    if isinstance(tier, str) and tier:
+        PLANS[email] = tier
     try:
         lim = quota(json.loads(use[1]))
     except (TypeError, ValueError):
         lim = []
-    return {"signed_in": True, "email": "", "plan": "Google", "limits": lim, "models": models(names[1]) if isinstance(names, tuple) else []}
+    return {"signed_in": True, "email": email, "plan": PLANS.get(email, ""), "limits": lim, "models": models(names[1]) if isinstance(names, tuple) else []}
 
 
 def count(u, *names):
@@ -110,8 +137,7 @@ class Gemini(Bridge):
         return "Gemini is not signed in. Sign in under Settings, Accounts." if e.get("code") == -32000 else s
 
     async def open(self):
-        await self.call("initialize", {"protocolVersion": 1, "clientInfo": {"name": "parachute", "title": "Parachute", "version": "1"},
-                                       "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}})
+        await self.call("initialize", CLIENT)
         self.where = {"cwd": self.o["cwd"], "mcpServers": [{"type": "http", "name": "parachute", "url": self.o["mcp"], "headers": []}],
                       "additionalDirectories": self.o.get("folders") or []}
         r = None

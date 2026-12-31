@@ -7,7 +7,7 @@ import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
 import { newWeb } from './web.js';
-import { laneOf, laneName } from './providers.js';
+import { laneOf, laneName, planName } from './providers.js';
 import { farList } from './devices.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
 
@@ -101,7 +101,7 @@ let useQ = 0;
 /** Plan limits of the account in view, always on screen. */
 function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
   const id = laneOf(currentSession()), x = S.limits[id], t = todayOf(id);
-  put(use, h('b', laneName(id)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''));
+  put(use, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''));
 }); }
 let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };
 const chats = h('div.chats'), tree = h('div.tree', { role: 'tree', 'aria-label': 'Files' }), fhead = h('div.fhead');

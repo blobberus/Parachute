@@ -6,7 +6,7 @@ import * as L from './layout.js';
 import { storing } from './cache.js';
 import { FX, PATTERNS, COLORS, INKS, FONTS, BORDERS, tile, pattern, parse, pick, apply, refresh, current, tuned, changes, inkOf, hasFont, shape, contrast } from './theme.js';
 import { openFile, useAccount } from './chat.js';
-import { ready, nameOf, modelsOf, logins, laneName, usual, mayInstall } from './providers.js';
+import { ready, nameOf, modelsOf, logins, laneName, planName, usual, mayInstall } from './providers.js';
 import { EFFORTS } from './slash.js';
 
 const page = (el, title, sub) => { const b = h('div.page'); el.append(b); return b; };
@@ -59,7 +59,7 @@ L.register('usage', { icon: 'usage', open(tab, el) {
   }
   const plan = h('section'), limits = () => put(plan, h('div.row', h('h2', 'Plan limits'), h('span.grow'), h('button', { onclick: guard(async e => { e.target.disabled = true; e.target.textContent = 'Checking'; try { await loadLimits(true); } finally { limits(); } }) }, 'Refresh')),
     ...S.settings.accounts.filter(a => every || a.id === S.settings.account).flatMap(a => { const x = S.limits[a.id], who = many() ? h('h3', S.settings.accounts.length > 1 ? a.name : 'Claude') : null; return [who, !x ? h('p.muted', h('span.spin'), ' Checking') : x.limits.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')].flat().filter(Boolean); }),
-    ...Object.keys(S.limits).filter(k => k.includes(':')).flatMap(k => [h('h3', laneName(k)), ...(S.limits[k].limits.length ? S.limits[k].limits.map(meter) : [h('p.muted', S.limits[k].error || 'This account reports no plan limits.')])]),
+    ...Object.keys(S.limits).filter(k => k.includes(':')).flatMap(k => [h('h3', laneName(k)), S.limits[k].plan && h('p.muted', planName(S.limits[k].plan)), ...(S.limits[k].limits.length ? S.limits[k].limits.map(meter) : [h('p.muted', S.limits[k].error || 'This account reports no plan limits.')])]),
     h('p.muted', 'Counts everything on the account, also what is used outside of Parachute. Checking costs no tokens.'));
   const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), off2 = on('limits', limits), off3 = on('account', () => { limits(); load(); }); limits(); load(); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); off3(); } };
 } });
@@ -159,7 +159,7 @@ L.register('settings', { icon: 'gear', open(tab, el) {
     if (!state) check(); const info = S.providers[p], list = logins(p), have = state?.find(x => x.provider === p)?.installed ?? info.installed, own = S.settings.login?.[p] || list[0]?.id;
     const go = async id => { if (!have && !await mayInstall(p)) return; const r = await api(`logins/${p}/${id}`, { login: true }, 'PATCH'); state = null; signInTab(r); };
     return h('section', h('h2', info.name), h('p.muted', ABOUT[p]), list.map(a => { const s = state?.find(x => x.provider === p && x.id === a.id), many = list.length > 1;
-      return h('div.srow', h('div', h('b', a.name), h('p.muted', many && a.id === own ? 'Used by new chats. ' : '', !s ? 'Checking' : !s.installed ? 'Its program is not installed yet' : s.signed_in ? [s.email, s.plan].filter(Boolean).join(', ') || 'Signed in' : s.error || 'Not signed in')),
+      return h('div.srow', h('div', h('b', a.name), h('p.muted', many && a.id === own ? 'Used by new chats. ' : '', !s ? 'Checking' : !s.installed ? 'Its program is not installed yet' : s.signed_in ? [s.email !== a.name && s.email, planName(s.plan)].filter(Boolean).join(', ') || 'Signed in' : s.error || 'Not signed in')),
         s && !s.signed_in ? h('button.primary', { onclick: guard(() => go(a.id)) }, s.installed ? 'Sign in' : 'Install') : many && a.id !== own ? h('button', { onclick: guard(() => saveSetting('login', { ...S.settings.login, [p]: a.id })) }, 'Use for new chats') : null,
         ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Rename', run: async () => { const r = await dialog({ title: 'Rename account', fields: [{ name: 'n', label: 'Name', value: a.name }], ok: 'Rename' }); if (r?.n.trim()) await api(`logins/${p}/${a.id}`, { name: r.n }, 'PATCH'); } }, { label: 'Sign in again', run: () => go(a.id) },
           a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: `Its sign-in goes to the Recycle Bin. Chats that use it go on with ${list[0].name}.`, ok: 'Remove', bad: true })) { await api(`logins/${p}/${a.id}`, undefined, 'DELETE'); check(true); } } }].filter(Boolean)))); }),

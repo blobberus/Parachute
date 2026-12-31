@@ -122,6 +122,9 @@ class Providers:
         self.seen[f"{p}:{lid}"] = out = {"at": time.time(), **out}
         if out.get("models"):
             self.learn(p, out["models"])
+        x = next((x for x in self.logins(p) if x["id"] == lid), {})
+        if p in SINGLE and out.get("email") and x and x["name"] != out["email"] and (x["name"] == "Google" or "@" in x["name"]):
+            self.rename(p, lid, out["email"])                  # a name the user gave stays
         if out["signed_in"] and not self.known.get(p, {}).get("ready"):
             self.keep(p, ready=True)
         return out
@@ -158,7 +161,7 @@ class Providers:
         """For the usage bar: every login that is signed in."""
         ks = [(p, x["id"]) for p in INSTALL if self.known.get(p, {}).get("ready") for x in self.logins(p)]
         got = await asyncio.gather(*(self.limits(p, i, fresh) for p, i in ks))
-        return {f"{p}:{i}": {"at": r["at"], "limits": r.get("limits") or [], **({"error": r["error"]} if r.get("error") else {})}
+        return {f"{p}:{i}": {"at": r["at"], "limits": r.get("limits") or [], "plan": r.get("plan") or "", **({"error": r["error"]} if r.get("error") else {})}
                 for (p, i), r in zip(ks, got) if r.get("signed_in")}
 
     def default(self, p, account=""):
