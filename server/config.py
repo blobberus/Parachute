@@ -20,6 +20,8 @@ LAUNCH_KEY = DATA / "launch.key"           # lets the desktop shell mint a login
 PORT = int(os.environ.get("PARACHUTE_PORT", "8830"))
 NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW
 
+NAMES = {"claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini"}      # who can answer in a chat, see providers.py
+
 DEFAULTS = {
     "theme": "iridium-night",
     "effects": {},
@@ -47,11 +49,15 @@ DEFAULTS = {
     "pinned_projects": [],
     "account": "main",
     "accounts": [{"id": "main", "name": "Main", "dir": ""}],
+    "provider": "claude",                  # who answers in new chats: a key of NAMES in providers.py
+    "models": {},                          # provider -> {model, effort} new chats start with; Claude's are `model` and `effort`
+    "login": {},                           # provider -> id in `logins` that new chats use
+    "logins": {"chatgpt": [{"id": "main", "name": "Main", "dir": ""}], "gemini": [{"id": "main", "name": "Google", "dir": ""}]},
 }
 
 # Each account keeps its own copy of these. The rest belongs to the computer: folders, pins, the phone link.
 OWN = {"theme", "effects", "pattern", "accent", "colors", "style", "font_size", "model", "effort", "mode", "lean", "autocontinue", "ask_model", "voice_clean",
-       "save_tokens", "summaries", "autocompact"}
+       "save_tokens", "summaries", "autocompact", "provider", "models", "login"}
 
 # Built-in tools a lean session keeps. Measured on CLI 2.1.358 with many claude.ai connectors, after
 # three short turns: 23k context tokens with these, 33k with the full set, and 48k without
