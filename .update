@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 88. Ctrl+D shows the next computer at once (2026-12-31)
+A computer seen before in this window is drawn in the first frame, chat and all, and then brought up to date; there is no blank screen in between. Going from
+one other computer to the next no longer passes through this one. The list of a computer that only shows its chats is there at once too. A message still on its
+way is waited for. Only the computer whose window is used needs the update. Reload the page; no restart is needed.
+- Files: `web/js/store.js`, `web/js/devices.js`, `web/js/notify.js`, `web/js/chat.js`, `web/js/main.js`, `web/js/util.js`, `web/index.html`
+- Check: `export function useSeen` in `web/js/store.js`; `export async function goTo` in `web/js/notify.js`
+- Commits: `d90ff17`
+
 ### 87. The context dial has its number from the first reply (2026-12-31)
 What is left of the context shows while a chat writes its first reply, and after a change of provider, not only once a reply has ended. Until the size is known
 the dial says how much is used. Restart Parachute.
