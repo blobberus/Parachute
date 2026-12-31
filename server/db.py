@@ -22,6 +22,11 @@ create table if not exists turns(
   cache_read integer, cache_write integer, cost real);
 create index if not exists turns_ts on turns(ts);
 create index if not exists turns_sid on turns(sid);
+create table if not exists turn_info(
+  sid text, ts real, account text, effort text, calls integer, agent_calls integer);
+create index if not exists turn_info_ts on turn_info(ts);
+create table if not exists rebuilds(sid text, ts real, account text, model text, cause text, tokens integer);
+create index if not exists rebuilds_ts on rebuilds(ts);
 create table if not exists queue(id integer primary key autoincrement, sid text, body text);
 create table if not exists devices(hash text primary key, name text, created real, seen real);
 create table if not exists peers(
@@ -45,6 +50,15 @@ class Store:
         if "autocontinue" not in have:
             self.run("alter table sessions add column autocontinue integer default 0")
             self.run("alter table sessions add column limit_until real default 0")     # when the plan limit that stopped it ends
+        if "cached" not in have:                                         # the prompt cache of the chat itself, see saving.py
+            for col in ("called real default 0",                         # its last model call
+                        "cached real default 0",                         # when its cache was last read: that call, or a side question
+                        "cache_ttl integer default 3600", "cache_model text default ''",
+                        "compacted integer default 0",                   # since its last call
+                        "summary text default ''", "summary_at real default 0",
+                        "summary_for real default 0"):                   # the `called` it was written after
+                self.run(f"alter table sessions add column {col}")
+            self.run("update sessions set called=updated, cached=updated where started=1 and context>0")    # near enough
         if "role" not in {r["name"] for r in self.all("pragma table_info(devices)")}:
             self.run("alter table devices add column role text default 'full'")       # full, or view: only looks at chats
             self.run("alter table devices add column account text default ''")        # the one it belongs to, '' for this computer
@@ -140,12 +154,19 @@ class Store:
                 self.all("select seq,ts,body from events where sid=? and seq>? order by seq limit 400", sid, seq)]
 
     # usage
-    def add_turn(self, sid, account, kind, model_usage):
+    def add_turn(self, sid, account, kind, model_usage, info=None):
+        """`info` is (effort, calls of the chat itself, calls of its agents). It has the time of the turn's rows in `turns`."""
+        now = time.time()
+        if info:
+            self.run("insert into turn_info values(?,?,?,?,?,?)", sid, now, account, *info)
         for model, u in (model_usage or {}).items():
-            self.run("insert into turns values(?,?,?,?,?,?,?,?,?,?)", sid, time.time(), account,
+            self.run("insert into turns values(?,?,?,?,?,?,?,?,?,?)", sid, now, account,
                      kind, model, u.get("inputTokens", 0), u.get("outputTokens", 0),
                      u.get("cacheReadInputTokens", 0), u.get("cacheCreationInputTokens", 0),
                      u.get("costUSD", 0))
+
+    def add_rebuild(self, sid, account, model, cause, tokens):
+        self.run("insert into rebuilds values(?,?,?,?,?,?)", sid, time.time(), account, model, cause, tokens)
 
     def totals(self, sid=None):
         q = ("select coalesce(sum(input),0) input, coalesce(sum(output),0) output, "

@@ -108,10 +108,10 @@ def add_file(path, name, data):
     dst.write_bytes(base64.b64decode(data))
 
 
-def session_args(cwd):
-    """Launch flags for a chat whose folder is a project."""
+def session_args(cwd, rules=""):
+    """Launch flags for a chat: `rules` for every chat, and what its project adds. One flag, as the CLI takes only the last."""
     if not is_project(cwd) or Path(cwd).parent != HOME:
-        return []
+        return ["--append-system-prompt", rules] if rules else []
     v, a, say = view(cwd), [], []
     for f in v["folders"]:
         if Path(f["path"]).is_dir():
@@ -124,8 +124,9 @@ def session_args(cwd):
         names = "\n".join(f"- knowledge/{f['name']} ({f['size'] // 1024 + 1} KB)" for f in v["files"][:200])
         say.append("Its reference files are listed here. Read the relevant ones before answering something they may "
                    f"cover, and say which you used.\n{names}")
-    if say:
-        a += ["--append-system-prompt", f"This chat belongs to the project \"{v['name']}\". " + "\n".join(say)]
+    text = [rules, f"This chat belongs to the project \"{v['name']}\". " + "\n".join(say) if say else ""]
+    if any(text):
+        a += ["--append-system-prompt", "\n\n".join(t for t in text if t)]
     return a
 
 

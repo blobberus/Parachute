@@ -331,6 +331,12 @@ async def parallel(req):
                                bool(b.get("keep", True)), cwd))
 
 
+@routes.post("/api/sessions/{id}/fresh")
+async def fresh(req):
+    """A new chat from the summary that was written before the cache expired."""
+    return json_out(req.app["mgr"].fresh(req.match_info["id"], str((await req.json()).get("model") or "")))
+
+
 @routes.get("/api/history")
 async def past(req):
     m = req.app["mgr"]
@@ -454,9 +460,7 @@ async def queue_drop(req):
 @routes.get("/api/sessions/{id}/context")
 async def context(req):
     s = req.app["mgr"].get(req.match_info["id"])
-    if not (s.proc and s.proc.returncode is None):
-        await s.start()
-        s.set_status("idle")
+    await s.wake()
     return json_out(await s.control("get_context_usage"))
 
 
@@ -816,7 +820,11 @@ async def usage(req):
         "accounts": db.all(f"select account, {cols} from turns where ts>? and ? in ('', account) group by account order by cost desc", since, who),
         "sessions": db.all(f"select t.sid, coalesce(s.title, case when t.sid='' then 'Quick asks' else 'Deleted session' end) title, {cols} "
                            "from turns t left join sessions s on s.id=t.sid where ts>? and ? in ('', t.account) group by t.sid order by cost desc limit 12", since, who),
-        "kinds": db.all(f"select kind, count(*) n, {cols} from turns where ts>? and ? in ('', account) group by kind", since, who)})
+        "kinds": db.all(f"select kind, count(*) n, {cols} from turns where ts>? and ? in ('', account) group by kind", since, who),
+        "efforts": db.all("select effort, count(*) n, sum(calls) calls, sum(agent_calls) agent_calls from turn_info where ts>? and ? in ('', account) "
+                          "group by effort order by calls desc", since, who),
+        "rebuilds": db.all("select cause, model, count(*) n, sum(tokens) tokens from rebuilds where ts>? and ? in ('', account) "
+                           "group by cause, model order by tokens desc", since, who)})
 
 
 @routes.get("/api/limits")

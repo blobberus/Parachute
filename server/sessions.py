@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 from . import images as pictures
-from . import projects, window
+from . import projects, saving, window
 from .notify import Notifier, asking, flat
 from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, SKILL_PLUGIN, UPLOADS, child_env
 
@@ -82,6 +82,12 @@ class Session:
         self.said = ""                  # its last words, for the notification that it is done
         self.limit = None               # when a plan limit that refuses requests ends, as the CLI last reported
         self.opened = 0                 # chats Claude opened in this turn
+        self.calls = 0                  # model calls of the chat itself in this turn
+        self.agent_calls = {}           # message id -> tokens it stored, for the calls of its agents
+        self.stored = 0                 # tokens the chat's own calls stored in this turn
+        self.rebuilt = []               # what had to be stored again: {cause, tokens}
+        self.squeezed = None            # the row before a compaction in this turn
+        self.booked = {}                # usage of this process booked outside a turn, which the next result counts again
         self.auto = False               # its newest prompt was sent by Claude from another chat
 
     @property
@@ -119,7 +125,7 @@ class Session:
     # ---- process --------------------------------------------------------
     def argv(self, row):
         a = [self.m.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-             "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio",
+             "--verbose", "--include-partial-messages", "--forward-subagent-text", "--permission-prompt-tool", "stdio",
              "--mcp-config", json.dumps(window.CONFIG), "--allowedTools", window.NAME,
              "--permission-mode", row["mode"] if row["mode"] in MODES else "manual"]
         if row["model"] and row["model"] != "default":
@@ -130,7 +136,10 @@ class Session:
             a += ["--tools", LEAN_TOOLS]
         if (SKILL_PLUGIN / ".claude-plugin" / "plugin.json").exists():
             a += ["--plugin-dir", str(SKILL_PLUGIN)]
-        a += projects.session_args(row["cwd"])
+        get = lambda k: self.m.db.get(k, row["account"])
+        a += projects.session_args(row["cwd"], saving.RULES if get("save_tokens") else "")
+        if (n := get("autocompact")) + saving.COMPACT_ROOM >= 100_000:       # the least the CLI takes
+            a += ["--autocompact", str(int(n) + saving.COMPACT_ROOM)]
         if row["started"]:
             # A transcript path works across accounts; an id only within one config folder.
             path = self.m.transcript(row)
@@ -144,6 +153,8 @@ class Session:
     async def start(self):
         async with self.lock:
             row = self.row
+            if self.proc and self.proc.returncode is None and self.stopping:
+                await self.reader                   # on its way out: a message now needs a new one
             if self.proc and self.proc.returncode is None:
                 # After a switch of account the running process keeps the old one until its work is done.
                 if self.ran_as == row["account"] or self.status != "idle" or self.agents:
@@ -153,7 +164,8 @@ class Session:
             if not Path(row["cwd"]).is_dir():
                 raise ValueError(f"Folder not found: {row['cwd']}")
             self.set_status("starting")
-            self.stopping, self.errors = False, []
+            self.stopping, self.errors, self.booked = False, [], {}
+            self.calls, self.stored, self.agent_calls, self.rebuilt, self.squeezed = 0, 0, {}, [], None
             self.proc = await asyncio.create_subprocess_exec(
                 *self.argv(row), cwd=row["cwd"], env=child_env(self.m.account_dir(row["account"])),
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -169,6 +181,18 @@ class Session:
                 self.set_status("idle")
                 raise RuntimeError(self.why() or "Claude did not start") from e
             self.m.learn(info)
+
+    async def wake(self):
+        """Has the process running without a turn. True if it had to be started."""
+        if self.proc and self.proc.returncode is None and not self.stopping:
+            return False
+        waiting = len(self.m.queue.get(self.id, ()))
+        await self.start()
+        if self.status == "starting":
+            if len(self.m.queue.get(self.id, ())) > waiting:         # written meanwhile, and nothing else would send it
+                self.next()
+            self.settle()
+        return True
 
     def why(self):
         return "\n".join(self.errors[-6:]).strip()
@@ -253,7 +277,12 @@ class Session:
                 shutil.rmtree(FORKS / self.id, ignore_errors=True)      # copied into its own transcript now
         elif t == "system" and str(m.get("subtype")).startswith("task_"):
             self.agent(m)
-        elif t == "system" and m.get("subtype") == "compact_boundary":
+        elif t == "system" and m.get("subtype") == "status" and m.get("status") == "compacting":
+            self.live = {"kind": "compacting", "text": ""}
+            self.m.hub.send(ch="live", sid=self.id, start="compacting")
+        elif t == "system" and m.get("subtype") == "compact_boundary" and not parent:
+            self.squeezed = self.squeezed or self.row
+            self.m.db.update(self.id, compacted=1)
             self.record(t="notice", text="Conversation compacted to free up context.")
 
     def agent(self, m):
@@ -299,13 +328,34 @@ class Session:
             ctx = sum(u.get(x) or 0 for x in
                       ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
             if ctx:
-                self.m.db.update(self.id, context=ctx)
-                self.m.hub.send(ch="context", sid=self.id, context=ctx)
+                self.called(u, e["message"].get("model") or "", ctx)
         elif k == "message_delta":
             self.out_live += (e.get("usage") or {}).get("output_tokens", 0)
             self.m.hub.send(ch="status", sid=self.id, status=self.status, output=self.out_live)
 
+    def called(self, u, model, ctx):
+        """A model call of the chat itself has begun: what it read from the cache, and what it had to store again."""
+        row, now, new = self.row, time.time(), u.get("cache_creation") or {}
+        if r := saving.rebuild(row, u, model, now):
+            self.rebuild(model, *r)
+        self.calls += 1
+        self.stored += (u.get("cache_creation_input_tokens") or 0) + (u.get("input_tokens") or 0)
+        ttl = 300 if new.get("ephemeral_5m_input_tokens") and not new.get("ephemeral_1h_input_tokens") else \
+            saving.HOUR if new.get("ephemeral_1h_input_tokens") else row["cache_ttl"]
+        self.cache(context=ctx, called=now, cached=now, cache_ttl=ttl, cache_model=model, compacted=0)
+
+    def cache(self, **f):
+        """Stores what is known of the chat's cache and tells the pages."""
+        self.m.db.update(self.id, **f)
+        self.m.hub.send(ch="context", sid=self.id, **f)
+
+    def rebuild(self, model, cause, tokens):
+        self.rebuilt.append({"cause": cause, "tokens": tokens})
+        self.m.db.add_rebuild(self.id, self.ran_as or self.row["account"], saving.plain(model), cause, tokens)
+
     def assistant(self, m, parent):
+        if parent and (u := m["message"].get("usage")):          # one message comes in several parts
+            self.agent_calls[m["message"].get("id")] = (u.get("cache_creation_input_tokens") or 0) + (u.get("input_tokens") or 0)
         for b in m["message"]["content"]:
             if b["type"] == "text" and not parent:
                 self.said = b["text"]
@@ -329,8 +379,11 @@ class Session:
         usage = m.get("model_usage_since_last_result")
         if usage is None:
             usage = m.get("modelUsage", {})
+        usage, self.booked = saving.minus(usage, self.booked), {}
         row = self.row
-        self.m.db.add_turn(self.id, self.ran_as or row["account"], "chat", usage)
+        if self.squeezed:
+            self.compacted(usage)
+        self.m.db.add_turn(self.id, self.ran_as or row["account"], "chat", usage, (row.get("effort") or "", self.calls, len(self.agent_calls)))
         win = max([u.get("contextWindow") or 0 for u in usage.values()] or [0])
         self.m.db.update(self.id, updated=time.time(), **({"window": win} if win else {}))
         self.live, self.out_live, self.opened, self.notes = {}, 0, 0, 0
@@ -339,7 +392,9 @@ class Session:
         self.record(t="result", ms=m.get("duration_ms"), error=bool(m.get("is_error")),
                     text=str(m.get("result") or "") if m.get("is_error") else "",
                     output=sum(u.get("outputTokens", 0) for u in usage.values()),
-                    cost=sum(u.get("costUSD", 0) for u in usage.values()))
+                    cost=sum(u.get("costUSD", 0) for u in usage.values()),
+                    calls=self.calls, agent_calls=len(self.agent_calls), rebuilt=self.rebuilt)
+        self.calls, self.stored, self.agent_calls, self.rebuilt = 0, 0, {}, []
         self.turn = bool(m.get("queued_turn_count"))
         on = not self.turn and not self.halted and not m.get("is_error") and self.next()
         self.settle()
@@ -352,6 +407,26 @@ class Session:
             self.m.tell(self.id, "done", flat(m.get("result") if m.get("is_error") else self.said) or "Done.")
         self.halted = False
         self.m.push_session(self.id)
+
+    def compacted(self, usage):
+        """A compaction reads the chat once more in a call the CLI does not show. What nobody else stored in this turn was that
+        call's: with a cold cache, all of it."""
+        was, self.squeezed = self.squeezed, None
+        model = max(usage, key=lambda k: usage[k].get("cacheCreationInputTokens", 0) + usage[k].get("inputTokens", 0), default="")
+        size = sum(u.get("cacheCreationInputTokens", 0) + u.get("inputTokens", 0) for u in usage.values()) - self.stored - sum(self.agent_calls.values())
+        if size >= max(3 * saving.NOISE, was["context"] // 2):                   # its own instructions are about 2k
+            self.rebuild(model, saving.cause({**was, "compacted": 0}, model, time.time()), min(size, was["context"]))
+        if self.row["compacted"]:                                                # nothing was called since, so the size is not known
+            asyncio.ensure_future(self.weigh())
+
+    async def weigh(self):
+        """Asks the CLI how big the context is. Costs no tokens."""
+        try:
+            n = (await self.control("get_context_usage")).get("totalTokens")
+        except (RuntimeError, OSError, asyncio.TimeoutError):
+            return
+        if n and self.row["compacted"]:
+            self.cache(context=n, compacted=1)
 
     def limited(self, m):
         """Whether a plan limit ended this turn. Spending caps do not lift by waiting, so they are left out."""
@@ -508,8 +583,9 @@ class Session:
     async def configure(self, **f):
         """Change model, effort, mode, lean or account. Live where the CLI allows it."""
         old = self.m.owner(self.id)
-        self.m.db.update(self.id, **f)
-        if f.get("account", old) != old:
+        moved = f.get("account", old) != old
+        self.m.db.update(self.id, **f, **({"cached": 0} if moved else {}))      # another account cannot read this one's cache
+        if moved:
             self.m.owners.pop(self.id, None)
             self.m.hub.send(old, ch="gone", sid=self.id)          # its old account's phones no longer list it
         if not (self.proc and self.proc.returncode is None):
@@ -526,10 +602,47 @@ class Session:
 
     async def side(self, question):
         """A question with this conversation's context that leaves no trace in it."""
-        await self.start()
+        await self.wake()
+        return await self.aside(question)
+
+    async def aside(self, question):
+        """The question itself. It reads the chat's cache like a message does, which starts the hour again."""
+        row = self.row
+        model = self.m.resolve(row["model"])
         r = await self.control("side_question", timeout=180, question=question)
-        self.set_status("idle" if self.status == "starting" else self.status)
-        return r.get("response") or ""
+        why = saving.cause(row, model, time.time())
+        if row["called"] and not row["compacted"] and row["context"] >= saving.NOISE and (why != "other" or not row["cached"]):
+            self.rebuild(model, why, row["context"])
+        if row["called"] and not row["compacted"]:
+            self.cache(cached=time.time(), **({"cache_model": model} if model else {}))
+        return "" if r.get("synthetic") else r.get("response") or ""
+
+    @property
+    def quiet(self):
+        """Nothing is running, waiting or asked in this chat."""
+        return self.status == "idle" and not (self.turn or self.agents or self.perms or self.m.queue.get(self.id))
+
+    async def spent(self):
+        return ((await self.control("get_usage")).get("session") or {}).get("model_usage") or {}
+
+    async def summarise(self):
+        """One handoff of a big idle chat while its cache is warm, kept in the database for when the user is back later.
+        The chat itself is not touched. A failure counts as the one try of this idle period."""
+        row = self.row
+        self.m.db.update(self.id, summary="", summary_at=0, summary_for=row["called"])
+        woke = await self.wake()
+        try:
+            before = await self.spent()
+            text = await self.aside(saving.SUMMARY)
+            used = saving.minus(await self.spent(), before)
+            self.booked = used                                  # the next result of this process has it in too
+            self.m.db.add_turn(self.id, self.ran_as or row["account"], "summary", used)
+            if text and self.row["called"] == row["called"]:    # nobody wrote meanwhile
+                self.m.db.update(self.id, summary=text, summary_at=time.time())
+        finally:
+            if woke and self.quiet:
+                await self.stop()
+            self.m.push_session(self.id)
 
 
 class Manager:
@@ -543,6 +656,7 @@ class Manager:
         self.catalog = {"models": [], "commands": [], "agents": []}
         self.notifier = Notifier(db, hub)
         self.limits = None                       # set by the app, for autocontinue
+        self.writing = None                      # the task that writes summaries
 
     def account_dir(self, aid):
         for a in self.db.get("accounts"):
@@ -607,6 +721,11 @@ class Manager:
             self.db.set("catalog", cat)
             self.hub.send(ch="catalog", catalog=cat)
 
+    def resolve(self, model):
+        """The full name of a model chosen by a short one, "" when it is not known."""
+        m = next((x for x in self.catalog["models"] if x.get("value") == model), {})
+        return saving.plain(m.get("resolvedModel") or (model if str(model).startswith("claude-") else ""))
+
     def get(self, sid):
         if sid not in self.open:
             row = self.db.one("select * from sessions where id=?", sid)
@@ -669,7 +788,7 @@ class Manager:
         self.create(src["cwd"], src["account"], f"Parallel: {about}" if src["title"] != "New session" or passage else "New session",
                     sid=new, model=src["model"], effort=src["effort"], mode=src["mode"], lean=src["lean"], autocontinue=src["autocontinue"])
         self.db.update(new, fork_from=fork, seed="\n\n".join(x for x in (src["seed"] if keep else "", seed(passage, source, thread)) if x),
-                       effort=src["effort"], **({"context": src["context"], "window": src["window"]} if keep else {}))
+                       effort=src["effort"], **({k: src[k] for k in ("context", "window", "called", "cached", "cache_ttl", "cache_model", "compacted")} if keep else {}))
         if keep:
             self.db.run("insert into events select ?,seq,ts,body from events where sid=?", new, sid)
             pictures.copy(sid, new)
@@ -683,6 +802,24 @@ class Manager:
                 self.db.add_event(new, {"t": "user", "text": x["q"], "images": [], "refs": ref if not n else []})
                 if x["a"]:
                     self.db.add_event(new, {"t": "text", "text": x["a"]})
+        self.push_session(new)
+        return self.view(new)
+
+    def fresh(self, sid, model=""):
+        """A new chat that starts from the summary of `sid`, which stays as it is."""
+        src = self.db.one("select * from sessions where id=?", sid)
+        if not src:
+            raise KeyError(sid)
+        if not src["summary"] or src["summary_for"] != src["called"]:
+            raise ValueError("There is no summary of this chat as it is now.")
+        when, path = time.strftime("%Y-%m-%d %H:%M", time.localtime(src["summary_at"])), self.transcript(src)
+        new = self.create(src["cwd"], src["account"], f"Continued: {src['title'].removeprefix('Continued: ')}"[:120], model=model or src["model"],
+                          mode=src["mode"], lean=src["lean"], autocontinue=src["autocontinue"])["id"]
+        self.db.update(new, effort=src["effort"], seed=f"<summary of=\"an earlier chat\" written=\"{when}\">\n{src['summary']}\n</summary>\n"
+                       "Carry on from this summary. Its facts were true when it was written." +
+                       (f" If something you need is missing, search the full conversation at {path} for it; do not read it whole." if path else ""))
+        self.db.add_event(new, {"t": "notice", "text": f"Started from the summary of \u201c{src['title']}\u201d written {when}. Claude gets it with your first message. The original chat is unchanged."})
+        self.db.add_event(new, {"t": "text", "text": src["summary"]})
         self.push_session(new)
         return self.view(new)
 
@@ -723,6 +860,8 @@ class Manager:
         s = self.open.get(row["id"])
         row["status"] = s.status if s else "idle"
         row.pop("seed"), row.pop("fork_from")
+        if not row.pop("summary") or row["summary_for"] != row["called"]:
+            row["summary_at"] = 0                                    # none, or the chat went on since
         row["agents"] = len(s.agents) if s else 0
         row["totals"] = totals
         row["queue"] = [{"id": x["id"], "text": x["text"][:2000], "images": len(x["images"]), "refs": len(x["refs"])}
@@ -755,6 +894,20 @@ class Manager:
                 continue
             await s.send("Continue from where you left off.", by="autocontinue")
 
+    def summaries_due(self):
+        now = time.time()
+        rows = self.db.all("select * from sessions where archived=0 and started=1 and context>=? and cached>?", saving.BIG, now - saving.LATEST)
+        return [r["id"] for r in rows if saving.due(r, now) and self.db.get("summaries", r["account"]) and self.get(r["id"]).quiet]
+
+    async def summarise(self):
+        """One after the other. Each is looked at again when its turn comes, as the user may be back by then."""
+        for sid in self.summaries_due():
+            if sid in self.summaries_due():
+                try:
+                    await self.get(sid).summarise()
+                except Exception as e:                               # the chat works without one
+                    print(f"summary: {e!r}", flush=True)
+
     async def reap(self):
         """Close processes idle past the limit; the next message resumes them."""
         while True:
@@ -763,6 +916,8 @@ class Manager:
                 await self.carry_on()
             except Exception as e:                                   # tried again in a minute
                 print(f"autocontinue: {e!r}", flush=True)
+            if not self.writing or self.writing.done():
+                self.writing = asyncio.ensure_future(self.summarise())
             limit = 60 * (self.db.get("idle_minutes") or 20)
             for s in list(self.open.values()):
                 if s.proc and s.proc.returncode is None and s.status == "idle" and not s.agents and time.time() - s.last > limit:
