@@ -50,7 +50,7 @@ async function call(at, path, body, method) {
   });
   if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
   const d = await r.json().catch(() => ({ error: `Request failed (${r.status})` }));
-  if (!r.ok) throw Object.assign(new Error(d.error || `Request failed (${r.status})`), { conflict: d.conflict });
+  if (!r.ok) throw Object.assign(new Error(d.error || `Request failed (${r.status})`), { conflict: d.conflict, status: r.status });
   return d;
 }
 export const q = o => new URLSearchParams(o).toString();

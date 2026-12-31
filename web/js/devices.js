@@ -2,11 +2,11 @@
 // Home Base is the computer this app runs on. Another computer can be looked at (S.device), or used in full if it allows that
 // (`remote` in util.js): then the whole page works on it. server/peers.py is the way there.
 import { h, api, q, ib, icon, menu, dialog, toast, guard, ago, base, copy, put, home, remote } from './util.js';
-import { S, on, emit, listenHome } from './store.js';
+import { S, on, emit, listenHome, seenOf, fetchSeen, forgetSeen } from './store.js';
 import * as L from './layout.js';
 import { chooseFolder, group } from './explorer.js';
 import { openPage } from './panels.js';
-import { local, pushMissing, pushOn, setPush, goHome } from './notify.js';
+import { local, pushMissing, pushOn, setPush, goHome, goTo } from './notify.js';
 
 export const HOME = 'Home Base';
 /** The computer on show when it is not this one: its chats, and the tabs that follow them. */
@@ -19,21 +19,34 @@ export const farEvents = (sid, before) => api(path(`chats/${sid}/events?` + q({ 
 
 // ---- switching ---------------------------------------------------------------
 const roles = JSON.parse(localStorage.roles || '{}');                     // what each allowed when last asked, for the menu
-export const roleOf = async id => { const r = await home(`peers/${id}/role`); roles[id] = r.control; localStorage.roles = JSON.stringify(roles); return r; };
+const learn = (id, control) => { roles[id] = control; if (!control) forgetSeen(id); localStorage.roles = JSON.stringify(roles); };
+export const roleOf = async id => { const r = await home(`peers/${id}/role`); if (!r.why) learn(id, r.control); return r; };      // `why`: it did not answer
+/** Whether a computer can be used in full. Its first screen is the question, so a yes needs no second one. */
+async function opens(id) {
+  if (seenOf(id)) return true;
+  const got = await fetchSeen(id).catch(() => 0); if (got === 200 || got === 403) learn(id, got === 200); return got === 200;
+}
+const rowsOf = new Map();                                              // the lists of computers that only show their chats, for the way back
 export async function useDevice(id = '') {
   if (id === (remote || S.device) || (id && !S.peers.some(p => p.id === id))) return;
-  if (remote) { if (id) sessionStorage.next = id; return goHome(); }
-  if (id && (await roleOf(id).catch(() => ({}))).control) { sessionStorage.device = id; return location.reload(); }
-  S.device = id; far.rows = new Map(); far.state = id ? 'loading' : '';
+  const go = () => { if (going) sessionStorage.say = going; return goTo(id); };
+  if (!id && remote || id && roles[id] !== false && await opens(id)) return go();
+  if (remote) { sessionStorage.next = id; return goHome(); }
+  if (S.device) rowsOf.set(S.device, far.rows);
+  S.device = id; far.rows = rowsOf.get(id) || new Map(); far.state = id ? 'loading' : '';
   document.body.classList.toggle('away', !!id); emit('device', id); emit('rows'); follow();
+  if (roles[id] === false) opens(id).then(yes => yes && S.device === id && goTo(id));        // it may allow full control by now
 }
 on('gohome', () => useDevice());                                       // something that belongs to this computer was opened
 // The other computer may take full control back, or fall asleep. Then this page returns to its own.
+const onlyLooks = async () => {
+  const r = await roleOf(remote).catch(() => null); if (!r || r.control || r.why) return false;
+  sessionStorage.say = `${deviceName()} now allows only looking.`; sessionStorage.next = remote; await goTo('', '', false); return true;
+};
 let asked = 0;
-on('lost', async () => {
-  if (Date.now() - asked < 5000) return; asked = Date.now(); const r = await home(`peers/${remote}/role`).catch(() => null);
-  if (r && !r.control && !r.why) { sessionStorage.say = `${deviceName()} now allows only looking.`; sessionStorage.next = remote; goHome(); }
-});
+on('lost', () => { if (Date.now() - asked < 5000) return; asked = Date.now(); onlyLooks(); });
+/** The other computer did not give its first screen. */
+export async function refused(e) { if (e.status === 403 && await onlyLooks()) return; sessionStorage.say = e.message; await goTo('', '', false); }
 /** After the page has loaded: what was left to do when it changed computers. */
 export function arrive() {
   const { say, next } = sessionStorage; delete sessionStorage.say; delete sessionStorage.next;
@@ -51,12 +64,12 @@ export function deviceMenu(at) {
   menu(at, [{ head: 'Show the chats of' }, { label: HOME, hint: 'this computer', on: !S.device && !remote, run: () => useDevice() }, ...S.peers.map(p => ({ label: p.name, hint: p.id in roles ? roles[p.id] ? 'full control' : 'view only' : '', on: p.id === (remote || S.device), run: () => useDevice(p.id) })), null, { label: 'Manage devices', run: () => openPage('devices') }]);
 }
 /** The next computer in the list, then back to this one (Ctrl+D). */
-let going = false;
+let going = '';                                                         // said on arrival, as the page may load again
 export async function nextDevice() {
   if (!S.peers.length) return openPage('devices'); if (going) return;
   const all = ['', ...S.peers.map(p => p.id)], id = all[(all.indexOf(remote || S.device || '') + 1) % all.length];
-  going = true; toast('Now on ' + (S.peers.find(p => p.id === id)?.name || HOME));
-  try { await useDevice(id); } finally { going = false; }
+  toast(going = 'Now on ' + (S.peers.find(p => p.id === id)?.name || HOME));
+  try { await useDevice(id); } finally { going = ''; }
 }
 export const deviceSwitch = () => h('button.dev', { class: S.device || remote ? 'far' : '', title: remote ? `Working on ${deviceName()}, with full control. Click to switch.` : S.device ? `Looking at ${deviceName()}. Click to switch.` : 'On this computer. Click to look at another device (Space d), or press Ctrl+D for the next one.', 'aria-label': `Device: ${deviceName()}. Switch`, 'aria-haspopup': 'menu', onclick: e => deviceMenu(e.currentTarget) }, icon('screen'), h('span', deviceName()));
 
@@ -96,8 +109,8 @@ export function farList(close) {
   for (const s of all) { const k = s.pinned ? '' : s.cwd.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
   const row = s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, oncontextmenu: e => { e.preventDefault(); menu(e, farMenu(s)); } },
     h('button', { title: s.title, onclick: () => { close(); openFar(s); } }, h('span.st', s.status === 'waiting' ? '!' : s.status === 'idle' ? '' : h('span.spin')), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'asks there' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, farMenu(s))));
-  return [h('div.farhead', h('b', deviceName()), h('small.muted', 'View only. Right-click a chat to copy it to yours.'), far.control ? h('button.link', { onclick: () => { const id = S.device; useDevice(); useDevice(id); } }, 'It allows full control. Use it') : null, h('button.link', { onclick: () => useDevice() }, `Back to ${HOME}`)),
-    far.state && far.state !== 'loading' ? h('p.err', far.state) : null, far.state === 'loading' ? h('p.muted', h('span.spin'), ' Connecting') : null,
+  return [h('div.farhead', h('b', deviceName()), h('small.muted', 'View only. Right-click a chat to copy it to yours.'), far.control ? h('button.link', { onclick: () => { const id = S.device; useDevice(); delete roles[id]; useDevice(id); } }, 'It allows full control. Use it') : null, h('button.link', { onclick: () => useDevice() }, `Back to ${HOME}`)),
+    far.state && far.state !== 'loading' ? h('p.err', far.state) : null, far.state === 'loading' && !all.length ? h('p.muted', h('span.spin'), ' Connecting') : null,
     ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => group(S.device + '/' + k, k ? base(list[0].cwd) : 'Pinned', list, () => list.slice(0, 30).map(row), { title: k && list[0].cwd })), !all.length && !far.state ? h('p.muted', 'No chats there on this account.') : null];
 }
 /** Brings a chat's whole history here as a new chat. The original stays as it is. */

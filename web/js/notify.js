@@ -1,6 +1,6 @@
 // Notifications. The server decides whether one is due (server/notify.py); this shows it and opens the chat it is about.
 import { api, home, dialog, toast, guard, h, icon, $, remote } from './util.js';
-import { S, on, mine } from './store.js';
+import { S, on, mine, keepSeen, forgetSeen, settled } from './store.js';
 import * as L from './layout.js';
 import { useAccount } from './chat.js';
 
@@ -12,8 +12,12 @@ on('stale', () => {
   $('#toasts').append(old = h('div.toast.ask', icon('reload'), h('span', can ? 'Parachute was updated. Restart it to use the new version.' : 'Parachute was updated. Close it on your computer and open it again.'),
     can ? h('button.link', { onclick: guard(async () => { if ([...S.sessions.values()].some(s => s.status !== 'idle') && !await dialog({ title: 'Restart now?', text: 'Replies being written stop. The chats themselves are kept.', ok: 'Restart' })) return; await api('restart', {}); old.remove(); toast('Restarting'); }) }, 'Restart') : null, h('button.ib', { 'aria-label': 'Hide', onclick: () => old.remove() }, icon('x'))));
 });
-/** Loads the page again on this computer, on one of its chats. */
-export const goHome = chat => { delete sessionStorage.device; if (chat) sessionStorage.chat = chat; location.reload(); };
+/** Loads the page again on another computer, or on this one ('') and one of its chats. */
+export async function goTo(id, chat, keep = true) {
+  await settled(); if (keep) keepSeen(); else forgetSeen(remote); if (chat) { sessionStorage.chat = chat; forgetSeen(''); }          // the chat may be newer than the look
+  if (id) sessionStorage.device = id; else delete sessionStorage.device; location.reload();
+}
+export const goHome = chat => goTo('', chat);
 export const openChat = guard(async sid => {
   const s = S.sessions.get(sid); if (!s) return remote && goHome(sid);
   if (!mine(s)) await useAccount(s.account);

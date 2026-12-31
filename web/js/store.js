@@ -30,14 +30,44 @@ export function wsSend(o) {
 /** Whether a file has changes that were not saved: layout.js knows. */
 let unsaved = () => false; export const askUnsaved = f => { unsaved = f; };
 export async function load() {
-  const b = await api('boot'); if (S.stale && b.stale === false) { location.reload(); return; }
+  const peers = remote && home('peers'); if (peers) peers.catch(() => {}); const b = await api('boot'); if (S.stale && b.stale === false) { location.reload(); return; }
   // A phone that slept through an update still runs the old page. Typed words are kept as drafts; what a reload would lose is waited for.
   if (!remote && S.page && b.page && b.page !== S.page) { if (!sent.size && !queue.length && !document.querySelector('.thumb, .refs .ref, dialog[open], .askcard') && !unsaved()) { location.reload(); return; } b.page = S.page; }
-  if (remote) { b.peers = await home('peers'); b.vscode = false; }
+  if (remote) { b.peers = await peers; b.vscode = false; }
+  take(b);
+}
+function take(b) {
   Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
   emit('settings', {}); emit('rows'); emit('themes', {});             // which account comes first: its tabs are kept by it
   emit('catalog', {}); emit('terms', {}); if (S.stale !== false) emit('stale');
 }
+
+// Changing computers loads the page again (`remote` in util.js). Each one's last look waits in this tab and is drawn at once;
+// then the page asks for what is true now. A look is used once, so a plain reload never starts from one.
+const seen = id => 'seen-' + id;
+let looks = {};
+const store = (id, b) => { try { sessionStorage[seen(id)] = JSON.stringify(b); return true; } catch { delete sessionStorage[seen(id)]; return false; } };
+export const seenOf = id => seen(id) in sessionStorage;
+export const forgetSeen = id => { delete sessionStorage[seen(id)]; };
+/** Keeps what is on screen for the next time this computer is shown. Open chats add their messages. */
+export function keepSeen() {
+  const { online, device, page, ...b } = S, chats = {}; b.sessions = [...S.sessions.values()]; emit('leave', chats);
+  store(remote, { ...b, chats }) || store(remote, b);                    // very long chats do not fit: then without messages
+}
+/** Asks another computer for its first screen before going there, while this one stays in view. */
+export async function fetchSeen(id) {
+  const r = await fetch(`/api/peers/${id}/to/api/boot`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) return r.status;
+  const { page, ...b } = await r.json(); return store(id, { ...b, peers: S.peers, vscode: false }) && r.status;
+}
+/** Draws the look kept for this computer. False when there is none. */
+export function useSeen() {
+  let b; try { b = JSON.parse(sessionStorage[seen(remote)] || ''); } catch { return false; } finally { forgetSeen(remote); }
+  looks = b.chats || {}; delete b.chats; S.online = true; take(b); setTimeout(() => { looks = {}; }, 5000); return true;
+}
+/** The messages kept for a chat, once. */
+export const seenChat = sid => { const d = looks[sid]; delete looks[sid]; return d; };
+/** Waits for messages on their way to the server, so that leaving the page loses none. */
+export async function settled(ms = 2000) { for (const end = Date.now() + ms; sent.size + queue.length && Date.now() < end;) await new Promise(r => setTimeout(r, 30)); }
 
 /** The other computers this account can look at. */
 export const loadPeers = async () => { const b = await home('peers').catch(() => []); S.peers = b; emit('peers'); };

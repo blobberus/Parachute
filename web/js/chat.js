@@ -1,6 +1,6 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
 import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, every, mobile, touch, put, via, remote } from './util.js';
-import { S, on, emit, wsSend, unsent, load } from './store.js';
+import { S, on, emit, wsSend, unsent, load, seenChat } from './store.js';
 import { words } from './math.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
@@ -314,21 +314,26 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     drawNote(); load();
     return { show: bottom, find: finding.open, close() { dead = true; finding.gone(); off(); far.views.delete(sid); } };
   }
-  async function reload() {
-    news = []; const d = await api(`sessions/${sid}/events`); if (dead) return;
-    S.sessions.set(sid, d.row); tools = new Map(); live = null; first = d.events[0]?.seq || 0; older.hidden = first <= 1;
-    makes.forget(); put(list, ...laid(d.events)); put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
+  let msgs = [];                                          // the messages on screen, for the next look at this chat
+  const lay = events => { msgs = events; tools = new Map(); live = null; first = events[0]?.seq || 0; older.hidden = first <= 1; makes.forget(); put(list, ...laid(events)); };
+  async function reload(kept) {
+    news = []; if (kept) { lay(kept); bottom(); }
+    const d = await api(`sessions/${sid}/events`); if (dead) return;
+    S.sessions.set(sid, d.row); const last = msgs.at(-1)?.seq;
+    if (kept && d.events.some(e => e.seq === last)) { for (const e of d.events) if (e.seq > last) { msgs.push(e); add(e); } dropLive(); }     // only what is new since then
+    else lay(d.events);
+    put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
     if (d.row.status === 'idle') settle();
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
     if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
     L.retitle(tab.id, d.row.title); draw(); bottom();
   }
-  const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); add(m.ev); } }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
+  const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); msgs.push(m.ev); add(m.ev); } }), on('leave', o => { if (el.getClientRects().length && msgs.length) o[sid] = msgs.slice(-400); }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
     on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
     on('catalog', draw), on('settings', draw), on('context', m => { if (m.sid === sid) tick(); }), every(20000, tick), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
     on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
-  reload().catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
+  reload(seenChat(sid)).catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
   return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => { grow(); bottom(); }, find: finding.open, close() { dead = true; finding.gone(); offs.forEach(f => f()); } };
 } });
 L.register('chat', kind(false)); L.register('far', kind(true));

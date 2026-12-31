@@ -142,6 +142,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - A device has a role and an account (`devices` table). `guard` puts its account in `db.WHO`; settings, chats and events follow it. `view` devices reach only `/api/peer/*`, and with the setting `peer_control` on also what `peers.may` allows.
 - Another computer is reached through the local server (`/api/peers/...`), which waits on one long poll for news, so looking on costs almost nothing. Its tabs are of kind `far`, in a tab space named `account~computer`.
 - Full control: `remote` in `util.js` holds the other computer's id for this tab (`sessionStorage.device`). `api()`, both WebSockets, pictures and previews then go through `/api/peers/<id>/to/...` and `/raw-of/<id>/...`; `home()` always means this computer. **A new request in the page must use `api`, `home`, `via` or `rawUrl`, never a bare `/api/...`**, or it reaches the wrong computer.
+- Going to another computer loads the page again, but nothing is waited for. `goTo` (`notify.js`) keeps what is on screen in `sessionStorage` (`keepSeen` in `store.js`), and the next visit draws that in its first frame (`useSeen`), then asks for what is true now. For a computer without a look, `fetchSeen` gets its first screen while the old one stays in view. A look is used once and is dropped when that computer takes full control back. `blocking="render"` in `index.html` keeps the old screen until `main.js` has drawn, so work before its first `await` must stay short.
 - A computer that only looks on can download what a chat there made, and nothing else. `made.py` decides what counts, and each file has a link signed for that file alone (`save_url`), which `/raw-of/` passes on. Never give such a computer a `raw_url`: it opens the whole folder.
 - Words of a reply go only to pages that show the chat (`watch`). Hidden pages watch nothing.
 - `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping.
@@ -179,6 +180,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Agents do not get `--append-system-prompt`. A `SubagentStart` hook callback in `initialize` that returns `additionalContext` does reach them. Not used.
 - Asking for plan limits with a process of its own: 0.8 s, 1.1 s of processor time, 190 MB for that moment. A running chat answers without any of it.
 - Scripts and styles for a phone: 550 KB plain, 194 KB compressed, nothing on the next visit.
+- Ctrl+D to a computer used in full, 67 ms of round trip away, until its chat is drawn: 330 to 430 ms before looks were kept, 40 to 125 of them blank, and 70 to 90 ms now, none blank. The first visit after the window opens still waits for the network: about 300 ms, with the old screen in view.
 
 Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 

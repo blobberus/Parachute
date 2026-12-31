@@ -1,6 +1,6 @@
 // Starts the app and draws the status line.
 import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, tablet, iPad, q, put, logo, remote } from './util.js';
-import { S, on, emit, mine, myChats, load, connect, watch, loadPeers, loadLimits } from './store.js';
+import { S, on, emit, mine, myChats, load, useSeen, forgetSeen, connect, watch, loadPeers, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
 import { currentSession, contextView, useAccount, nextAccount, compact, compacting, COMPACT } from './chat.js';
@@ -15,7 +15,7 @@ import { accounts, isClaude, laneOf, laneName, left, loginItems, who } from './p
 import { measure, measuring } from './touch.js';
 import { openFromLink } from './notify.js';
 import './keys.js';
-import { far, deviceSwitch, deviceMenu, useDevice, deviceName, arrive } from './devices.js';
+import { far, deviceSwitch, deviceMenu, useDevice, deviceName, arrive, refused } from './devices.js';
 import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
@@ -103,21 +103,22 @@ function drawStart(el) {
 }
 
 (async () => {
-  try { await load(); } catch (e) {
-    if (remote) { sessionStorage.say = e.message; delete sessionStorage.device; location.reload(); return; } document.body.append(h('p.fatal', 'Parachute could not start: ' + e.message)); return; }
+  const quick = useSeen();                               // nothing is waited for then: the first frame has the whole page
+  if (!quick) try { await load(); } catch (e) {
+    if (remote) return refused(e); document.body.append(h('p.fatal', 'Parachute could not start: ' + e.message)); return; }
   refresh(); mount(); connect(); if (S.providers && !remote) setTimeout(() => Object.values(S.providers).some(p => p.installed && !p.ready) && api('logins').catch(() => {}), 4000);      // someone may have signed in outside of Parachute
   if (!folder && S.settings.recent_folders[0]) setFolder(S.settings.recent_folders[0]);
   const ok = t => ['chat', 'agents'].includes(t.kind) ? mine(S.sessions.get(t.key)) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true, chatOk = t => t.kind === 'term' || ok(t);
   // Every account, and every other computer looked at from it, has its own set of tabs.
   let acct = S.settings.account; const place = () => L.use(S.settings.account + (remote ? '+' + remote : S.device ? '~' + S.device : ''), ok);
   drawEmpty(); place(); on('settings', () => { if (S.settings.account !== acct) { acct = S.settings.account; if (S.device) useDevice(); loadPeers(); } place(); }); on('device', place); on('rows', () => L.sweep(chatOk));
-  on('peers', () => { for (const p of had) if (!S.peers.some(x => x.id === p)) L.forget(acct + '~' + p); had = S.peers.map(p => p.id); drawStatus(); }); let had = S.peers.map(p => p.id);
+  on('peers', () => { for (const p of had) if (!S.peers.some(x => x.id === p)) { L.forget(acct + '~' + p); forgetSeen(p); } had = S.peers.map(p => p.id); drawStatus(); }); let had = S.peers.map(p => p.id);
   const onScreen = () => watch(L.seen().filter(t => t.kind === 'chat').map(t => t.key)); on('active', onScreen); onScreen();
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active', 'far', 'device']) on(c, drawStatus);
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result' && !document.hidden) getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
   // The window's own right-click menu is for text: pasting into a box, copying a selection.
   addEventListener('contextmenu', e => { if (window.pywebview && !e.target.closest?.('input, textarea, [contenteditable]') && getSelection().isCollapsed) e.preventDefault(); });
-  openFromLink(); arrive(); if (iPad && !remote && !localStorage.named) api('me', { name: 'iPad' }).then(() => { localStorage.named = 1; }).catch(() => {});
+  openFromLink(); arrive(); if (quick) load().catch(e => remote && refused(e)); if (iPad && !remote && !localStorage.named) api('me', { name: 'iPad' }).then(() => { localStorage.named = 1; }).catch(() => {});
   for (const m of [mobile, tablet]) m.addEventListener('change', () => { document.body.classList.remove('side-open'); refresh(); L.render(); drawStatus(); }); on('side', drawStatus);
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
   on('active', () => window.pywebview?.api?.dirty?.(L.dirtyTabs()));
