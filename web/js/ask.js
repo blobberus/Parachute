@@ -1,10 +1,15 @@
 // Highlight anything, ask about it, or have it rewritten, without spending the main conversation.
 import { $, h, api, toast, guard, md, via, ib, usd, num, copy, change, diffView, touch } from './util.js';
-import { S, emit } from './store.js';
+import { S, emit, on } from './store.js';
+import * as L from './layout.js';
 import { parallel, currentSession } from './chat.js';
 
-let bar, card, sel = null;
-const mark = r => { if (window.Highlight && CSS.highlights) r ? CSS.highlights.set('asked', new Highlight(r)) : CSS.highlights.delete('asked'); };
+let bar, sel = null;
+const cards = new Map();                                // tab id -> the card opened from a highlight in it
+const front = () => cards.get(L.activeTab()?.id);
+const mark = () => { const r = [...cards.values()].map(c => c._range).filter(Boolean); if (window.Highlight && CSS.highlights) r.length ? CSS.highlights.set('asked', new Highlight(...r)) : CSS.highlights.delete('asked'); };
+/** A card belongs to its tab: it hides with it, is back where it was when the tab is, and goes when the tab is closed. */
+on('active', () => { const seen = new Set(L.seen().map(t => t.id)); for (const [id, c] of cards) if (!L.viewOf(id)) c._shut(); else if (c.hidden === seen.has(id)) { c.hidden = !c.hidden; if (!c.hidden) c._fit(); } });
 
 /** Streams a quick ask. onText gets the whole answer so far. */
 export async function stream(body, onText) {
@@ -46,7 +51,7 @@ const branch = (ctx, o = {}) => { const sid = ctx.sid || currentSession()?.id ||
 export function highlighted() { if (!bar) check(); return bar && sel; }
 /** Ctrl+B, Ctrl+E and Ctrl+Shift+B. False when there is nothing to work on. */
 export function onHighlight(what) {
-  const ctx = highlighted();
+  const ctx = highlighted(), card = front();
   if (card && what !== 'explain' && (!ctx || ctx.text === card._text)) { dismiss(); what === 'chat' ? card._chat() : card.querySelector('textarea').focus(); return true; }   // its card is open already
   if (!ctx) return false;
   if (what === 'chat') { dismiss(); guard(branch)(ctx); } else openCard(ctx, what === 'explain' ? 'Explain this.' : null);
@@ -54,20 +59,23 @@ export function onHighlight(what) {
 }
 
 export function openCard(ctx, first, kind = 'explain') {
-  dismiss(); card?.remove(); mark(ctx.range);
+  const home = ctx.range?.startContainer.parentElement?.closest('.view')?.dataset.tab || L.activeTab()?.id;
+  dismiss(); cards.get(home)?._shut();
   const log = h('div.asklog'), history = [];
   let useChat = false, busy = false; const thread = [];
   const input = h('textarea', { rows: 1, 'aria-label': kind === 'edit' ? 'What to change' : 'Your question', placeholder: kind === 'edit' ? 'What should change?' : 'Ask about this passage',
     oninput: () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; },
-    onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(input.value); } e.stopPropagation(); if (e.key === 'Escape') shut(); } });
+    onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(input.value); } e.stopPropagation(); } });
   const foot = h('small.muted', kind === 'edit' ? 'You approve the change before it is applied.' : 'Answered outside the conversation by ' + S.settings.ask_model + '.');
   const deep = ctx.sid && kind !== 'edit' && h('label.check', h('input', { type: 'checkbox', onchange: e => { useChat = e.target.checked; foot.textContent = useChat ? 'Uses the conversation’s context and model. Nothing is added to it.' : 'Answered outside the conversation by ' + S.settings.ask_model + '.'; } }), 'Use this chat’s context');
-  const shut = () => { card?.remove(); card = null; mark(null); };
-  const el = card = h('div.askcard', { role: 'dialog', 'aria-label': kind === 'edit' ? 'Rewrite the highlight' : 'Branch from the highlight' },
+  const shut = () => { const had = el.contains(document.activeElement); el.remove(); if (cards.get(home) === el) cards.delete(home); mark(); if (had && L.activeTab()?.id === home && !touch.matches) L.viewOf(home)?.focus?.(); };
+  const el = h('div.askcard', { role: 'dialog', 'aria-label': kind === 'edit' ? 'Rewrite the highlight' : 'Branch from the highlight' },
     h('div.row', h('strong', kind === 'edit' ? 'Rewrite' : 'Branch'), h('span.grow.src', ctx.lines ? `${ctx.source}, line${/-/.test(ctx.lines) ? 's' : ''} ${ctx.lines}` : ctx.source || ''), ib('x', 'Close', shut)),
     h('blockquote', ctx.text.length > 280 ? ctx.text.slice(0, 280) + '…' : ctx.text), log, h('div.askin', input, ib('up', 'Send', () => go(input.value))), deep, h('div.row', foot, h('span.grow'), h('button', { title: 'Carry on in a full chat beside this one (Ctrl+Shift+B)', onclick: () => el._chat() }, 'Open as parallel chat')));
+  cards.set(home, el); el._range = ctx.range; el._shut = shut; mark();
   el._text = ctx.text; el._chat = guard(async () => { if (busy) return toast('Wait for this answer first.'); const draft = input.value.trim(); shut(); await branch(ctx, { keep: useChat, thread, draft }); });
   document.body.append(el);
+  el._fit = () => { if (touch.matches) return; const b = el.getBoundingClientRect(), x = Math.max(8, Math.min(b.left, innerWidth - b.width - 8)), y = Math.max(8, Math.min(b.top, innerHeight - b.height - 8)); if (x !== b.left) el.style.left = x + 'px'; if (y !== b.top) { el.style.top = y + 'px'; el.style.bottom = 'auto'; } };      // the window may be smaller by now
   if (!touch.matches) {
     const r = ctx.rect; el.style.left = Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + 'px';
     const below = innerHeight - r.bottom; if (below > 340 || below > r.top) el.style.top = Math.min(r.bottom + 8, innerHeight - 260) + 'px'; else el.style.bottom = innerHeight - r.top + 8 + 'px';
@@ -98,7 +106,7 @@ export function openCard(ctx, first, kind = 'explain') {
 let timer;
 function check() {
   const s = getSelection();
-  if (!s.rangeCount || s.isCollapsed || card?.contains(s.anchorNode)) { if (sel && !sel.sticky) dismiss(); return; }
+  if (!s.rangeCount || s.isCollapsed || s.anchorNode?.parentElement?.closest('.askcard')) { if (sel && !sel.sticky) dismiss(); return; }
   const n = s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement, host = n?.closest('[data-ask]');
   const text = s.toString().trim(); if (!host || !text) return;
   const range = s.getRangeAt(0).cloneRange();
@@ -107,4 +115,10 @@ function check() {
 }
 document.addEventListener('pointerup', e => { if (!touch.matches && !e.target.closest('.askbar,.askcard')) setTimeout(check, 10); });
 document.addEventListener('selectionchange', () => { clearTimeout(timer); timer = setTimeout(() => { if (touch.matches || getSelection().isCollapsed) check(); }, 350); });
+// Escape closes the card before the chat under it sees the key, where it would stop Claude. Menus, dialogs and dictation come first.
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open], .menu, .rec, .view:not([hidden]) .suggest:not([hidden])')) return;
+  const c = [...cards.values()].find(x => x.contains(e.target)) || front(); if (!c || c.hidden) return;
+  e.preventDefault(); e.stopImmediatePropagation(); dismiss(); c._shut();
+}, true);
 addEventListener('keydown', e => { if (e.key === 'Escape') dismiss(); if ((e.ctrlKey || e.metaKey) && e.key === 'i' && bar && sel) { e.preventDefault(); openCard(sel, null, sel.edit ? 'edit' : 'explain'); } });

@@ -1,7 +1,7 @@
 // Web pages in a tab, and what a right-click on a link offers. The page itself is drawn by the desktop window
 // (webpane.py) on top of the tab, so it is hidden while a menu or dialog needs the same place.
 import { h, ib, menu, toast, copy, put } from './util.js';
-import { emit } from './store.js';
+import { emit, on } from './store.js';
 import * as L from './layout.js';
 
 const HOME = 'https://www.google.com/';
@@ -32,7 +32,7 @@ addEventListener('webpane', e => live.get(e.detail.id)?.on(e.detail));
 let q = 0; const syncAll = () => { q ||= requestAnimationFrame(() => { q = 0; live.forEach(v => v.sync()); }); };
 const OVER = '.menu, dialog[open], .zone, .which, .askbar, .askcard, .rec, .toast.ask, .side-open #side';
 if (window.MutationObserver) { const m = new MutationObserver(syncAll); m.observe(document.body, { childList: true, attributes: true, attributeFilter: ['class'] }); m.observe(document.getElementById('panes'), { childList: true }); m.observe(document.getElementById('toasts'), { childList: true }); }
-addEventListener('resize', syncAll);
+addEventListener('resize', syncAll); on('active', syncAll);
 
 L.register('web', { icon: 'globe', menu: t => [{ label: 'Open in your browser', run: () => browse(t.path) }, { label: 'Copy the address', run: () => copy(t.path) }], open(tab, el) {
   let api, busy = false, last = '', s = { back: false, forward: false }, typing = false;
