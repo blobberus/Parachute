@@ -1,5 +1,5 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
-import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, mobile, touch, put, via, remote } from './util.js';
+import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, every, mobile, touch, put, via, remote } from './util.js';
 import { S, on, emit, wsSend, unsent } from './store.js';
 import { words } from './math.js';
 import * as L from './layout.js';
@@ -11,6 +11,7 @@ import { questionCard } from './question.js';
 import { chooseFile } from './explorer.js';
 import { finder } from './find.js';
 import { chatFiles } from './files.js';
+import { BIG, cacheOf, fromSummary } from './cache.js';
 import { far, farEvents, farImage, farMenu, copyHere, copyHome, HOME, deviceName } from './devices.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
@@ -53,12 +54,12 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const sid = tab.key, row = () => (away ? far.rows : S.sessions).get(sid) || {};           // `away`: on another computer, to read only
   const list = h('div.msgs', { data: { ask: 'this conversation', ...(away ? { away: '1', far: sid } : { sid }) } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
   const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
-  const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), queued = h('div.queued', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
+  const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), queued = h('div.queued', { hidden: true }), offer = h('div.perm.offer', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
   const plusB = ib('plus', 'Add a picture or file', e => attach(e.currentTarget, addPic, [{ label: 'Attach a file', hint: 'any size, sent as its path', run: () => pickAny() },
     !touch.matches && { label: 'Attach a file by its path', hint: 'no copy', run: guard(async () => { const p = await chooseFile(row().cwd); if (p) addPath({ name: base(p), path: p }); }) }, { label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
   const micB = ib('mic', 'Dictate (hold Ctrl+Space, or tap it for hands-free)', () => dictate(input, input._voice())), refbox = h('div.refs'), fbox = h('div.refs');
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
-  const box = h('div.composer', perms, queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
+  const box = h('div.composer', perms, offer, queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
   const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { stick = false; above?.scrollIntoView({ block: 'start' }); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
   let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false;
 
@@ -107,7 +108,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       // What a tool made is shown in the chat. What Claude only looked at stays inside its step.
       return ev.parent || t.ev.name === 'Read' || !ev.images?.length ? null : h('div.msg', pics(ev.images, 'Picture from ' + t.ev.name.replace(/^mcp__(.+?)__/, '$1: ')));
     }
-    if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, !away && ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`)); }
+    if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, !away && ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`, ev.calls ? `, ${many(ev.calls + (ev.agent_calls || 0), 'call')}` : '', (ev.rebuilt || []).filter(x => x.cause !== 'first').map(x => `, cache rebuilt: ${num(x.tokens)}, ${WHY[x.cause] || x.cause}`))); }
     if (ev.t === 'notice') { if (ev.level === 'error') settle(); return h('p.msg.notice', { class: ev.level === 'error' ? 'err' : '' }, ev.text); }
     return null;
   }
@@ -123,7 +124,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
 
   // Streaming text is re-rendered at most every 60ms, and only the message being written.
   function stream(m) {
-    if (m.start) { dropLive(); live = { kind: m.start, text: '', el: m.start === 'text' ? h('article.msg.md.live') : h('div.msg.livebar', h('span.spin'), m.start === 'thinking' ? 'thinking' : 'preparing ' + (m.name || 'a tool')) }; list.append(live.el); bottom(); if (!m.d) return; }
+    if (m.start) { dropLive(); live = { kind: m.start, text: '', el: m.start === 'text' ? h('article.msg.md.live') : h('div.msg.livebar', h('span.spin'), m.start === 'thinking' ? 'thinking' : m.start === 'compacting' ? 'compacting the conversation' : 'preparing ' + (m.name || 'a tool')) }; list.append(live.el); bottom(); if (!m.d) return; }
     if (!live) return; live.text += m.d;
     if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; md(live.el, live.text, { live: true, cwd: row().cwd, paths: true }); bottom(); }, 60);
   }
@@ -201,19 +202,30 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
   const pushOut = guard(id => api(`sessions/${sid}/queue`, id ? { id } : {}));
   const takeBack = guard(async id => { const x = await api(`sessions/${sid}/queue/${id}`, undefined, 'DELETE'); if (!x.id) return; input.value = [x.text, input.value].filter(Boolean).join('\n'); x.images.forEach(i => addPic({ ...i, url: `data:${i.type};base64,${i.data}` })); refs.push(...x.refs); drawRefs(); input.oninput(); sug.hidden = true; input.focus(); });
+  // The cache: how long it lasts, and a way round paying for it again once it is gone.
+  let clock = ''; const tick = () => { const c = cacheOf(row())?.text || ''; if (c !== clock) draw(); };
+  function drawOffer() {
+    const r = row(), c = cacheOf(r), key = sid + r.called, show = !!c && !c.warm && !c.small && r.context >= BIG && r.summary_at > 0 && (!r.status || r.status === 'idle') && !declined.has(key);
+    if (show === !offer.hidden) return; offer.hidden = !show; if (!show) return put(offer);
+    put(offer, h('strong', 'Carry on from the summary?'), h('p', `${c.tip} A summary was written at ${new Date(r.summary_at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, while the cache was warm. This chat stays as it is either way.`),
+      h('div.row.end', h('button', { onclick: () => { declined.add(key); draw(); input.focus(); } }, 'Continue in full'), h('button.primary', { onclick: guard(async () => { const draft = input.value; await fromSummary(row(), { draft }); if (draft) ctx.done(); }) }, 'Start from the summary'))); bottom();
+  }
+  const cacheMenu = (e, c) => menu(e.currentTarget, [{ head: c.tip }, row().summary_at > 0 && { label: 'New chat from the summary', hint: 'this one stays as it is', run: () => fromSummary(row()) }, { label: 'Compact now', hint: 'summarise to free context', run: () => compact(row()) }, { label: 'What fills the context', run: () => contextView(sid) }].filter(Boolean));
   function draw() {
-    drawQueue(); const r = row(), busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
+    drawQueue(); drawOffer(); const r = row(), cache = cacheOf(r); clock = cache?.text || ''; const busy = r.status && r.status !== 'idle', model = S.catalog.models.find(m => m.value === r.model);
     const halt = busy && !input.value.trim() && !images.length && !refs.length && !paths.length; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
     put(chips, 
       h('button.chip', { title: 'Model (/model). Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, models(r)) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
       h('button.chip', { title: 'Effort (/effort): how long Claude thinks', onclick: e => menu(e.currentTarget, efforts(r)) }, r.effort ? r.effort + ' effort' : 'auto effort'),
+      cache && h('button.chip.cache', { class: cache.warm ? '' : 'cold', title: cache.tip, 'aria-haspopup': 'menu', onclick: e => cacheMenu(e, cache) }, cache.text),
+      mobile.matches && r.context > 0 && h('button.chip', { title: COMPACT, disabled: compacting(r), onclick: () => compact(r) }, '/COMPACT'),
       h('button.chip.auto', { class: r.autocontinue ? 'on' : '', 'aria-pressed': String(!!r.autocontinue), title: r.autocontinue ? 'On: when a usage limit stops this chat, it continues by itself once the limit resets. Parachute has to be running then.' : 'When a usage limit stops this chat, continue by itself once the limit resets.', onclick: guard(() => api('sessions/' + sid, { autocontinue: !r.autocontinue }, 'PATCH')) }, r.autocontinue && r.limit_until * 1000 > Date.now() ? 'continues ' + new Date(r.limit_until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : (r.autocontinue ? '✓ ' : '') + 'autocontinue'),
       h('button.chip', { title: 'What Claude may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
       h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
       h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
       S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
       ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Find in this chat', hint: touch.matches ? '' : 'Ctrl+F', run: () => finding.open() }, { label: 'Files from this chat', hint: 'open or download', run: () => chatFiles(sid) },
-        { label: 'Compact now', hint: 'summarise to free context', run: () => wsSend({ do: 'send', sid, text: '/compact' }) }, { label: 'What fills the context', run: () => contextView(sid) },
+        { label: 'Compact now', hint: 'summarise to free context', run: () => compact(r) }, { label: 'What fills the context', run: () => contextView(sid) },
         { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(sid) }, { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
         { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,
         { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: r.title }], ok: 'Rename' }); if (x) await api('sessions/' + sid, { title: x.t }, 'PATCH'); } }])));
@@ -303,7 +315,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
   const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); add(m.ev); } }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
     on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
-    on('catalog', draw), on('settings', draw), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
+    on('catalog', draw), on('settings', draw), on('context', m => { if (m.sid === sid) tick(); }), every(20000, tick), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
     on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
   reload().catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
@@ -311,6 +323,17 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
 } });
 L.register('chat', kind(false)); L.register('far', kind(true));
 
+const declined = new Set();                             // offers of a summary that were turned down, until the chat goes on
+const WHY = { idle: 'the pause was too long', model: 'the model changed', compact: 'after compacting', other: 'its start had changed' };
+export const COMPACT = 'Compact this chat (/compact): Claude summarises it to free context. What is written here stays.';
+const pressed = new Set();
+/** Whether a compaction was asked for and has not ended, so that a second press does not ask again. */
+export const compacting = s => pressed.has(s.id) || (s.queue || []).some(x => x.text === '/compact');
+on('status', m => { if (m.status === 'idle') pressed.delete(m.sid); });
+export function compact(s) {
+  if (compacting(s)) return; pressed.add(s.id); setTimeout(() => { if (S.sessions.get(s.id)?.status === 'idle' && pressed.delete(s.id)) emit('rows'); }, 8000);      // it never started
+  wsSend({ do: 'send', sid: s.id, text: '/compact' }); emit('rows');
+}
 let recent = null;
 on('active', t => { if (t?.kind === 'chat') recent = t.id; });
 /** The chat a quoted passage goes to: the last one used, else any open one. */
@@ -347,11 +370,12 @@ export function chatMenu(s) {
     { label: 'Archive', hint: 'hide, keep the record', run: async () => { const t = tab(); if (t) await L.close(t.id); await api('sessions/' + s.id, { archived: true }, 'PATCH'); } },
     { label: 'Delete', bad: true, run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. Claude Code’s own transcript stays until it expires.', ok: 'Delete', bad: true })) await api('sessions/' + s.id, undefined, 'DELETE'); } }].filter(Boolean);
 }
-async function handoff(sid) {
+/** A fresh chat with a handoff written from this one, for `model` if it is not to be the same. */
+export async function handoff(sid, model) {
   const r = S.sessions.get(sid); toast('Writing the handoff');
   const { stream } = await import('./ask.js');
   const { text } = await stream({ side: sid, question: 'Write a handoff so a fresh session can continue this work without this conversation. Cover: the goal, what is done, decisions and why, files that matter, what is left, and known problems. Be complete but brief.' });
-  const s = await api('sessions', { cwd: r.cwd, account: r.account, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean });
+  const s = await api('sessions', { cwd: r.cwd, account: r.account, model: model || r.model, effort: r.effort, mode: r.mode, lean: !!r.lean });
   localStorage.setItem('draft-' + s.id, text + '\n\nContinue from here.'); L.open({ kind: 'chat', key: s.id, title: 'New session' });
 }
 async function contextView(sid) {

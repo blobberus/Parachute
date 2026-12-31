@@ -64,7 +64,7 @@ export function connect() {
     if (m.ch === 'row') { if (m.row.archived) S.sessions.delete(m.row.id); else S.sessions.set(m.row.id, m.row); emit('rows'); }
     else if (m.ch === 'gone') { S.sessions.delete(m.sid); emit('rows'); }
     else if (m.ch === 'status') { const s = S.sessions.get(m.sid); if (s) { s.status = m.status; s.live = m.output; } }
-    else if (m.ch === 'context') { const s = S.sessions.get(m.sid); if (s) s.context = m.context; }
+    else if (m.ch === 'context') { const s = S.sessions.get(m.sid); if (s) { const { ch, sid, ...now } = m; Object.assign(s, now, 'called' in m ? { summary_at: 0 } : {}); } }
     else if (m.ch === 'settings') S.settings = m.settings;
     else if (m.ch === 'projects') S.projects = m.projects;
     else if (m.ch === 'themes') S.themes = m.themes;

@@ -3,7 +3,7 @@ import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, tablet
 import { S, on, emit, mine, myChats, load, connect, watch, loadPeers, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
-import { currentSession, contextView, useAccount, nextAccount } from './chat.js';
+import { currentSession, contextView, useAccount, nextAccount, compact, compacting, COMPACT } from './chat.js';
 import './viewer.js';
 import './term.js';
 import './voice.js';
@@ -49,6 +49,7 @@ function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() 
     branch.repo && !S.device && h('button.branch', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
     h('button.keys', { title: 'Leader keys', onclick: leader }, 'Space keys'),
     s && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : 'context')),
+    s && !S.device && h('button.compact', { title: COMPACT, disabled: !s.context || compacting(s), onclick: () => compact(currentSession()) }, '/COMPACT'),
     s?.agents && h('button', { title: 'Agents working. Click for the map.', onclick: () => openAgents(s.id) }, h('span.spin'), `${s.agents} agent${s.agents > 1 ? 's' : ''}`),
     s && h('button.num', { title: 'Tokens Claude has written in this chat', onclick: () => openPage('usage') }, `${num(out)} out`), s && h('button.num', { title: 'This chat at API list price', onclick: () => openPage('usage') }, usd(s.totals.cost)),
     lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`)].filter(Boolean));

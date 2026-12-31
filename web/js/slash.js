@@ -6,14 +6,15 @@ import * as L from './layout.js';
 import { openPage, meter } from './panels.js';
 import { openAgents } from './agents.js';
 import { parse, pick } from './theme.js';
-import { useAccount, contextView, parallel } from './chat.js';
+import { useAccount, contextView, parallel, handoff } from './chat.js';
+import { switchModel } from './cache.js';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const MODES = [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']];
 const set = (r, k, v) => api('sessions/' + r.id, { [k]: v }, 'PATCH');
 const modelOf = r => S.catalog.models.find(m => m.value === r.model);
 /** Choices for one chat. Each: {label, hint, on, run} */
-export const models = r => (S.catalog.models.length ? S.catalog.models.map(m => [m.value, m.displayName, m.description]) : [['claude-opus-5-5', 'Opus 5.5'], ['opus', 'Opus, newest'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]).map(([v, label, hint]) => ({ label, hint, on: v === r.model, run: () => set(r, 'model', v) }));
+export const models = r => (S.catalog.models.length ? S.catalog.models.map(m => [m.value, m.displayName, m.description]) : [['claude-opus-5-5', 'Opus 5.5'], ['opus', 'Opus, newest'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]).map(([v, label, hint]) => ({ label, hint, on: v === r.model, run: () => switchModel(r, v, handoff) }));
 export const efforts = r => EFFORTS.filter(x => !modelOf(r)?.supportedEffortLevels || modelOf(r).supportedEffortLevels.includes(x)).map(x => ({ label: x, on: x === r.effort, run: () => set(r, 'effort', x) }));
 export const modes = r => MODES.map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set(r, 'mode', v) }));
 

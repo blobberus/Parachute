@@ -215,16 +215,16 @@ function hang(m, el) {
 }
 addEventListener('pointerdown', e => { shut = null; if (openMenu && !openMenu.contains(e.target)) { if (openAt?.contains(e.target)) shut = openAt; closeMenu(); } }, true);
 
-/** In-page dialog. Resolves with the field values, or null when dismissed. */
-export function dialog({ title, text, fields = [], ok = 'OK', bad, enter }) {
+/** In-page dialog. Resolves with the field values, null when dismissed, or 'also' for the second choice of that name. */
+export function dialog({ title, text, fields = [], ok = 'OK', also, bad, enter }) {
   return new Promise(res => {
     const inputs = fields.map(f => f.type === 'area' ? h('textarea', { name: f.name, value: f.value || '', rows: f.rows || 6 })
       : h('input', { name: f.name, type: f.type || 'text', value: f.value || '', placeholder: f.placeholder || '' }));
     const d = h('dialog', h('form', { method: 'dialog' }, h('h2', title), text && h('p', text),
       fields.map((f, i) => h('label', f.label, inputs[i])),
       h('div.row.end', h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'),
-        h('button.primary', { value: 'ok', class: bad ? 'bad' : '' }, ok))));
-    d.onclose = () => { d.remove(); res(d.returnValue === 'ok' ? Object.fromEntries(inputs.map(i => [i.name, i.value])) : null); };
+        also && h('button', { type: 'button', onclick: () => d.close('also') }, also), h('button.primary', { value: 'ok', class: bad ? 'bad' : '' }, ok))));
+    d.onclose = () => { d.remove(); res(d.returnValue === 'also' ? 'also' : d.returnValue === 'ok' ? Object.fromEntries(inputs.map(i => [i.name, i.value])) : null); };
     document.body.append(d); d.showModal(); (inputs[0] || enter && d.querySelector('.primary'))?.focus();
   });
 }
