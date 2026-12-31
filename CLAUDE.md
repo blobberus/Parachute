@@ -70,6 +70,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Web pages in a tab, link menu | `webpane.py` (desktop window), `web/js/web.js` |
 | Requests for permission, the notice when a chat is hidden | `request`, `settle`, `clear_perms` in `sessions.py`, `permCard` in `chat.js`, `web/js/asks.js` |
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
+| What moves between agents on the map, its legend | `kind` and `sent` in `server/agents.py`, `KINDS`, `wire`, `depart`, `replay` in `agents.js` |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
 | Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` and `setPace` (the even-pace mark) in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py`; the logo inside the app is `logo` in `util.js` and follows the theme |
@@ -107,6 +108,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **A leader key:** the list in `palette.js`. It then works as Space then key, Alt with key, and alone on the start screen.
 - **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once. Names here hide the CLI's own.
 - **A skill in the picked list:** `catalog.json`. `starter: true` puts it in the one-click set.
+- **A kind of thing agents send:** a line in `KINDS` in `agents.js` (name, 12 by 12 shape), a colour `.s-name` in `app.css`, and when it applies in `kind` in `agents.py`.
 - **A quick ask:** a prompt in `SYSTEM` in `ask.py`.
 
 ## How it works
@@ -130,6 +132,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Every request needs a device cookie from a single-use code, a known Host, and a matching Origin. Previews run in a sandbox with an opaque origin.
 - Plan limits come from the `get_usage` control request, answered by any running chat of that account, else by a short-lived `claude` process, at most every 5 minutes (30 for accounts not in use). No message is sent, so it costs no tokens.
 - Subagents: `task_started`, `task_progress` and `task_notification` give state and tokens; `parent_tool_use_id` gives the edges. Stopping uses `stop_task`. Sending goes through the chat as an ordinary message, because the CLI has no direct request for it.
+- Agents message each other with `SendMessage`, by agent ID only: the CLI gives them no names, so the chat has to pass the IDs on. The map takes what a message carries from its first word (`Plan:`, `Prototype:`, `Final:`, `Review:`, `Question:`), else guesses from the roles and from whether the sender changed files.
+- The card of a highlight (Branch) belongs to a tab: `cards` in `ask.js`. It lies on the page, not in the tab, so it hides on `active`.
 - New chats use Opus 5.5 at medium effort, chosen by the owner. Change it in Settings, Chats.
 - A parallel chat is `--resume <copy> --fork-session --session-id <new>`. The transcript is copied when it is made (`DATA/forks`), so later messages in the original do not leak in, and removed once the new chat has started. It reads its history from cache. A chat opened from a highlight has no history: its passage and answers wait in `sessions.seed` for the first message.
 - Claude controls the window through one MCP tool of type `sdk`, answered in `Session.request`, so there is no extra process. It is always loaded: deferred, Claude never looked for it and said it could not open things. A chat Claude started with a prompt cannot open further chats until the user writes in it.
@@ -139,6 +143,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 ## Measured, CLI 2.1.358 (one run each)
 
 - With many claude.ai connectors, after three short turns: lean tools 23k tokens of context, all tools 33k, lean without `ToolSearch` 48k. **Keep `ToolSearch` in `LEAN_TOOLS`.**
+- `SendMessage` in the lean list: 23 tokens, since it is loaded on demand.
 - A quick ask has about 700 to 1,000 tokens of input.
 - Changing model in the middle of a chat reads the whole context again.
 - `result.model_usage_since_last_result` is per turn. `modelUsage` is cumulative.
@@ -158,6 +163,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - The window and the shortcut must share `APP_ID`, or a pinned button shows Python's icon. Rename the `.ico` if Windows keeps an old one cached.
 - A background agent's tool call returns at once. Only `task_notification` means it finished.
 - A `result` ends the chat's turn, not its background agents. Their requests (`agent_id`) stay open until answered: the CLI waits for ever and never asks again.
+- An agent woken by a message starts again under the id of that `SendMessage` call, not of its `Agent` call. Match agents by task id.
+- A `SendMessage` that never arrived is not an error: its result says `"success":false`.
+- The agent map is redrawn every second and at every landing. An animation in it has to be placed by time (`animation-delay`), or it starts over.
 - The layout is not saved until `restore()` has run: the resize observer redraws an empty window first.
 - Never find our window by title alone. A File Explorer tab on this folder has the same title.
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
@@ -172,7 +180,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched and stopped, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, window start, single instance and close.
 
 Not yet tried for real:
 

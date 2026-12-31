@@ -29,7 +29,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Pictures.** Paste, take or attach one, circle the part that matters, and send it.
 - **Dictation.** Speech is turned into text on your computer. The first use downloads a 480 MB model.
 - **Parallel chats.** Right-click any chat, or expand a highlight, to carry on in a second chat beside it.
-- **Agents.** Send several to work at once, watch them on a live map, read each report, and stop one.
+- **Agents.** Send several to work at once, watch them on a live map, see plans, built work and reviews pass between them, read each report, and stop one.
 - **Quick menus.** `/model`, `/effort`, `/usage`, `/agents` and more, from the keyboard or the mouse.
 - **Projects.** Shared instructions, reference files and folders for a set of chats. Make a folder read only, or limit Claude to the linked ones.
 - **Pins.** Keep chats and projects at the top of the sidebar.

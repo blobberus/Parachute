@@ -70,6 +70,21 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 76. The agent map shows what passes between agents (2026-12-31)
+A shape moves along a link each time something is sent: a task or plan, built work, a finished result, a review, a message, a failure. A legend names
+the shapes in use, the links count them, and Replay shows a turn again. Agents of one chat can now message each other, which gives an arrow each way
+between them; "They work together" under Send agents sets that up. An agent woken by a message shows as working again. Restart needed.
+- Files: `server/agents.py`, `server/app.py`, `server/config.py`, `web/js/agents.js`, `web/css/app.css`
+- Check: `const KINDS` in `web/js/agents.js`; `def kind` in `server/agents.py`
+- Commits: `db3a2d9` `bad5f94`
+
+### 75. The Branch card stays with its chat, and Escape closes it (2026-12-31)
+The card opened from a highlight hides when another tab is shown and is back in the same place, with its answers and typed words, when the chat is.
+Each tab can have one. Escape closes it from anywhere in that chat; only the next Escape stops Claude.
+- Files: `web/js/ask.js`, `web/js/web.js`
+- Check: `const cards` in `web/js/ask.js`
+- Commits: `67cafb1`
+
 ### 74. Files from a chat can be downloaded on any device (2026-12-30)
 A file opened from a phone or another computer has a Download button, and "Files from this chat" in the chat's More menu lists what Claude made.
 In a chat that is only shown, a click on a file name downloads it, if it was made there. Up to 500 MB, streamed. Both computers need this version,
