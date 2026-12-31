@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 86. Gemini's models, limits and account shown properly (2026-12-31)
+Gemini's default model and its effort are chosen apart, and are what a chat gets. Its limits are two bars: those of the Claude and GPT models Google also sells
+appear once used, with their name. The account shows its address and plan. Settings, Chats says at how many tokens Claude Code compacts by default. After Ctrl+S
+the cursor is in the message box, which is as high as its text. Restart Parachute.
+- Files: `server/acp.py`, `server/providers.py`, `server/limits.py`, `server/app.py`, `web/js/providers.js`, `web/js/panels.js`, `web/js/explorer.js`, `web/js/layout.js`, `web/js/chat.js`, `tests/test_gemini.py`
+- Check: `def grouped` in `server/acp.py`; `def compact_at` in `server/limits.py`; `usualCompact` in `web/js/panels.js`
+- Commits: `ed88136` `eb709af` `6dbde9a` `3d3a04e` `75587c8`
+
 ### 85. ChatGPT and Gemini beside Claude (2026-12-31)
 A chat has menus for who answers, the model and the effort. Ctrl+M goes to the next provider's default model, Ctrl+S to the next account of the provider the
 chat is with. The conversation goes along with the next message. Settings has the default provider, a default model for each, and accounts grouped by provider;

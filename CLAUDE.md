@@ -175,7 +175,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - The token-saving rules: 145 tokens on Opus 5.5 and on Haiku 5.5. What they save has not been measured.
 - `side_question` on a chat of 105k tokens, in a process started for it: 104,684 tokens read from the cache, 163 stored. It adds no message to the transcript. Opening a chat adds lines about mode and cost to it, whatever is asked.
 - The system prompt is recorded with the first message. Resuming or forking with another `--append-system-prompt` changes nothing and still reads the cache.
-- `--autocompact N` works with stream-json and `--resume`, is not remembered, and compacts at N minus 33,000. A chat already past that compacts at its next message. Without the flag the window varied between runs (400k and 1M).
+- `--autocompact N` works with stream-json and `--resume`, is not remembered, and compacts at N minus 33,000. A chat already past that compacts at its next message. Without the flag the window varied between runs (400k and 1M); `get_context_usage` tells the point as `autoCompactThreshold` (967,000 on Opus, Sonnet and Haiku with 2.1.358). Settings shows it (`compact_at` in `limits.py`), asked once a run: 0.5 to 1.5 s.
 - Agents do not get `--append-system-prompt`. A `SubagentStart` hook callback in `initialize` that returns `additionalContext` does reach them. Not used.
 - Asking for plan limits with a process of its own: 0.8 s, 1.1 s of processor time, 190 MB for that moment. A running chat answers without any of it.
 - Scripts and styles for a phone: 550 KB plain, 194 KB compressed, nothing on the next visit.
@@ -183,10 +183,12 @@ Static files are served fresh, so reload after a client change. Restart the serv
 Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 
 - A switch takes 1 ms. First words after it: ChatGPT 3.5 s (GPT-5.6 Luna, its program starting), back to Claude 1.1 s (Haiku, resumed).
+- Account, limits and models of Gemini: about 2 s, no tokens. Only `session/new` tells the plan, so `plan` in `acp.py` opens a chat once a run and deletes it: `session/close` alone leaves 0.5 MB behind.
 - Account, limits and models of ChatGPT: about 1 s in a process of its own, no tokens. With plugins and apps off, a chat starts with 12.8k instead of 16.8k tokens.
 
 ## Traps
 
+- `agy models` lists a model once for each effort (`x-high`), a chat takes `x` and the effort apart and ignores a name it does not know. `grouped` in `acp.py` makes one of them.
 - With `workspace-write`, Codex still asked for every edit on a PC without its Windows sandbox set up. `codex.py` answers for edits in the chat's folders itself under "accept edits", but not for `.git`, `.claude` and the like, and not for deletions.
 - When a chat switches with its old process alive, `stopping` must be set before anything is sent, or the old provider gets the message (`configure`).
 - Pages are fresh, the server is not: after a Python change the page of a running copy says it was updated (`stale`).
@@ -225,7 +227,7 @@ Working and exercised in a browser or the real window: chats with approvals, que
 Not yet tried for real:
 
 - [ ] A summary after a real 50 idle minutes (the wait was simulated, the rest was real)
-- [ ] A reply from Gemini: the handshake with its program was real, everything after sign-in was tested against a stand-in
+- [ ] A reply from Gemini: sign-in, models, efforts, limits and plan were real, a message and its answer were tested against a stand-in
 - [ ] A second ChatGPT account, and a real usage limit of any provider
 - [ ] Adding a second account and moving a chat to it
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
