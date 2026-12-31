@@ -194,7 +194,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const drawNote = () => { const s = row(), busy = s.status && s.status !== 'idle'; put(note, h('p', h('b', 'View only'), h('span.muted', s.status === 'waiting' ? ` It waits for an answer on ${deviceName()}.` : busy ? ` It is working on ${deviceName()}.` : ` This chat is on ${deviceName()}.`)), h('button', { onclick: () => chatFiles(sid, true) }, 'Files'), h('button.primary', { disabled: !s.id, onclick: () => copyHere(s) }, 'Copy to my chats')); };
 
   // ---- composer
-  function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
+  function grow() { if (el.hidden) return; input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
   // Messages waiting for this turn to end. After a stop or an error they rest until the user says so.
   let shown = '';
   const count = (n, one) => n && `${n} ${one}${n > 1 ? 's' : ''}`;
@@ -329,7 +329,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
     on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
   reload().catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
-  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => bottom(), find: finding.open, close() { dead = true; finding.gone(); offs.forEach(f => f()); } };
+  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => { grow(); bottom(); }, find: finding.open, close() { dead = true; finding.gone(); offs.forEach(f => f()); } };
 } });
 L.register('chat', kind(false)); L.register('far', kind(true));
 

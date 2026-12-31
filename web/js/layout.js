@@ -311,10 +311,10 @@ export function save() { if (!ready) return; try { localStorage.setItem(key(), r
 /** Shows an account's own tabs. The ones it had before are kept as they were, unsaved text and all. */
 export function use(account, ok) {
   okay = ok; if (account === space) return;
-  if (space) { save(); away.set(space, { root, active }); }
+  const start = !space; if (!start) { save(); away.set(space, { root, active }); }
   space = account; const was = away.get(account); away.delete(account);
-  if (!was) { root = active = null; return restore(ok); }
-  ({ root, active } = was); sweep(ok); render(); viewOf(active?.cur)?.focus?.();
+  if (was) { ({ root, active } = was); sweep(ok); render(); } else { root = active = null; restore(ok); }
+  if (!start) viewOf(active?.cur)?.focus?.();              // else what is typed next goes nowhere, or to the single-key shortcuts
 }
 /** Forgets the tabs of a computer that was disconnected. */
 export function forget(s) { const a = away.get(s); away.delete(s); for (const t of leaves(a?.root).flatMap(l => l.tabs)) { const v = views.get(t.id); v?.api?.close?.(); v?.el.remove(); views.delete(t.id); } localStorage.removeItem('parachute-layout@' + s); }
