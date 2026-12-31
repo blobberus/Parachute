@@ -398,6 +398,18 @@ class Session:
         ttl = 300 if new.get("ephemeral_5m_input_tokens") and not new.get("ephemeral_1h_input_tokens") else \
             saving.HOUR if new.get("ephemeral_1h_input_tokens") else row["cache_ttl"]
         self.cache(context=ctx, called=now, cached=now, cache_ttl=ttl, cache_model=model, compacted=0)
+        if not row["window"] and self.ran_on == "claude" and not self.m.db.get("autocompact", row["account"]):
+            asyncio.ensure_future(self.size())
+
+    async def size(self):
+        """Asks the CLI how much context fits, for the dial: a result says it too, but a first turn can take long. Costs no tokens.
+        With a compaction point set, the CLI answers with that instead, so then the dial waits for the result."""
+        try:
+            n = (await self.control("get_context_usage")).get("maxTokens")
+        except (RuntimeError, OSError, asyncio.TimeoutError):
+            return
+        if n and not self.row["window"]:
+            self.cache(window=n)
 
     def cache(self, **f):
         """Stores what is known of the chat's cache and tells the pages."""

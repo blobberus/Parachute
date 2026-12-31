@@ -53,7 +53,7 @@ function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() 
     accountSwitch(), deviceSwitch(),
     branch.repo && !S.device && h('button.branch', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
     h('button.keys', { title: 'Leader keys', onclick: leader }, 'Space keys'),
-    s && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : 'context')),
+    s && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : s.context ? `${num(s.context)} used` : 'context')),
     s && !S.device && s.provider !== 'gemini' && h('button.compact', { title: COMPACT, disabled: !s.context || compacting(s), onclick: () => compact(currentSession()) }, '/COMPACT'),
     s?.agents && h('button', { title: 'Agents working. Click for the map.', onclick: () => openAgents(s.id) }, h('span.spin'), `${s.agents} agent${s.agents > 1 ? 's' : ''}`),
     s && h('button.num', { title: 'Tokens written in this chat', onclick: () => openPage('usage') }, `${num(out)} out`), s && (isClaude(s) || s.totals.cost > 0) && h('button.num', { title: isClaude(s) ? 'This chat at API list price' : 'What Claude wrote in this chat, at API list price', onclick: () => openPage('usage') }, usd(s.totals.cost)),

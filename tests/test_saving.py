@@ -40,7 +40,7 @@ def chat(tmp_path):
 
     async def control(kind, **k):
         s.asked.append(kind)
-        return {"side_question": {"response": "The handoff."}, "get_context_usage": {"totalTokens": 30_000},
+        return {"side_question": {"response": "The handoff."}, "get_context_usage": {"totalTokens": 30_000, "maxTokens": 1_000_000},
                 "get_usage": {"session": {"model_usage": {"claude-opus-x": {"inputTokens": 1, "outputTokens": 10 * len(s.asked), "costUSD": .01 * len(s.asked)}}}}}[kind]
 
     async def nothing():
@@ -49,6 +49,7 @@ def chat(tmp_path):
     async def stop():
         s.proc, s.stopped = None, True
     s.control, s.start, s.stop, s.stopped = control, nothing, stop, False
+    db.update(s.id, window=1_000_000)                        # else its first call asks for it, which needs a running loop
     return s
 
 
@@ -334,3 +335,17 @@ def test_settings_and_fresh_over_http(api, tmp_path):
     s = api("POST", "/api/sessions", {"cwd": str(tmp_path)}).json
     assert s["summary_at"] == 0 and "summary" not in s
     assert api("POST", f"/api/sessions/{s['id']}/fresh", {}).status == 400
+
+
+def test_the_size_of_the_context_is_known_during_the_first_turn(chat):
+    async def first():
+        chat.m.db.update(chat.id, window=0)
+        call(chat, 0, 20_000)
+        await asyncio.sleep(.01)
+        call(chat, 20_000, 500)
+        await asyncio.sleep(.01)
+    asyncio.run(first())
+    assert chat.row["window"] == 1_000_000 and chat.asked == ["get_context_usage"]
+    chat.m.db.set("autocompact", 200_000)                    # the CLI would answer with this, and the result with the real size
+    asyncio.run(first())
+    assert chat.row["window"] == 0 and len(chat.asked) == 1
