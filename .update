@@ -70,6 +70,29 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 85. ChatGPT and Gemini beside Claude (2026-12-31)
+A chat has menus for who answers, the model and the effort. Ctrl+M goes to the next provider's default model, Ctrl+S to the next account of the provider the
+chat is with. The conversation goes along with the next message. Settings has the default provider, a default model for each, and accounts grouped by provider;
+a project can have its own choice. The usage bar follows the chat. A message refused by a usage limit waits above the box, where it can be edited, and
+autocontinue sends it. From there a chat goes on with another provider or account: by a click, by typing "switch to ChatGPT and go on", or as set ahead.
+A device with full control can switch accounts too. ChatGPT needs OpenAI's Codex and Gemini needs Google's Antigravity program: Settings, Accounts installs them
+and signs in. Restart Parachute.
+- Files: `server/providers.py`, `server/bridge.py`, `server/codex.py`, `server/acp.py`, `server/recall.py`, `server/sessions.py`, `server/app.py`, `server/window.py`, `server/phone.py`, `server/projects.py`, `web/js/providers.js`, `web/js/chat.js`, `web/js/panels.js`, `web/js/keys.js`, `webpane.py`
+- Check: `class Providers` in `server/providers.py`; `nextProvider` in `web/js/providers.js`
+- Commits: `e001f58` `a17e103` `e919437`
+
+### 84. Ctrl with Delete removes a chat at once (2026-12-31)
+In the menu of a chat, holding Ctrl while clicking Delete skips the question. Reload the page.
+- Files: `web/js/chat.js`, `web/js/util.js`
+- Check: `const gone` in `web/js/chat.js`
+- Commits: `816f678`
+
+### 83. Quieter folders in the sidebar (2026-12-31)
+The plus of a folder shows only while the pointer is on its row, and folder names stand left of the chats below them. Touch screens always show the plus. Reload the page.
+- Files: `web/css/app.css`
+- Check: `.dirrow:not(:hover` in `web/css/app.css`
+- Commits: `1f1b315`
+
 ### 82. Tighter chat list in the sidebar (2026-12-31)
 Rows, group names and the gaps between groups take about a quarter less height in the window. Rows on phones and tablets keep their size for fingers. Reload the page.
 - Files: `web/css/app.css`
