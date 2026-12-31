@@ -10,6 +10,7 @@ import { openAgents } from './agents.js';
 import { questionCard } from './question.js';
 import { chooseFile } from './explorer.js';
 import { finder } from './find.js';
+import { chatFiles } from './files.js';
 import { far, farEvents, farImage, farMenu, copyHere, copyHome, HOME, deviceName } from './devices.js';
 
 export const openFile = (path, o = {}) => L.open({ kind: 'file', key: path, path, title: base(path), line: o.line }, o.where || 'side');
@@ -50,7 +51,7 @@ function toolBody(t, done, cwd, away) {
 
 const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions).get(t.key)?.status, far: away, menu: t => away ? far.rows.has(t.key) ? farMenu(far.rows.get(t.key)) : [] : S.sessions.has(t.key) ? chatMenu(S.sessions.get(t.key)) : [], open(tab, el) {
   const sid = tab.key, row = () => (away ? far.rows : S.sessions).get(sid) || {};           // `away`: on another computer, to read only
-  const list = h('div.msgs', { data: { ask: 'this conversation', ...(away ? { away: '1' } : { sid }) } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
+  const list = h('div.msgs', { data: { ask: 'this conversation', ...(away ? { away: '1', far: sid } : { sid }) } }), perms = h('div.perms'), older = h('button.link.older', { hidden: true }, 'Show earlier messages');
   const input = h('textarea', { rows: 1, 'aria-label': 'Message Claude', placeholder: touch.matches ? 'Message Claude' : 'Message Claude   / skills   @ files' });
   const thumbs = h('div.thumbs'), chips = h('div.chips'), sug = h('div.suggest', { hidden: true }), queued = h('div.queued', { hidden: true }), sendB = h('button.send', { 'aria-label': 'Send' });
   const plusB = ib('plus', 'Add a picture or file', e => attach(e.currentTarget, addPic, [{ label: 'Attach a file', hint: 'any size, sent as its path', run: () => pickAny() },
@@ -182,7 +183,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
 
   // ---- in place of the composer, on another computer's chat
-  const drawNote = () => { const s = row(), busy = s.status && s.status !== 'idle'; put(note, h('p', h('b', 'View only'), h('span.muted', s.status === 'waiting' ? ` It waits for an answer on ${deviceName()}.` : busy ? ` Claude is working on ${deviceName()}.` : ` This chat is on ${deviceName()}.`)), h('button.primary', { disabled: !s.id, onclick: () => copyHere(s) }, 'Copy to my chats')); };
+  const drawNote = () => { const s = row(), busy = s.status && s.status !== 'idle'; put(note, h('p', h('b', 'View only'), h('span.muted', s.status === 'waiting' ? ` It waits for an answer on ${deviceName()}.` : busy ? ` Claude is working on ${deviceName()}.` : ` This chat is on ${deviceName()}.`)), h('button', { onclick: () => chatFiles(sid, true) }, 'Files'), h('button.primary', { disabled: !s.id, onclick: () => copyHere(s) }, 'Copy to my chats')); };
 
   // ---- composer
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * .35) + 'px'; }
@@ -211,7 +212,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
       h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
       S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
-      ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Find in this chat', hint: touch.matches ? '' : 'Ctrl+F', run: () => finding.open() },
+      ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Find in this chat', hint: touch.matches ? '' : 'Ctrl+F', run: () => finding.open() }, { label: 'Files from this chat', hint: 'open or download', run: () => chatFiles(sid) },
         { label: 'Compact now', hint: 'summarise to free context', run: () => wsSend({ do: 'send', sid, text: '/compact' }) }, { label: 'What fills the context', run: () => contextView(sid) },
         { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(sid) }, { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
         { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,

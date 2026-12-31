@@ -76,6 +76,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Parallel chats | `Manager.parallel`, `snapshot`, `seed` in `sessions.py`; `parallel`, `chatMenu` in `chat.js`; the card in `ask.js` |
 | Projects, their folder limits, deleting one | `server/projects.py` (`limit`), `delete_project` in `app.py`, `folders()` in `sessions.py`, `web/js/projects.js` |
 | What Claude can open in the window | `server/window.py`, `web/js/remote.js` |
+| Downloading files, what a chat made | `server/made.py`, `save_url` and `MAX_SAVE` in `server/files.py`, `web/js/files.js` |
 | Pins | `pinned` in `sessions`, the `pinned_projects` setting, `drawChats` in `explorer.js` |
 | Importing earlier conversations | `server/history.py` |
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
@@ -119,6 +120,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - A device has a role and an account (`devices` table). `guard` puts its account in `db.WHO`; settings, chats and events follow it. `view` devices reach only `/api/peer/*`, and with the setting `peer_control` on also what `peers.may` allows.
 - Another computer is reached through the local server (`/api/peers/...`), which waits on one long poll for news, so looking on costs almost nothing. Its tabs are of kind `far`, in a tab space named `account~computer`.
 - Full control: `remote` in `util.js` holds the other computer's id for this tab (`sessionStorage.device`). `api()`, both WebSockets, pictures and previews then go through `/api/peers/<id>/to/...` and `/raw-of/<id>/...`; `home()` always means this computer. **A new request in the page must use `api`, `home`, `via` or `rawUrl`, never a bare `/api/...`**, or it reaches the wrong computer.
+- A computer that only looks on can download what a chat there made, and nothing else. `made.py` decides what counts, and each file has a link signed for that file alone (`save_url`), which `/raw-of/` passes on. Never give such a computer a `raw_url`: it opens the whole folder.
 - Words of a reply go only to pages that show the chat (`watch`). Hidden pages watch nothing.
 - `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping.
 - A message sent while Claude works waits in `Manager.queue` (table `queue`) and starts a turn of its own; `now=True` writes it to the CLI at once, which reads it after the running command. The queue rests after a stop, an error or a restart. Code that must not wait passes `now=True`.
@@ -178,6 +180,7 @@ Not yet tried for real:
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
 - [ ] Autocontinue after a real usage limit (covered by unit tests)
 - [ ] A second real computer as a device
+- [ ] Downloading in the real window (it asks where to save) and through the share sheet of a real iPhone
 - [ ] Camera and screen capture on real devices
 - [ ] Agents that send their own agents (covered by a unit test only)
 - [ ] Creating a pull request or posting a comment from the app

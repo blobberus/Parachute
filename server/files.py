@@ -18,6 +18,7 @@ from .config import NO_WINDOW
 SKIP = {".git", "node_modules", "__pycache__", ".venv", "venv", ".next", "dist", "build",
         ".tox", ".mypy_cache", ".pytest_cache", "target", ".gradle", ".idea", ".taste-skill"}
 MAX_TEXT = 5_000_000
+MAX_SAVE = 500_000_000            # the largest file another device may download
 OPENABLE = {".pptx", ".ppt", ".docx", ".doc", ".xlsx", ".xls", ".csv", ".pdf", ".png", ".jpg", ".jpeg",
             ".gif", ".webp", ".svg", ".html", ".htm", ".txt", ".md", ".mp4", ".mp3", ".wav"}
 KINDS = {
@@ -65,7 +66,7 @@ def read(path):
     if p.is_dir():
         return {"path": str(p), "kind": "folder"}
     r = {"path": str(p), "name": p.name, "size": st.st_size, "version": version(p),
-         "kind": KIND.get(p.suffix.lower(), "code"), "raw": raw_url(p)}
+         "kind": KIND.get(p.suffix.lower(), "code"), "raw": raw_url(p), "save": save_url(p) if st.st_size <= MAX_SAVE else ""}
     if r["kind"] in ("code", "markdown", "html", "table", "notebook") or p.suffix.lower() == ".svg":
         if st.st_size > MAX_TEXT:
             return {**r, "kind": "large"}
@@ -263,9 +264,19 @@ def raw_url(p):
     return f"/raw/{_sign(folder)}/{quote(folder.encode().hex())}/{quote(p.name)}"
 
 
+def save_url(p):
+    """A link that downloads this one file and opens nothing else in its folder."""
+    folder, name = raw_url(p).split("/")[3:]
+    return f"/raw/{_sign('save:' + str(p))}/{folder}/{name}"
+
+
+def saves(sig, folder_hex, rel):
+    return hmac.compare_digest(sig, _sign("save:" + str(Path(bytes.fromhex(folder_hex).decode()) / rel)))
+
+
 def resolve_raw(sig, folder_hex, rel):
     folder = bytes.fromhex(folder_hex).decode()
-    if not hmac.compare_digest(sig, _sign(folder)):
+    if not hmac.compare_digest(sig, _sign(folder)) and not saves(sig, folder_hex, rel):
         raise PermissionError
     base = Path(folder).resolve()
     p = (base / rel).resolve()

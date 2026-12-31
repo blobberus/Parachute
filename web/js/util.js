@@ -92,7 +92,7 @@ const P = {
   phone: 'M5 1.5h6v13H5zM7 12.5h2', screen: 'M2 3h12v8H2zM5.500 13.500h5M8 11v2.500', side: 'M2 3h12v10H2zM6 3v10', splitr: 'M2 3h12v10H2zM8 3v10', splitd: 'M2 3h12v10H2zM2 8h12', chat: 'M2 3h12v8H7l-3 3v-3H2z',
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01', up: 'M8 13V3M4 7l4-4 4 4', stop: 'M4.5 4.5h7v7h-7z', ext: 'M9 3h4v4M13 3L7 9M11 9v4H3V5h4',
   search: 'M7 12A5 5 0 107 2a5 5 0 000 10zM11 11l3 3', right: 'M6 3l5 5-5 5', edit: 'M3 13l.500-3L11 2.5 13.5 5 6 12.5zM2 14.5h12', sun: 'M8 11a3 3 0 100-6 3 3 0 000 6zM8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15',
-  reload: 'M13 8a5 5 0 11-1.5-3.6M13 2v3h-3', menu: 'M2 4h12M2 8h12M2 12h12', mic: 'M8 10a2 2 0 002-2V4a2 2 0 10-4 0v4a2 2 0 002 2zM4 8a4 4 0 008 0M8 12v2.5',
+  down: 'M8 2.500v8M4.500 7L8 10.500 11.500 7M3 13.500h10', reload: 'M13 8a5 5 0 11-1.5-3.6M13 2v3h-3', menu: 'M2 4h12M2 8h12M2 12h12', mic: 'M8 10a2 2 0 002-2V4a2 2 0 10-4 0v4a2 2 0 002 2zM4 8a4 4 0 008 0M8 12v2.5',
   swap: 'M3 5.5h9M9.500 3L12 5.500 9.500 8M13 10.500H4M6.500 8L4 10.500 6.500 13',
   globe: 'M8 14A6 6 0 108 2a6 6 0 000 12zM2 8h12M8 2c2.200 2 2.200 10 0 12M8 2C5.800 4 5.800 12 8 14', left: 'M10 3L5 8l5 5',
   pin: 'M5.5 2h5M6.500 2v4L4 9h8L9.500 6V2M8 9v5',
@@ -125,8 +125,8 @@ marked.use({
     return { type: 'link', raw: m[0], href: asFile(p), title: null, text: m[1], tokens: this.lexer.inlineTokens(m[1]) };
   } }],
 });
-// Code that reads as a path: with a folder in it, or a bare file name.
-const PATHLIKE = /^(?:[a-z]:[\\/]|~[\\/]|%\w+%[\\/]|[^\s\\/:]*[\\/])?[^:*?"<>|\n]*\.[a-z]\w{0,9}(?::\d+(?:[:-]\d+)*|#L\d+(?:-L?\d+)?)?$/i, BARE = /^[\w.-]+\.[a-z]\w{0,7}(?::\d+(?:[:-]\d+)*)?$/i;
+// Code that reads as a path: with a folder in it, or a bare file name. Names of documents may hold spaces and accents.
+const PATHLIKE = /^(?:[a-z]:[\\/]|~[\\/]|%\w+%[\\/]|[^\s\\/:]*[\\/])?[^:*?"<>|\n]*\.[a-z]\w{0,9}(?::\d+(?:[:-]\d+)*|#L\d+(?:-L?\d+)?)?$/i, BARE = /^[\w.-]+\.[a-z]\w{0,7}(?::\d+(?:[:-]\d+)*)?$|^[^\\/:*?"<>|\n]{1,120}\.(?:docx?|xlsx?|pptx?|pdf|csv|zip|png|jpe?g|svg|html?|md|txt|mp[34]|wav)$/i;
 /** Marks what links.js should open. Web links leave the app, `cwd` is what relative paths start from. */
 export function fileLinks(el, { cwd, paths } = {}) {
   if (cwd) el.dataset.cwd = cwd;
@@ -135,9 +135,9 @@ export function fileLinks(el, { cwd, paths } = {}) {
     if (u.startsWith('#file:')) a.dataset.file = decodeURIComponent(u.slice(6)); else if (!/^([a-z][\w+.-]*:|#|\/\/)/i.test(u)) a.dataset.file = u;
     if (a.dataset.file) { a.title = a.dataset.file; a.href = '#'; } else if (!u.startsWith('#')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
   }
-  if (paths) for (const c of el.querySelectorAll(':not(pre) > code')) {
+  if (paths != null) for (const c of el.querySelectorAll(':not(pre) > code')) {
     const t = c.textContent; if (c.closest('a') || t.length > 260 || !(/[\\/]/.test(t) ? PATHLIKE : BARE).test(t)) continue;
-    c.classList.add('path'); c.dataset.file = t; c.title = 'Open file'; c.tabIndex = 0; c.setAttribute('role', 'link');
+    c.classList.add('path'); c.dataset.file = t; c.title = paths ? 'Open file' : 'Download'; c.tabIndex = 0; c.setAttribute('role', 'link');
   }
 }
 export function highlight(code, lang) {

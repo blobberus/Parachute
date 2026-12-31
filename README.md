@@ -36,7 +36,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
 - **Git and GitHub.** Stage, commit, publish, read and open pull requests.
 - **Accounts.** Each keeps its own sign-in, so switching never signs you out. Each has its own chats, tabs, theme, chat defaults and usage counts. One button in the status line switches, and work on the other account carries on.
-- **Devices.** Use it from your phone or iPad, and see the chats on your other computers, copy them here, or work there in full if that computer allows it.
+- **Devices.** Use it from your phone or iPad, and see the chats on your other computers, copy them here, or work there in full if that computer allows it. Files Claude made in a chat can be downloaded to the device you hold, up to 500 MB each.
 - **Notifications.** When Claude has a question, finishes, or you asked to be pinged. Choose which in Settings.
 - **Queue.** Write on while Claude works: messages wait for the turn to end. `Ctrl+Enter` sends one at once.
 - **Autocontinue.** One button under the message box carries on by itself once a usage limit resets.

@@ -1,5 +1,6 @@
 // Opens any file in the form that suits it, beside whatever else is open.
-import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put, fileLinks, every, rawUrl, remote } from './util.js';
+import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put, fileLinks, every, rawUrl } from './util.js';
+import { save as keep, afar } from './files.js';
 import { S, on, emit } from './store.js';
 import * as L from './layout.js';
 import { offer, dismiss } from './ask.js';
@@ -16,18 +17,19 @@ L.register('file', { icon: 'file', open(tab, el) {
   const setDirty = d => { dirty = d; L.retitle(tab.id, base(tab.path), d); };
 
   const load = guard(async () => {
-    f = await api('file?' + q({ path: tab.path })); if (dead) return; f.raw = rawUrl(f.raw);
+    f = await api('file?' + q({ path: tab.path })); if (dead) return; f.raw = rawUrl(f.raw); f.save = rawUrl(f.save ?? f.raw);
     if (f.kind === 'folder') { emit('folder', f.path); L.close(tab.id); return; }
     mode ||= RENDERED[f.kind] && !tab.line ? 'view' : 'code'; await draw();
   });
   function tools() {
-    const text = f.text != null, p = tab.path, away = remote || !['127.0.0.1', 'localhost'].includes(location.hostname);
+    const text = f.text != null, p = tab.path, away = afar;
     put(bar, h('span.path', { title: p }, p), h('span.grow'), stale && h('button.warn', { onclick: async () => { stale = false; setDirty(false); await load(); } }, 'Changed on disk. Reload'),
       f.kind === 'image' && h('button', { onclick: () => emit('picture', f.raw) }, 'Circle for Claude'),
       RENDERED[f.kind] && h('div.seg', ['view', 'code'].map(m => h('button', { class: mode === m ? 'on' : '', onclick: guard(async () => { if (mode === m) return; if (ed) f.text = ed.value(); mode = m; await draw(); }) }, m === 'view' ? 'Preview' : 'Code'))),
       text && mode === 'code' && touch.matches && h('button', { onclick: e => { e.target.textContent = ed.toggle() ? 'Done' : 'Edit'; } }, 'Edit'),
       text && mode === 'code' && h('button', { title: 'Ctrl+S', onclick: save }, 'Save'),
       !['slides'].includes(f.kind) ? null : ib('reload', 'Render again', guard(() => sub.reload())),
+      away && ib('down', `Download (${size(f.size)})`, () => keep({ name: f.name, size: f.size, url: f.save })),
       ib('ext', 'Open elsewhere', e => menu(e.currentTarget, away ? [{ label: 'Open full page', run: () => { window.open(f.raw, '_blank'); } }] : [
         S.vscode && { label: 'VS Code', hint: 'at this line', run: () => openExternal(p, 'vscode', ed?.editor?.getPosition()?.lineNumber) }, { label: 'Browser', run: () => openExternal(p, 'browser') },
         { label: 'Default app', run: () => openExternal(p, 'app') }, { label: 'Show in File Explorer', run: () => openExternal(p, 'reveal') }].filter(Boolean))));
@@ -50,7 +52,7 @@ L.register('file', { icon: 'file', open(tab, el) {
     else if (f.kind === 'sheet') { const d = await api('office?' + q({ path: f.path })); sheets(doc(body), d.sheets); }
     else if (f.kind === 'table') sheets(doc(body), [{ name: f.name, rows: csv(f.text, f.name.endsWith('.tsv') ? '\t' : ',') }]);
     else if (f.kind === 'notebook') { doc(notebook(body, f.text)); body.dataset.cwd = up(f.path); }
-    else body.append(h('div.none', h('p', f.kind === 'large' ? `${size(f.size)} is too large to edit here.` : `Parachute has no viewer for this file (${size(f.size)}).`), S.vscode && h('button', { onclick: guard(() => openExternal(f.path, 'vscode')) }, 'Open in VS Code')));
+    else body.append(h('div.none', h('p', f.kind === 'large' ? `${size(f.size)} is too large to edit here.` : `Parachute has no viewer for this file (${size(f.size)}).`), afar && h('button', { onclick: () => keep({ name: f.name, size: f.size, url: f.save }) }, 'Download'), S.vscode && h('button', { onclick: guard(() => openExternal(f.path, 'vscode')) }, 'Open in VS Code')));
   }
   el.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.defaultPrevented) { e.preventDefault(); save(); } });
   const save = guard(async () => {

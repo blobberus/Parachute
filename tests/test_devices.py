@@ -1,17 +1,19 @@
 """Phones belong to one account; other computers only look. Two servers here play two computers."""
 import asyncio
 import json
+import os
 import re
 import sqlite3
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
 import pytest
 from aiohttp import ClientSession, web
 from conftest import DATA, PORT, Client
 
-from server import peers
+from server import files, peers
 from server.db import WHO, Store
 from server.hub import Hub
 from server.sessions import Manager
@@ -114,6 +116,10 @@ def test_working_through_here_on_another_computer(api, code, here, chat, tmp_pat
                 raw = (await r.json())["raw"]
             async with s.get(f"{base}/raw-of/{pid}{raw.removeprefix('/raw')}") as r:
                 assert "over there" in await r.text() and "sandbox" in r.headers["Content-Security-Policy"]
+            async with s.get(far + "/api/file", params={"path": str(tmp_path / "a #1 & b.html")}) as r:
+                saved = (await r.json())["save"]
+            async with s.get(f"{base}/raw-of/{pid}{saved.removeprefix('/raw')}") as r:
+                assert r.headers["Content-Disposition"].startswith("attachment") and r.content_length == 17 == len(await r.read())
             async with s.get(f"{base}/raw-of/{pid}/x/y/z") as r:
                 assert r.status >= 400
             for bad in ("/api/devices", "/api/peers", "/api/x/%2e%2e/devices"):
@@ -280,3 +286,37 @@ def test_waiting_for_news(tmp_path):
         assert hub.news("a", v) == ["a1"]
         await asyncio.wait_for(hub.wait("a", hub.ver, 0.05), 1)
     asyncio.run(go())
+
+
+def test_only_what_a_chat_made_can_be_downloaded(api, viewer, chat, tmp_path):
+    """A computer that only looks on gets the files Claude made in that chat, each by a link that opens nothing else."""
+    old = tmp_path / "old.txt"
+    for name in ("report é.docx", "plan.md", "old.txt", "secret.key", ".env", "failed.txt", "huge.bin"):
+        (tmp_path / name).write_bytes(b"12345678")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "out.csv").write_text("a,b")
+    outside = tmp_path.parent / "outside.txt"
+    outside.write_text("no")
+    os.utime(old, (1, 1))
+    with open(tmp_path / "huge.bin", "r+b") as f:
+        f.truncate(files.MAX_SAVE + 1)
+    write = lambda n, i: {"t": "tool", "id": i, "name": "Write", "input": {"file_path": str(tmp_path / n)}}
+    evs = [write("plan.md", "1"), write(".env", "2"), write("failed.txt", "3"), {"t": "done", "id": "3", "error": True}, write("huge.bin", "4"),
+           {"t": "user", "text": "look at `secret.key`"},
+           {"t": "text", "text": f"Saved `report é.docx` and [the table](sub/out.csv:3). I read `old.txt`, `.env`, `{outside}`, `../{outside.name}` and `\\\\pc\\share\\x.txt`."}]
+    c = sqlite3.connect(DATA + "/parachute.db", timeout=10)
+    c.executemany("insert into events values(?,?,1,?)", [(chat, n, json.dumps(e)) for n, e in enumerate(evs, 1)])
+    c.commit()
+    c.close()
+    got = {f["name"]: f for f in viewer("GET", f"/api/peer/chats/{chat}/files").json}
+    assert set(got) == {"report é.docx", "plan.md", "out.csv", "huge.bin"} and got["huge.bin"]["save"] == ""
+    assert {f["name"] for f in api("GET", f"/api/sessions/{chat}/files").json} == set(got)
+    one = lambda t: [f["name"] for f in viewer("GET", f"/api/peer/chats/{chat}/files?" + urlencode({"of": t})).json]
+    assert one("sub/out.csv:3") == ["out.csv"] and one("secret.key") == [] and one(str(tmp_path / "plan.md")) == ["plan.md"]
+    link = got["report é.docx"]["save"]
+    r = viewer("GET", link, Range="bytes=2-4")
+    assert r.status == 206 and r.text == "345" and r.headers["Content-Disposition"] == "attachment; filename*=UTF-8''report%20%C3%A9.docx"
+    for other in ("plan.md", "secret.key", "old.txt", "sub/out.csv", "x/../secret.key"):
+        assert viewer("GET", link.rsplit("/", 1)[0] + "/" + other).status in (400, 403, 404), other
+    assert viewer("GET", f"/api/sessions/{chat}/files").status == 403
+    assert api("GET", f"/api/file?path={tmp_path}/plan.md".replace("\\", "/")).json["save"] == got["plan.md"]["save"]

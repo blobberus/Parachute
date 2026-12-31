@@ -142,6 +142,10 @@ class Bridge:
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE if win32gui.IsIconic(hwnd) else win32con.SW_SHOW)
             ctypes.windll.user32.SetForegroundWindow(hwnd)
 
+    def saves(self):
+        """Its being here tells the page that this window can download (ALLOW_DOWNLOADS below)."""
+        return True
+
     # Web pages in a tab: see webpane.py. Names with an underscore stay out of the page's reach.
     def web_open(self, pid, url):
         self._panes.open(pid, url)
@@ -253,6 +257,7 @@ def main():
             once.clear()
             allow_notes(win)
     win.events.before_load += loading
+    webview.settings["ALLOW_DOWNLOADS"] = True               # asks where to save
     webview.start(private_mode=False, storage_path=str(DATA / "webview"), icon=str(ICON))
     stop_server()
     mutex.Close()

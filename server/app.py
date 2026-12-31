@@ -12,11 +12,11 @@ import time
 import uuid
 from collections import deque
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, bootstrap, files, gitops, history, images, limits, notify, office, peers, phone, projects, skills, slides, voice
+from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, skills, slides, voice
 from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
@@ -363,6 +363,11 @@ async def session_events(req):
                      "live": s.live, "perms": list(s.perms.values()), "row": m.view(sid)})
 
 
+@routes.get("/api/sessions/{id}/files")
+async def session_files(req):
+    return json_out(await off(made.of, req.app["db"], req.match_info["id"]))
+
+
 @routes.patch("/api/sessions/{id}")
 async def edit_session(req):
     m, sid, b = req.app["mgr"], req.match_info["id"], await req.json()
@@ -688,13 +693,16 @@ async def open_with(req):
 
 @routes.get("/raw/{sig}/{folder}/{rel:.+}")
 async def raw(req):
-    p = files.resolve_raw(req.match_info["sig"], req.match_info["folder"], req.match_info["rel"])
+    link = [req.match_info[k] for k in ("sig", "folder", "rel")]
+    p = files.resolve_raw(*link)
     ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
     if ctype.startswith("text/") or ctype.endswith(("json", "xml")):
         ctype += "; charset=utf-8"
     h = {"Content-Type": ctype, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
          "Referrer-Policy": "no-referrer"}
-    if p.suffix.lower() != ".pdf":
+    if files.saves(*link):
+        h["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(p.name)
+    elif p.suffix.lower() != ".pdf":
         # Opaque origin: a previewed page can run, but can never act as Parachute.
         h["Content-Security-Policy"] = "sandbox allow-scripts allow-forms allow-popups allow-modals"
     if p.suffix.lower() in (".js", ".mjs", ".css", ".json", ".wasm", ".woff", ".woff2", ".ttf", ".otf"):

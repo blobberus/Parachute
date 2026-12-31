@@ -4,7 +4,7 @@ import { S, emit } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession } from './chat.js';
 import { folder, toggleSide, toggleFiles } from './explorer.js';
-import { deviceName } from './devices.js';
+import { farFile } from './files.js';
 
 function open(f, where) {
   if (!f.dir) return openFile(f.path, { line: f.line, where });
@@ -21,7 +21,7 @@ const slug = s => s.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').repl
 function click(e) {
   const x = e.target.closest?.('[data-file], .md a[href^="#"]'); if (!x || e.button > 1) return;
   e.preventDefault();
-  if (x.dataset.file && x.closest('[data-away]')) return toast(`That file is on ${deviceName()}.`);
+  if (x.dataset.file && x.closest('[data-away]')) return farFile(x.closest('[data-far]').dataset.far, x.dataset.file, e.clientX ? { clientX: e.clientX, clientY: e.clientY } : x);
   if (!x.dataset.file) {                                  // a heading of the same page
     let to = x.getAttribute('href').slice(1); try { to = decodeURIComponent(to); } catch { /* as it is */ }
     return [...x.closest('.md').querySelectorAll('h1,h2,h3,h4,h5,h6')].find(t => slug(t.textContent) === to.toLowerCase())?.scrollIntoView({ block: 'start' });

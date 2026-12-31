@@ -14,7 +14,7 @@ import aiohttp
 from aiohttp import web
 from yarl import URL
 
-from . import files, images
+from . import files, images, made
 from .config import FORKS
 from .db import WHO
 
@@ -91,6 +91,13 @@ async def events(req):
     return web.json_response({"events": m.db.events(sid, int(req.query.get("before", 0)), limit), "row": brief(m.view(sid))})
 
 
+@routes.get("/api/peer/chats/{id:" + UUID + "}/files")
+async def made_there(req):
+    """What this chat made, each with a link to that one file. The link goes through /raw-of/ on the computer looking on."""
+    m = own(req, req.match_info["id"])
+    return web.json_response(await asyncio.to_thread(made.of, m.db, req.match_info["id"], req.query.get("of", "")))
+
+
 @routes.get("/api/peer/chats/{id:" + UUID + "}/transcript")
 async def transcript(req):
     sid = req.match_info["id"]
@@ -142,7 +149,7 @@ class Peers:
                     try:
                         why = (await r.json()).get("error")
                     except (ValueError, aiohttp.ClientError):
-                        why = ""
+                        why = "That computer has an older version of Parachute. Update it there." if r.status == 404 else ""
                     raise RuntimeError(why or f"That computer answered with an error ({r.status}).")
                 if to:
                     with open(to, "wb") as f:
@@ -193,9 +200,9 @@ async def listing(req):
     return web.json_response(req.app["peers"].listing())
 
 
-@routes.get("/api/peers/{peer}/{what:news|chats/" + UUID + "/events|image/" + UUID + r"/[0-9a-f]{24}\.\w+}")
+@routes.get("/api/peers/{peer}/{what:news|chats/" + UUID + "/(?:events|files)|image/" + UUID + r"/[0-9a-f]{24}\.\w+}")
 async def look(req):
-    """Passes a read on. Only these three exist, so nothing here can change the other computer."""
+    """Passes a read on. Only these exist, so nothing here can change the other computer."""
     ps = req.app["peers"]
     p = ps.one(req.match_info["peer"])
     kind, body = await ps.ask(p["url"], "/api/peer/" + req.match_info["what"], p["token"], HOLD + 15, params=req.query)
@@ -232,6 +239,8 @@ async def relay(req, p, start, token):
             if r.status == 401 and token:            # 401 would tell the page that it is signed out here
                 return web.json_response({"error": "That computer has unpaired this one. Connect it again."}, status=400)
             out = web.StreamResponse(status=r.status, headers={k: r.headers[k] for k in KEEP if k in r.headers})
+            if r.status in (200, 206) and r.content_length is not None and "Content-Encoding" not in r.headers:
+                out.content_length = r.content_length        # shows how far a download is, and that a broken one is broken
             await out.prepare(req)
             async for chunk in r.content.iter_any():
                 await out.write(chunk)
