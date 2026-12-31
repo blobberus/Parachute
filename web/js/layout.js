@@ -1,7 +1,7 @@
 // Tiling panes with tabs, like Neovim windows.
 // Views are absolutely placed over their pane and never re-parented, so a frame, terminal or
 // editor keeps its state when the layout changes.
-import { $, h, icon, ib, menu, mobile, tablet, touch as coarse } from './util.js';
+import { $, h, icon, ib, menu, mobile, tablet } from './util.js';
 import { S, emit, on, askUnsaved } from './store.js';
 import { shape } from './theme.js';
 
@@ -88,17 +88,22 @@ function prune(p) {
   if (up.kids.length === 1) { const g = parentOf(up); if (g) g.kids[g.kids.indexOf(up)] = up.kids[0]; else root = up.kids[0]; }
   if (active === p) active = leaves()[Math.max(0, i - 1)] || leaves()[0];
 }
-/** Moves a tab to another pane, or to a new split of it. */
-function move(tid, to, edge) {
-  const from = paneOf(tid), t = from.tabs.find(x => x.id === tid);
-  if (from === to && (!edge || from.tabs.length === 1)) return;
+/** Moves a tab to a place among the tabs of a pane (the end, if none is given), or to a new split of that pane. */
+function move(tid, to, edge, at) {
+  const from = paneOf(tid);
+  if (from === to && (edge ? from.tabs.length === 1 : at == null)) return;
+  shift(tid, to, edge, at); render();
+}
+function shift(tid, to, edge, at) {
+  const from = paneOf(tid), i = from.tabs.findIndex(x => x.id === tid), t = from.tabs[i];
   let dst = to;
   if (edge) {
     dst = split(edge === 'left' || edge === 'right' ? 'row' : 'col', to);
     if (edge === 'left' || edge === 'top') { const u = parentOf(dst), i = u.kids.indexOf(dst); [u.kids[i - 1], u.kids[i]] = [u.kids[i], u.kids[i - 1]]; }
   }
-  from.tabs = from.tabs.filter(x => x !== t); if (from.cur === tid) from.cur = from.tabs[0]?.id;
-  dst.tabs.push(t); dst.cur = tid; if (!from.tabs.length) prune(from); active = dst; render();
+  from.tabs = from.tabs.filter(x => x !== t); if (from.cur === tid) from.cur = (from.tabs[i] || from.tabs[i - 1])?.id;
+  dst.tabs.splice(at ?? dst.tabs.length, 0, t); dst.cur = tid; if (!from.tabs.length) prune(from); active = dst;
+  return dst;
 }
 export function beside(tid) { const from = paneOf(tid), o = leaves().find(l => l !== from); move(tid, o || from, o ? '' : 'right'); }
 export function splitActive(dir) {
@@ -141,6 +146,7 @@ function place(n, x, y, w, hh, out) {
 export function render() {
   const a = area(), W = a.clientWidth, H = a.clientHeight, out = [];
   if (root) { if (mobile.matches) { if (!active) active = leaves()[0]; active.rect = { x: 0, y: 0, w: W, h: H }; out.push(active); } else place(root, 0, 0, W, H, out); }
+  const along = new Map([...a.querySelectorAll('.tabrow')].map(r => [r.closest('.pane').dataset.id, r.scrollLeft]));
   a.querySelectorAll(':scope > .pane, :scope > .grip').forEach(e => e.remove());
   const visible = new Set();
   for (const o of out) {
@@ -165,7 +171,9 @@ export function render() {
   }
   for (const [id, v] of views) if (!visible.has(id)) v.el.hidden = true;
   $('#empty').hidden = !!root;
+  for (const r of a.querySelectorAll('.tabrow')) r.scrollLeft = along.get(r.closest('.pane').dataset.id) || 0;
   a.querySelectorAll('.tab.on').forEach(e => e.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  if (held?.ghost) { held.fits.clear(); follow(true); }
   save(); emit('active', activeTab());
 }
 /** The tab's own page took the keyboard. */
@@ -184,25 +192,109 @@ const faces = () => { for (const el of document.querySelectorAll('.tab')) { cons
 for (const c of ['status', 'rows', 'far']) on(c, faces);
 function tabEl(t, pane) {
   const k = kinds[t.kind], onNow = paneOf(t.id)?.cur === t.id && (!mobile.matches || t.id === active.cur);
-  const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, draggable: !coarse.matches, title: t.path || t.title,
+  const el = h('div.tab', { class: onNow ? 'on' : '', role: 'tab', 'aria-selected': String(onNow), tabIndex: 0, title: t.path || t.title,
     onclick: () => show(t.id), onkeydown: e => { if (e.key === 'Enter') show(t.id); }, onauxclick: e => { if (e.button === 1) close(t.id); },
-    ondragstart: e => { e.dataTransfer.setData('text/tab', t.id); setTimeout(() => zones(true)); }, ondragend: () => zones(false),
+    onpointerdown: e => take(e, t),
     oncontextmenu: e => { e.preventDefault(); menu(e, [...(k.menu?.(t).slice(0, 5) || []), { label: 'Close', run: () => close(t.id) },
       { label: 'Close others here', run: async () => { for (const o of pane.tabs.filter(o => o !== t)) await close(o.id); } }, leaves().length > 1 && { label: 'Close this window', hint: 'Ctrl+Shift+W', run: () => emit('closepane', pane.id) }, null,
       { label: 'Move to a new pane on the right', run: () => move(t.id, paneOf(t.id), 'right') }, { label: 'Move to a new pane below', run: () => move(t.id, paneOf(t.id), 'bottom') }].filter(x => x !== false)); } },
   face(t), h('span', t.title), h('button.x', { 'aria-label': 'Close ' + t.title, onclick: e => { e.stopPropagation(); close(t.id); } }, t.dirty ? '●' : icon('x')));
   el.tab = t; return el;
 }
-function zones(on) {
-  document.querySelectorAll('.zone').forEach(z => z.remove()); if (!on) return;
-  for (const l of leaves()) for (const [edge, fx, fy, fw, fh] of [['', .25, .25, .5, .5], ['left', 0, 0, .25, 1], ['right', .75, 0, .25, 1], ['top', .25, 0, .5, .25], ['bottom', .25, .75, .5, .25]]) {
-    const { x, y, w, h: hh } = l.rect;
-    const z = h('div.zone', { style: { left: x + w * fx + 'px', top: y + hh * fy + 'px', width: w * fw + 'px', height: hh * fh + 'px' },
-      ondragover: e => { e.preventDefault(); z.classList.add('over'); }, ondragleave: () => z.classList.remove('over'),
-      ondrop: e => { e.preventDefault(); zones(false); move(e.dataTransfer.getData('text/tab'), l, edge); } });
-    area().append(z);
+
+// ---- dragging a tab ---------------------------------------------------------
+// The tab hangs on the mouse as a copy (ghost). Its own element, unseen, takes the place it would get in a bar, so the
+// others make room. The purple box (guide) is that place, or the pane the tab would get. No box: letting go changes nothing.
+let held = null;
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), ROOM = [240, 150];       // the least a new pane may be, in pixels
+const room = r => Math.min(r.w / ROOM[0], r.h / ROOM[1]);
+/** The order of panes and tabs without their sizes, to tell whether a move changes anything. */
+const order = (n, dir) => { if (!n.kids) return `[${n.tabs.map(t => t.id)}]`; const s = n.kids.map(k => order(k, n.dir)).join(); return n.dir === dir ? s : `${n.dir}(${s})`; };
+const twin = n => n.kids ? { dir: n.dir, sizes: [...n.sizes], kids: n.kids.map(twin) } : { ...n, tabs: [...n.tabs] };
+/** The place a tab would get at an edge of a pane, tried on a copy. Null when nothing would change or a pane would be too small. */
+function landing(tid, to, edge) {
+  const was = [root, active], least = Math.min(1, ...leaves().map(l => room(l.rect)));
+  try {
+    root = twin(root); to = leaves().find(l => l.id === to.id);
+    const dst = shift(tid, to, edge); if (order(root) === order(was[0])) return null;
+    place(root, 0, 0, area().clientWidth, area().clientHeight, []);
+    return Math.min(room(dst.rect), room(to.rect)) < least ? null : dst.rect;
+  } finally { [root, active] = was; }
+}
+function take(e, t) {
+  if (e.button || e.pointerType === 'touch' || mobile.matches || held || e.target.closest('.x')) return;      // a finger scrolls the bar and opens the menu
+  const el = e.currentTarget, b = el.getBoundingClientRect(), stop = new AbortController(), o = { signal: stop.signal };
+  held = { t, el, stop, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, dx: e.clientX - b.left, dy: e.clientY - b.top, fits: new Map() };
+  el.setPointerCapture(e.pointerId);
+  const at = ev => { held.x = ev.clientX; held.y = ev.clientY; };
+  addEventListener('pointermove', ev => {
+    if (ev.pointerId !== e.pointerId) return; if (!(ev.buttons & 1)) return letGo(false); at(ev);
+    if (!held.ghost) { if (Math.hypot(held.x - held.x0, held.y - held.y0) < 5) return; lift(b); area().setPointerCapture(e.pointerId); }
+    held.f ||= requestAnimationFrame(() => follow());
+  }, o);
+  addEventListener('pointerup', ev => { if (ev.pointerId !== e.pointerId) return; at(ev); follow(); if (held) letGo(true); }, o);
+  addEventListener('pointercancel', () => letGo(false), o);
+  addEventListener('keydown', ev => { if (ev.key === 'Escape' && held.ghost) { ev.preventDefault(); ev.stopImmediatePropagation(); letGo(false); } }, { ...o, capture: true });
+}
+function lift(b) {
+  const ghost = held.ghost = held.el.cloneNode(true); ghost.tab = held.t; ghost.classList.add('ghost'); Object.assign(ghost.style, { width: b.width + 'px', height: b.height + 'px' });
+  held.guide = h('div.guide'); held.cover = h('div.zone'); document.body.append(ghost); area().append(held.cover, held.guide); document.body.classList.add('dragging', 'moving');
+}
+/** The bar or edge under the mouse: {l, row} for a bar, {l, edge, box} for an edge that can take the tab, else null. */
+function spot(x, y) {
+  const a = area(), W = a.clientWidth, H = a.clientHeight, g = gap() / 2 + 1, was = held.to;
+  if (x < -24 || x > W + 24 || y > H + 24) return null;
+  x = Math.max(0, Math.min(W, x)); y = Math.max(0, Math.min(H, y));
+  const l = leaves().find(({ rect: r }) => x >= r.x - g && x <= r.x + r.w + g && y >= r.y - g && y <= r.y + r.h + g); if (!l) return null;
+  const r = l.rect, top = r.y + bar();
+  if (y < top + (was?.row && was.l === l ? 12 : 0)) return { l, row: a.querySelector(`.pane[data-id="${l.id}"] .tabrow`) };
+  const fx = (x - r.x) / r.w, fy = (y - top) / (r.h - bar());
+  for (const [edge] of [['left', fx], ['right', 1 - fx], ['top', fy], ['bottom', 1 - fy]].map(([e, d]) => [e, was?.l === l && was.edge === e ? d - .04 : d]).filter(e => e[1] < .33).sort((a, b) => a[1] - b[1])) {
+    const k = l.id + edge; if (!held.fits.has(k)) held.fits.set(k, landing(held.t.id, l, edge));
+    const box = held.fits.get(k); if (box) return { l, edge, box };
+  }
+  return null;
+}
+/** Tabs glide to where a change puts them. */
+function glide(change) {
+  const tabs = () => [...area().querySelectorAll('.tab')].filter(e => e.tab !== held?.t), was = new Map(calm.matches ? [] : tabs().map(e => [e.tab.id, e.getBoundingClientRect().left]));
+  change();
+  for (const e of tabs()) {
+    e.getAnimations().forEach(a => a.cancel()); const d = was.has(e.tab.id) ? was.get(e.tab.id) - e.getBoundingClientRect().left : 0;
+    if (Math.abs(d) > 1) e.animate([{ transform: `translateX(${d}px)` }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2, 0, 0, 1)' });
   }
 }
+function follow(still) {
+  const d = held; if (!d) return; cancelAnimationFrame(d.f); d.f = 0; if (!d.ghost) return; if (!paneOf(d.t.id)) return letGo(false);
+  const a = area().getBoundingClientRect(), to = d.to = spot(d.x - a.left, d.y - a.top); let x = d.x - d.dx, y = d.y - d.dy, box = to?.box;
+  const el = d.el = [...area().querySelectorAll('.tab')].find(e => e.tab === d.t) || d.el; el.classList.add('held');      // redrawn in the meantime: a new element
+  const seat = (row, next) => { if (el.parentNode === row && (!row || el.nextSibling === next)) return; const go = () => row ? row.insertBefore(el, next) : el.remove(); still ? go() : glide(go); };
+  if (to?.row) {
+    const { row, l } = to, r = row.getBoundingClientRect(); if (el.parentNode !== row) seat(row, null);
+    const w = el.offsetWidth, far = r.width - w, want = x - r.left, was = row.scrollLeft;
+    if (want < 0 || want > far) { row.scrollLeft += Math.max(-12, Math.min(12, want < 0 ? want : want - far)); if (row.scrollLeft !== was) d.f = requestAnimationFrame(() => follow()); }
+    const left = Math.max(0, Math.min(far, want)) + row.scrollLeft, others = [...row.children].filter(e => e !== el), after = el.offsetLeft;
+    to.at = others.filter(e => left > e.offsetLeft - row.offsetLeft - (e.offsetLeft > after ? w : 0) + e.offsetWidth / 2).length;
+    seat(row, others[to.at] || null);
+    x = r.left + left - row.scrollLeft; y = r.top;
+    if (others.length) box = { x: r.left - a.left + el.offsetLeft - row.offsetLeft - row.scrollLeft, y: r.top - a.top, w, h: r.height };
+  } else seat(null);
+  d.ghost.style.transform = `translate(${x}px, ${y}px)`; document.body.classList.toggle('snapping', !to?.row);
+  const g = d.guide, on = g.classList.contains('show'); if (!box) return g.classList.remove('show');
+  if (!on) g.style.transition = 'none';
+  Object.assign(g.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' }); if (!on) { g.offsetWidth; g.style.transition = ''; }
+  g.classList.add('show');
+}
+function letGo(ok) {
+  const d = held, { ghost, t, to } = d; held = null; d.stop.abort(); cancelAnimationFrame(d.f); if (!ghost) return;
+  document.body.classList.remove('dragging', 'moving', 'snapping'); d.guide.remove(); d.cover.remove();
+  const eat = e => { e.stopPropagation(); e.preventDefault(); }; addEventListener('click', eat, true); setTimeout(() => removeEventListener('click', eat, true));
+  if (ok && to && paneOf(t.id)) { move(t.id, to.l, to.edge, to.at); viewOf(t.id)?.focus?.(); } else glide(render);
+  const el = [...area().querySelectorAll('.tab')].find(e => e.tab === t); if (!el || calm.matches) return ghost.remove();
+  el.getAnimations().forEach(a => a.cancel()); const b = el.getBoundingClientRect(); el.classList.add('held');
+  ghost.animate([{ transform: ghost.style.transform }, { transform: `translate(${b.left}px, ${b.top}px)` }], { duration: 150, easing: 'cubic-bezier(.2, 0, 0, 1)', fill: 'forwards' }).onfinish = () => { ghost.remove(); el.classList.remove('held'); };
+}
+// ---- dragging the line between panes ----------------------------------------
 function drag(e, o) {
   e.preventDefault(); const n = o.grip, i = o.i, start = o.row ? e.clientX : e.clientY, sum = n.sizes[i] + n.sizes[i + 1], s0 = n.sizes[i];
   const span = (o.row ? area().clientWidth : area().clientHeight); document.body.classList.add('dragging'); let f = 0;

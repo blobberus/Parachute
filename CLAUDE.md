@@ -83,6 +83,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
 | Usage, settings, accounts pages | `web/js/panels.js` |
 | Tabs and split panes | `web/js/layout.js` |
+| Dragging a tab: its place in a bar, the box that shows where it lands | `take`, `follow`, `spot`, `landing`, `letGo` in `layout.js`; `.guide`, `.ghost` in `app.css` |
 | Sidebar, new chats, folding the files away or a group of chats (`group`) | `web/js/explorer.js` |
 | Find in a chat, similar words | `web/js/find.js` (`stem`, `cosine`, `alike`), `more` in `chat.js` brings in the older messages |
 | Leader keys, search | `web/js/palette.js` |
@@ -168,6 +169,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - The agent map is redrawn every second and at every landing. An animation in it has to be placed by time (`animation-delay`), or it starts over.
 - The layout is not saved until `restore()` has run: the resize observer redraws an empty window first.
 - Never find our window by title alone. A File Explorer tab on this folder has the same title.
+- `render()` can run in the middle of a tab drag and makes new tab elements. The drag finds its own by `el.tab`, and `render` ends by calling `follow`. Do not keep a tab element across a redraw.
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
 - iPhone Safari allows the microphone button and notifications only over HTTPS, which needs Tailscale certificates.
