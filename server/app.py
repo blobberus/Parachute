@@ -914,6 +914,11 @@ async def usage(req):
                            "group by cause, model order by tokens desc", since, who)})
 
 
+@routes.get("/api/compact-at")
+async def compact_at(req):
+    return json_out({"at": await req.app["limits"].compact_at()})
+
+
 @routes.get("/api/limits")
 async def plan_limits(req):
     db = req.app["db"]

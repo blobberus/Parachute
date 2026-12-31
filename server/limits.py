@@ -7,10 +7,6 @@ from datetime import datetime
 
 from .config import NO_WINDOW, child_env
 
-ASK = [{"type": "control_request", "request_id": n, "request": {"subtype": s}}
-       for n, s in (("init", "initialize"), ("usage", "get_usage"))]
-
-
 def tidy(r):
     """[{name, used 0-100, resets epoch}] from a get_usage answer, five-hour limit first."""
     out = []
@@ -26,16 +22,16 @@ def tidy(r):
     return out
 
 
-async def read(claude, account_dir):
-    """Returns (limits, what the CLI said at start: its models and commands)."""
+async def ask(claude, account_dir, *what, flags=()):
+    """Answers of a short-lived CLI to control requests, by their names. No message is sent."""
     p = await asyncio.create_subprocess_exec(
         claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-        "--tools", "", "--strict-mcp-config", "--no-session-persistence", cwd=tempfile.gettempdir(),
+        "--tools", "", "--strict-mcp-config", "--no-session-persistence", *flags, cwd=tempfile.gettempdir(),
         env=child_env(account_dir), limit=16 * 1024 * 1024, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, creationflags=NO_WINDOW)
-    start = {}
+    got = {}
     try:
-        p.stdin.write("".join(json.dumps(a) + "\n" for a in ASK).encode())
+        p.stdin.write("".join(json.dumps({"type": "control_request", "request_id": s, "request": {"subtype": s}}) + "\n" for s in what).encode())
         await p.stdin.drain()
         async with asyncio.timeout(30):
             async for line in p.stdout:
@@ -44,18 +40,23 @@ async def read(claude, account_dir):
                     continue
                 r = m["response"]
                 if r["subtype"] != "success":
-                    raise RuntimeError(r.get("error", "Claude Code did not report plan limits."))
-                if r["request_id"] == "init":
-                    start = r["response"]
-                else:
-                    return tidy(r["response"]), start
-        raise RuntimeError("Claude Code did not report plan limits.")
+                    raise RuntimeError(r.get("error", "Claude Code did not answer."))
+                got[r["request_id"]] = r["response"]
+                if len(got) == len(what):
+                    return got
+        raise RuntimeError("Claude Code did not answer.")
     finally:
         if p.returncode is None:
             try:
                 p.kill()
             except ProcessLookupError:
                 pass
+
+
+async def read(claude, account_dir):
+    """Returns (limits, what the CLI said at start: its models and commands)."""
+    r = await ask(claude, account_dir, "initialize", "get_usage")
+    return tidy(r["get_usage"]), r["initialize"]
 
 
 class Limits:
@@ -66,6 +67,17 @@ class Limits:
 
     def __init__(self, mgr):
         self.mgr, self.seen, self.lock = mgr, {}, asyncio.Lock()
+        self.compacts = {}                                     # (account, model) -> context at which it compacts unless told otherwise
+
+    async def compact_at(self):
+        """Tokens at which Claude Code compacts a chat on the default model by itself, 0 when it never does. It is asked once a run."""
+        aid = self.mgr.account
+        k = aid, self.mgr.db.get("model", aid)
+        flags = ("--model", k[1]) if k[1] and k[1] != "default" else ()
+        if k not in self.compacts:
+            r = (await ask(self.mgr.claude, self.mgr.account_dir(aid), "initialize", "get_context_usage", flags=flags))["get_context_usage"]
+            self.compacts[k] = int(r["autoCompactThreshold"]) if r.get("isAutoCompactEnabled") else 0
+        return self.compacts[k]
 
     async def get(self, fresh=False):
         async with self.lock:
