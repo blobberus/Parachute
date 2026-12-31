@@ -31,24 +31,29 @@ async def _run(argv, env, timeout=25):
     return p.returncode, out.decode("utf-8", "replace")
 
 
-def quota(x, name=""):
-    """Every {remaining_fraction, reset_time} in an answer, whatever it is nested in, as [{name, used, resets}]."""
+def quota(x, name="", group=""):
+    """Every {remaining_fraction, reset_time} in an answer, whatever it is nested in, as [{name, used, resets}].
+    Google also sells other makers' models, with limits of their own under the same names: those say whose they are, once used."""
     if isinstance(x, list):
-        return [r for y in x for r in quota(y, name)]
+        return [r for y in x for r in quota(y, name, group)]
     if not isinstance(x, dict):
         return []
     k = {re.sub(r"[^a-z]", "", a.lower()): v for a, v in x.items()}
+    if isinstance(k.get("buckets"), list) and not re.search("gemini", str(k.get("name")), re.I):
+        group = re.sub(r"\s*models$", "", str(k.get("name") or ""), flags=re.I)
     name = next((str(k[a]) for a in ("displayname", "groupname", "name", "window", "label", "bucketid", "modelid") if isinstance(k.get(a), str) and k[a]), name)
     left = k.get("remainingfraction")
     if not isinstance(left, (int, float)):
-        return [r for y in x.values() for r in quota(y, name)]
+        return [r for y in x.values() for r in quota(y, name, group)]
+    if group and left >= 1:
+        return []
     at = k.get("resettime")
     try:
         at = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if isinstance(at, str) else at
     except ValueError:
         at = None
     short = "5-hour" if re.search(r"\b5.?h|five|session", name, re.I) else "Weekly" if re.search(r"week|7.?d", name, re.I) else name or "Limit"
-    return [{"name": short, "used": round(100 * (1 - left), 1), "resets": at}]
+    return [{"name": f"{short}, {group}" if group else short, "used": round(100 * (1 - left), 1), "resets": at}]
 
 
 def models(text):
