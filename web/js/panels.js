@@ -3,6 +3,7 @@ import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base
 import { S, on, saveSetting, emit, loadLimits } from './store.js';
 import { devicesPage } from './devices.js';
 import * as L from './layout.js';
+import { storing } from './cache.js';
 import { FX, PATTERNS, COLORS, INKS, FONTS, BORDERS, tile, pattern, parse, pick, apply, refresh, current, tuned, changes, inkOf, hasFont, shape, contrast } from './theme.js';
 import { openFile, useAccount } from './chat.js';
 
@@ -21,6 +22,7 @@ export const meter = l => { const el = h('div.meter', { class: l.used >= 90 ? 'b
   h('i', { role: 'meter', 'aria-label': l.name + ' limit used', 'aria-valuenow': Math.round(l.used), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('b', { style: { width: Math.min(100, l.used) + '%' } }), h('u')), l.resets && h('small.muted', 'resets ' + when(l.resets), h('span.pace')));
   el.limit = l; setPace(el); return el; };
 const when = t => { const d = new Date(t * 1000), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + time; };
+const CAUSES = { first: 'First message', idle: 'Paused too long', model: 'Switched model', compact: 'After compacting', other: 'Other' };
 const sum = (r, k) => r.reduce((s, x) => s + (x[k] || 0), 0);
 
 // ---- usage --------------------------------------------------------------------
@@ -43,8 +45,16 @@ L.register('usage', { icon: 'usage', open(tab, el) {
       h('div.row', h('div.seg', [['output', 'Tokens out'], ['cost', 'Cost']].map(([k, n]) => h('button', { class: by === k ? 'on' : '', onclick: () => { by = k; load(); } }, n))), h('span.grow'), h('small.muted', `highest ${unit} ` + (by === 'cost' ? usd(top) : num(top)))),
       h('div.bars', { role: 'img', 'aria-label': `${by} per ${unit}` }, rows.map(r => h('i', { title: `${r.day}: ${num(r.output)} tokens out, ${usd(r.cost)}`, style: { height: 100 * r[by] / top + '%' } }))), h('div.row', h('small.muted', rows[0].day), h('span.grow'), h('small.muted', monthly ? 'this month' : 'today')),
       h('div.cols', table('Models', d.models, r => r.model.replace('claude-', '')), table('Chats', d.sessions, r => r.title), d.accounts.length > 1 ? table('Accounts', d.accounts, r => S.settings.accounts.find(a => a.id === r.account)?.name || 'Removed account') : null),
-      null);
+      d.rebuilds && saved(d));
   });
+  /** What was stored in the cache again, and how many model calls a turn took. Counted from the update that added them. */
+  function saved(d) {
+    const price = l => l.reduce((s, r) => s + (storing(r.model, r.tokens) || 0), 0), by = Object.keys(CAUSES).map(k => [k, d.rebuilds.filter(r => r.cause === k)]).filter(x => x[1].length), again = d.rebuilds.filter(r => r.cause !== 'first'), turns = sum(d.efforts, 'n');
+    return h('div.cols', h('section', h('h2', 'Cache rebuilds'), h('p.muted', by.length ? `${num(sum(again, 'tokens'))} tokens were stored again after a chat’s first message, about ${usd(price(again))} at list price. Reading them from the cache would have cost a small part of that.` : 'None recorded yet.'),
+        by.length ? h('table.plain', h('tr', h('th'), h('th.num', 'Times'), h('th.num', 'Tokens'), h('th.num', 'About')), by.map(([k, l]) => h('tr', h('td', CAUSES[k]), h('td.num', num(sum(l, 'n'))), h('td.num', num(sum(l, 'tokens'))), h('td.num', usd(price(l)))))) : null),
+      h('section', h('h2', 'Model calls'), h('p.muted', turns ? `${(sum(d.efforts, 'calls') / turns).toFixed(1)} calls a turn, and ${(sum(d.efforts, 'agent_calls') / turns).toFixed(1)} by agents. Each call rereads its whole context.` : 'None recorded yet.'),
+        turns ? h('table.plain', h('tr', h('th', 'Effort'), h('th.num', 'Turns'), h('th.num', 'Calls a turn'), h('th.num', 'By agents')), d.efforts.map(r => h('tr', h('td', r.effort || 'automatic'), h('td.num', num(r.n)), h('td.num', (r.calls / r.n).toFixed(1)), h('td.num', (r.agent_calls / r.n).toFixed(1))))) : null));
+  }
   const plan = h('section'), limits = () => put(plan, h('div.row', h('h2', 'Plan limits'), h('span.grow'), h('button', { onclick: guard(async e => { e.target.disabled = true; e.target.textContent = 'Checking'; try { await loadLimits(true); } finally { limits(); } }) }, 'Refresh')),
     ...S.settings.accounts.filter(a => every || a.id === S.settings.account).flatMap(a => { const x = S.limits[a.id], who = S.settings.accounts.length > 1 ? h('h3', a.name) : null; return [who, !x ? h('p.muted', h('span.spin'), ' Checking') : x.limits.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')].flat().filter(Boolean); }),
     h('p.muted', 'Counts everything on the account, including Claude Code in a terminal and claude.ai. Checking costs no tokens.'));
@@ -117,6 +127,9 @@ L.register('settings', { icon: 'gear', open(tab, el) {
   const select = (k, o) => h('select', { 'aria-label': k, onchange: e => saveSetting(k, e.target.value) }, o.map(([v, n]) => h('option', { value: v, selected: S.settings[k] === v }, n)));
   const chats = () => [field('Default model', 'Used for new chats. You can still change it in any chat.', select('model', models())), field('Default effort', 'Higher thinks longer and costs more.', select('effort', [['', 'Automatic'], ...['low', 'medium', 'high', 'xhigh', 'max'].map(x => [x, x])])), field('Permissions', 'What Claude may do before asking you.', select('mode', [['manual', 'Ask first'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan first'], ['auto', 'Auto']])),
     field('Lean tools', 'Starts each chat about 10,000 tokens lighter by leaving out scheduling, worktrees and monitors.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.lean, 'aria-label': 'Lean tools', onchange: e => saveSetting('lean', e.target.checked) }))),
+    'save_tokens' in S.settings && field('Token-saving rules', 'Tells Claude in each new chat to group its steps, read only what it needs and use subagents sparingly, without skipping checks. About 145 tokens a chat.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.save_tokens, 'aria-label': 'Token-saving rules', onchange: guard(e => saveSetting('save_tokens', e.target.checked)) }))),
+    'summaries' in S.settings && field('Summary before the cache expires', 'When a chat over 100k tokens has been idle for 50 minutes, a summary is written while that is cheap. Come back later and you can start from it or continue in full. The chat itself is not changed.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.summaries, 'aria-label': 'Summary before the cache expires', onchange: guard(e => saveSetting('summaries', e.target.checked)) }))),
+    'autocompact' in S.settings && field('Compact by itself at', 'Tokens of context at which Claude Code summarises a chat to free space. Lower costs less per message and forgets details sooner. A chat takes it over when its process next starts; one already past it compacts at its next message.', seg('autocompact', [[0, 'Default'], [150000, '150k'], [200000, '200k'], [300000, '300k'], [500000, '500k']])),
     'autocontinue' in S.settings && field('Autocontinue', 'New chats start with it on: when a usage limit stops one, it continues by itself once the limit resets. Each chat has its own switch under the message box.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.autocontinue, 'aria-label': 'Autocontinue in new chats', onchange: guard(e => saveSetting('autocontinue', e.target.checked)) }))),
     field('Quick asks use', 'Answers highlights and writes commit messages.', seg('ask_model', [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']])), field('Tidy dictation', 'Removes filler words and fixes punctuation with a quick ask. Speech itself is turned into text on this computer.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.voice_clean, 'aria-label': 'Tidy dictation', onchange: e => saveSetting('voice_clean', e.target.checked) }))), field('Close idle chats after', 'Frees memory. The next message picks up where it stopped.', seg('idle_minutes', [[10, '10 min'], [20, '20 min'], [60, '1 hour']])),
     field('Notify me about', 'Questions and finished tasks, when you are not looking at the chat. You can also ask Claude in any chat to ping you. Phones are switched on under Devices, on the phone.', h('div.switches', [['ask', 'Questions'], ['done', 'Finished'], ['claude', 'When I ask Claude to']].map(([k, n]) => h('label.swl', h('span.switch', h('input', { type: 'checkbox', checked: S.settings.notify[k], onchange: e => saveSetting('notify', { ...S.settings.notify, [k]: e.target.checked }) })), n)))),
