@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 78. Tabs can be put in order by dragging (2026-12-31)
+A dragged tab follows the mouse and the others make room, as in a browser. Dropped in the bar of another pane, it joins that pane at that place; the box in
+the middle of a pane is gone. The box at an edge has the exact size the tab will get. It is not shown where the move would change nothing or a pane would be
+too small, and Escape puts the tab back. Reload the page.
+- Files: `web/js/layout.js`, `web/js/ask.js`, `web/css/app.css`
+- Check: `function landing` in `web/js/layout.js`
+- Commits: `dc3d9ad`
+
 ### 77. Sidebar groups fold, and each folder has a button for a new chat (2026-12-31)
 The arrow beside Pinned, Projects and every folder of chats folds that group, remembered on each device. A folded group shows how many chats it has, or that
 one is working or needs an answer. The plus beside a folder starts a chat there and unfolds it. Another computer's list folds too. Reload the page.
