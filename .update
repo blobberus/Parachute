@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 74. Files from a chat can be downloaded on any device (2026-12-30)
+A file opened from a phone or another computer has a Download button, and "Files from this chat" in the chat's More menu lists what Claude made.
+In a chat that is only shown, a click on a file name downloads it, if it was made there. Up to 500 MB, streamed. Both computers need this version,
+and the Parachute window has to be closed and opened once.
+- Files: `server/made.py`, `server/files.py`, `server/peers.py`, `server/app.py`, `desktop.py`, `web/js/files.js`, `web/js/viewer.js`, `web/js/links.js`, `web/js/chat.js`, `web/js/util.js`
+- Check: `def save_url` in `server/files.py`
+- Commits: `d1683f5`
+
 ### 73. Ctrl+F finds words in a chat, with their other forms (2026-12-30)
 Searches the whole chat, bringing in older messages as it goes. "Similar words" also finds other forms of a word (delete, deletion) and the closest spelling
 of one that is not there. Quoted words and names such as `sessions.py` are always exact. On a phone it is in the chat's More menu.
