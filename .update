@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 81. Download buttons on pictures and made files (2026-12-31)
+A finished reply lists the files it made (written by Claude, or documents it names), each with a download button. Pictures in a chat have the button in the
+corner. All of it also works on the computer itself, where the window asks where to save. Ctrl+S on an open picture or document downloads it instead of
+switching accounts. Reload the page.
+- Files: `web/js/files.js`, `web/js/chat.js`, `web/js/rich.js`, `web/js/pictures.js`, `web/js/viewer.js`, `web/js/keys.js`, `web/css/app.css`, `README.md`
+- Check: `function maker` in `web/js/files.js`
+- Commits: `ee45a4e`
+
 ### 80. Ctrl+S switches to the next account (2026-12-31)
 It passes over accounts that are not signed in. In the file editor, and while the tab in front has unsaved changes, Ctrl+S still saves; in a terminal the
 shell keeps it. Reload the page. For the key to work inside a web page tab, restart Parachute.
