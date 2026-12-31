@@ -415,7 +415,7 @@ async def agent_map(req):
     m, sid = req.app["mgr"], req.match_info["id"]
     s = m.get(sid)
     evs = m.db.events(sid, limit=20000, kinds=("user", "tool", "done", "agent"))
-    return json_out({"turns": agents.graph(evs, {a["id"] for a in s.agents.values()}), "live": list(s.agents.values()),
+    return json_out({"turns": agents.graph(evs, {x for a in s.agents.values() for x in (a["id"], a["task"])}), "live": list(s.agents.values()),
                      "asking": [p["agent"] for p in s.perms.values() if p["agent"]]})
 
 
@@ -428,7 +428,7 @@ async def agent_act(req):
             raise ValueError("That agent has already finished.")
         await s.control("stop_task", task_id=b["stop"])
         return json_out({})
-    text = agents.deploy(b["jobs"])
+    text = agents.deploy(b["jobs"], bool(b.get("team")))
     if s.row["title"] == "New session":
         s.m.db.update(s.id, title="Agents: " + " ".join(next(j["task"] for j in b["jobs"] if j["task"].strip()).split())[:50])
     asyncio.ensure_future(s.send(text, now=True))

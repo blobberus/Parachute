@@ -52,8 +52,9 @@ OWN = {"theme", "effects", "pattern", "accent", "colors", "style", "font_size", 
 # Built-in tools a lean session keeps. Measured on CLI 2.1.358 with many claude.ai connectors, after
 # three short turns: 23k context tokens with these, 33k with the full set, and 48k without
 # ToolSearch, because connector tools are then loaded in full instead of on demand.
+# SendMessage lets agents talk to each other: 23 tokens, as it is loaded on demand too.
 LEAN_TOOLS = ("ToolSearch,Bash,Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Skill,Agent,"
-              "AskUserQuestion,EnterPlanMode,ExitPlanMode,NotebookEdit")
+              "AskUserQuestion,EnterPlanMode,ExitPlanMode,NotebookEdit,SendMessage")
 
 for d in (DATA, CACHE, ACCOUNTS, USER_THEMES):
     d.mkdir(parents=True, exist_ok=True)
