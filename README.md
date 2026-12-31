@@ -49,6 +49,8 @@ Press `Space` outside a text box to see the keys. `Alt` with the same key works 
 `Ctrl+H` shows them all. `Ctrl+N` new chat, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+W` close the whole pane, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
 `Ctrl+Shift+F` search text, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `Ctrl+D` next device, `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
 
+With text highlighted, `Ctrl+B` branches off a question about it, `Ctrl+Shift+B` opens that branch as a chat beside this one, and `Ctrl+E` explains it.
+
 ## iPhone, iPad and other computers
 
 Install Tailscale on the computer and the phone or iPad. Open **Settings, Devices** in Parachute, turn on the switch, press **Connect a phone or iPad**

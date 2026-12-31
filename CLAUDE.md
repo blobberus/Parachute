@@ -53,7 +53,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Talking to `claude`, permissions, status, cost | `server/sessions.py` |
 | Settings and defaults, lean tool list | `server/config.py` |
 | Tables: sessions, events, turns, devices | `server/db.py` |
-| Highlight questions, commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` |
+| Highlight questions (Branch, Explain), commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` (`onHighlight` for the keys) |
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
 | LaTeX: what counts as a formula, drawing it | `web/js/math.js`: `lift` takes formulas out before Markdown, `land` puts them back, `dollars` tells money from maths; KaTeX comes from `bootstrap.py` and loads with the first formula |
 | Pictures and HTML pages named in a reply | `web/js/rich.js` (`enrich`, called by `md` in `util.js`) |

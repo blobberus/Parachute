@@ -25,7 +25,7 @@ export async function stream(body, onText) {
 export function offer(ctx) {
   sel = ctx; bar?.remove();
   bar = h('div.askbar', { role: 'toolbar', 'aria-label': 'Highlighted text', onpointerdown: e => e.preventDefault() },
-    h('button', { onclick: () => openCard(ctx) }, 'Ask'), h('button', { onclick: () => openCard(ctx, 'Explain this.') }, 'Explain'),
+    h('button', { title: 'Ask about it (Ctrl+B). In a chat of its own: Ctrl+Shift+B', onclick: () => openCard(ctx) }, 'Branch'), h('button', { title: 'Explain it (Ctrl+E)', onclick: () => openCard(ctx, 'Explain this.') }, 'Explain'),
     ctx.edit && h('button', { onclick: () => openCard(ctx, null, 'edit') }, 'Rewrite'), h('button', { onclick: () => quote(ctx) }, 'Send to chat'));
   document.body.append(bar);
   const r = ctx.rect;
@@ -40,20 +40,33 @@ export function quote(ctx) {
   emit('quote', { ref: { label: (ctx.path || ctx.source || 'highlight') + (ctx.lines ? ':' + ctx.lines : ''), text: ctx.text } });
 }
 
+/** A chat of its own beside this one, about the passage. */
+const branch = (ctx, o = {}) => { const sid = ctx.sid || currentSession()?.id || 'new'; return parallel(sid, { cwd: sid === 'new' ? localStorage.getItem('folder') || S.home : undefined, keep: false, passage: ctx.text, source: ctx.lines ? `${ctx.source}, lines ${ctx.lines}` : ctx.source || '', ...o }); };
+/** What is highlighted now, if anything. */
+export function highlighted() { if (!bar) check(); return bar && sel; }
+/** Ctrl+B, Ctrl+E and Ctrl+Shift+B. False when there is nothing to work on. */
+export function onHighlight(what) {
+  const ctx = highlighted();
+  if (card && what !== 'explain' && (!ctx || ctx.text === card._text)) { dismiss(); what === 'chat' ? card._chat() : card.querySelector('textarea').focus(); return true; }   // its card is open already
+  if (!ctx) return false;
+  if (what === 'chat') { dismiss(); guard(branch)(ctx); } else openCard(ctx, what === 'explain' ? 'Explain this.' : null);
+  return true;
+}
+
 export function openCard(ctx, first, kind = 'explain') {
   dismiss(); card?.remove(); mark(ctx.range);
   const log = h('div.asklog'), history = [];
   let useChat = false, busy = false; const thread = [];
-  const sid = ctx.sid || currentSession()?.id || 'new';
   const input = h('textarea', { rows: 1, 'aria-label': kind === 'edit' ? 'What to change' : 'Your question', placeholder: kind === 'edit' ? 'What should change?' : 'Ask about this passage',
     oninput: () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; },
     onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(input.value); } e.stopPropagation(); if (e.key === 'Escape') shut(); } });
   const foot = h('small.muted', kind === 'edit' ? 'You approve the change before it is applied.' : 'Answered outside the conversation by ' + S.settings.ask_model + '.');
   const deep = ctx.sid && kind !== 'edit' && h('label.check', h('input', { type: 'checkbox', onchange: e => { useChat = e.target.checked; foot.textContent = useChat ? 'Uses the conversation’s context and model. Nothing is added to it.' : 'Answered outside the conversation by ' + S.settings.ask_model + '.'; } }), 'Use this chat’s context');
   const shut = () => { card?.remove(); card = null; mark(null); };
-  const el = card = h('div.askcard', { role: 'dialog', 'aria-label': 'Ask about the highlight' },
-    h('div.row', h('strong', kind === 'edit' ? 'Rewrite' : 'Ask'), h('span.grow.src', ctx.lines ? `${ctx.source}, line${/-/.test(ctx.lines) ? 's' : ''} ${ctx.lines}` : ctx.source || ''), ib('x', 'Close', shut)),
-    h('blockquote', ctx.text.length > 280 ? ctx.text.slice(0, 280) + '…' : ctx.text), log, h('div.askin', input, ib('up', 'Send', () => go(input.value))), deep, h('div.row', foot, h('span.grow'), h('button', { title: 'Carry on in a full chat beside this one', onclick: guard(async () => { if (busy) return toast('Wait for this answer first.'); const draft = input.value.trim(); shut(); await parallel(sid, { cwd: sid === 'new' ? localStorage.getItem('folder') || S.home : undefined, keep: useChat, passage: ctx.text, source: ctx.lines ? `${ctx.source}, lines ${ctx.lines}` : ctx.source || '', thread, draft }); }) }, 'Open as parallel chat')));
+  const el = card = h('div.askcard', { role: 'dialog', 'aria-label': kind === 'edit' ? 'Rewrite the highlight' : 'Branch from the highlight' },
+    h('div.row', h('strong', kind === 'edit' ? 'Rewrite' : 'Branch'), h('span.grow.src', ctx.lines ? `${ctx.source}, line${/-/.test(ctx.lines) ? 's' : ''} ${ctx.lines}` : ctx.source || ''), ib('x', 'Close', shut)),
+    h('blockquote', ctx.text.length > 280 ? ctx.text.slice(0, 280) + '…' : ctx.text), log, h('div.askin', input, ib('up', 'Send', () => go(input.value))), deep, h('div.row', foot, h('span.grow'), h('button', { title: 'Carry on in a full chat beside this one (Ctrl+Shift+B)', onclick: () => el._chat() }, 'Open as parallel chat')));
+  el._text = ctx.text; el._chat = guard(async () => { if (busy) return toast('Wait for this answer first.'); const draft = input.value.trim(); shut(); await branch(ctx, { keep: useChat, thread, draft }); });
   document.body.append(el);
   if (!touch.matches) {
     const r = ctx.rect; el.style.left = Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + 'px';
