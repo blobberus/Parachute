@@ -70,6 +70,20 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 73. Ctrl+F finds words in a chat, with their other forms (2026-12-30)
+Searches the whole chat, bringing in older messages as it goes. "Similar words" also finds other forms of a word (delete, deletion) and the closest spelling
+of one that is not there. Quoted words and names such as `sessions.py` are always exact. On a phone it is in the chat's More menu.
+- Files: `web/js/find.js`, `web/js/chat.js`, `web/js/keys.js`, `web/index.html`, `web/css/app.css`
+- Check: `export function stem` in `web/js/find.js`
+- Commits: `e2f73a4`
+
+### 72. Branch and Explain from the keyboard (2026-12-30)
+The Ask button on highlighted text is now Branch. `Ctrl+B` asks about the highlight, `Ctrl+Shift+B` opens it as a chat beside this one,
+`Ctrl+E` explains it. With nothing highlighted, `Ctrl+B` still shows or hides the sidebar.
+- Files: `web/js/ask.js`, `web/js/keys.js`
+- Check: `export function onHighlight` in `web/js/ask.js`
+- Commits: `8a55273`
+
 ### 71. Questions: a clear highlight, Enter goes on, and a review before sending (2026-12-30)
 The highlighted choice has a bar, an outline and a tint; the picked one is filled and ticked. Enter takes the highlighted choice and goes to the next question.
 More than one question ends on a review with every answer: arrows, a number or a tap go back to one, Enter sends them all.
