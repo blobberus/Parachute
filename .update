@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 77. Sidebar groups fold, and each folder has a button for a new chat (2026-12-31)
+The arrow beside Pinned, Projects and every folder of chats folds that group, remembered on each device. A folded group shows how many chats it has, or that
+one is working or needs an answer. The plus beside a folder starts a chat there and unfolds it. Another computer's list folds too. Reload the page.
+- Files: `web/js/explorer.js`, `web/js/devices.js`, `web/css/app.css`
+- Check: `export function group` in `web/js/explorer.js`
+- Commits: `dd98207`
+
 ### 76. The agent map shows what passes between agents (2026-12-31)
 A shape moves along a link each time something is sent: a task or plan, built work, a finished result, a review, a message, a failure. A legend names
 the shapes in use, the links count them, and Replay shows a turn again. Agents of one chat can now message each other, which gives an arrow each way

@@ -83,7 +83,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
 | Usage, settings, accounts pages | `web/js/panels.js` |
 | Tabs and split panes | `web/js/layout.js` |
-| Sidebar, new chats, folding the files away | `web/js/explorer.js` |
+| Sidebar, new chats, folding the files away or a group of chats (`group`) | `web/js/explorer.js` |
 | Find in a chat, similar words | `web/js/find.js` (`stem`, `cosine`, `alike`), `more` in `chat.js` brings in the older messages |
 | Leader keys, search | `web/js/palette.js` |
 | All shortcuts (Ctrl+H) | `web/js/help.js`, filled from the lists the keys run from |
