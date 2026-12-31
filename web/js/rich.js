@@ -1,5 +1,5 @@
 // What a reply can hold besides text: pictures and small pages from disk, graphs with sliders. LaTeX is in math.js. md() in util.js calls enrich().
-import { h, api, q, rawUrl, base, join, isAbs } from './util.js';
+import { h, ib, api, q, rawUrl, base, join, isAbs, guard } from './util.js';
 import { draw } from './math.js';
 
 const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
@@ -25,15 +25,17 @@ const place = (p, cwd) => { try { p = decodeURIComponent(p); } catch { /* a real
 function local(img, { cwd, live, far }) {
   const p = img.dataset.local, path = place(p, cwd);
   if (live || far || !path) return img.replaceWith(chip(p, live ? '' : far ? 'on the other computer' : 'open it to see it'));
+  // files.js comes with the click: it needs util.js, which is still loading when this file is read.
+  const keep = guard(async e => { e?.preventDefault(); const [f, m] = await Promise.all([api('file?' + q({ path })), import('./files.js')]); return m.save({ name: f.name, size: f.size, url: rawUrl(f.save) }); });
   const find = async () => { const f = await api('file?' + q({ path })); return { kind: f.kind, src: f.raw && `${rawUrl(f.raw)}?v=${encodeURIComponent(f.version)}` }; };
   if (/\.html?$/i.test(p)) {                              // runs only when asked, in the same sandbox as a file preview
     const box = h('div.widget', h('button.link', { onclick: async () => {
       try { const f = await find(); box.replaceChildren(h('iframe', { title: img.alt || base(p), referrerPolicy: 'no-referrer', sandbox: 'allow-scripts allow-forms allow-popups allow-modals', src: f.src }), h('a', { href: '#', data: { file: path } }, 'Open in a tab')); grown(box); }
       catch (e) { box.replaceChildren(chip(p, e.message)); }
-    } }, `▶ ${img.alt || base(p)}`), h('small.muted', ' interactive page'));
+    } }, `▶ ${img.alt || base(p)}`), h('small.muted', ' interactive page'), ib('down', 'Download', keep, 'dl'));
     return img.replaceWith(box);
   }
-  find().then(f => { if (f.kind !== 'image') throw new Error('is not a picture'); img.onerror = () => img.replaceWith(chip(p, 'could not be shown')); img.src = f.src; img.alt ||= base(p); img.title = path; }).catch(() => img.replaceWith(chip(p, 'not found')));
+  find().then(f => { if (f.kind !== 'image') throw new Error('is not a picture'); img.onerror = () => img.replaceWith(chip(p, 'could not be shown')); img.addEventListener('load', () => { if (img.naturalWidth < 90 || img.closest('.pic')) return; const w = h('span.pic'); img.replaceWith(w); w.append(img, ib('down', 'Download', keep, 'dl')); }, { once: true }); img.src = f.src; img.alt ||= base(p); img.title = path; }).catch(() => img.replaceWith(chip(p, 'not found')));
 }
 
 /** The parts of a rendered reply that Markdown alone cannot draw. */

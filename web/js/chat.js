@@ -10,7 +10,7 @@ import { openAgents } from './agents.js';
 import { questionCard } from './question.js';
 import { chooseFile } from './explorer.js';
 import { finder } from './find.js';
-import { chatFiles } from './files.js';
+import { chatFiles, maker, save as keep } from './files.js';
 import { BIG, cacheOf, fromSummary } from './cache.js';
 import { far, farEvents, farImage, farMenu, copyHere, copyHome, HOME, deviceName } from './devices.js';
 
@@ -61,7 +61,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
   const box = h('div.composer', perms, offer, queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
   const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { stick = false; above?.scrollIntoView({ block: 'start' }); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
-  let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false;
+  let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false; const makes = maker(sid, away);
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
   list.addEventListener('load', bottom, true);             // a picture, a formula or a graph takes its height late
@@ -84,11 +84,12 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   };
   // ---- messages
   /** Pictures as buttons. A click opens them: showPic in pictures.js. */
-  const pics = (names, alt) => Array.isArray(names) && names.length ? h('div.pics', names.map(n => h('button', { title: 'Open' }, h('img', { src: away ? farImage(sid, n) : `${via}/api/image/${sid}/${n}`, alt })))) : null;
+  const pics = (names, alt) => Array.isArray(names) && names.length ? h('div.pics', names.map(n => { const url = away ? farImage(sid, n) : `${via}/api/image/${sid}/${n}`; return h('span.pic', h('button', { title: 'Open' }, h('img', { src: url, alt })), ib('down', 'Download', () => keep({ name: 'picture-' + n.slice(0, 6) + n.slice(n.lastIndexOf('.')), url }), 'dl')); })) : null;
   function node(ev) {
     const cwd = row().cwd || '';
+    if (ev.t === 'user' && !ev.ahead) makes.forget();
     if (ev.t === 'user') return h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), words(h('span.ut'), ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent while Claude was working') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message'));
-    if (ev.t === 'text') { const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
+    if (ev.t === 'text') { makes.said(ev.text, p => abs(cwd, p)); const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, 'Claude’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), words(h('div'), ev.text));
     if (ev.t === 'tool') {
       const d = h('details.msg.tool', { class: (ev.parent ? 'sub' : '') + (/^(AskUserQuestion|ExitPlanMode)$/.test(ev.name) || ev.parent ? '' : ' quiet'), data: { kind: ev.input?.command ? 'cmd' : EDITS.test(ev.name) ? 'edit' : AGENTS.test(ev.name) ? 'agent' : '' } }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
@@ -101,14 +102,14 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     }
     if (ev.t === 'agent') { const t = tools.get(ev.id); if (t) { t.state = ev.status; const st = t.d.querySelector('.st'); if (ev.status === 'running') put(st, h('span.spin')); else { st.textContent = ev.status === 'completed' ? '✓' : ev.status === 'failed' ? '✗' : '–'; st.className = 'st ' + (ev.status === 'completed' ? 'ok' : ev.status === 'failed' ? 'bad' : ''); } const run = t.d.closest('.run'); if (run) tally(run); } return null; }
     if (ev.t === 'done') {
-      const t = tools.get(ev.id); if (!t) return null; t.done = ev;
+      const t = tools.get(ev.id); if (!t) return null; t.done = ev; if (t.ev.name === 'Write' && !ev.error && t.ev.input?.file_path) makes.wrote(abs(cwd, t.ev.input.file_path));
       if (t.state === 'running' && !ev.error) return null;                 // launched in the background: its own end marks it
       const st = t.d.querySelector('.st'); st.textContent = ev.error ? '✗' : '✓'; st.className = 'st ' + (ev.error ? 'bad' : 'ok'); const run = t.d.closest('.run'); if (run) tally(run);
       if (t.drawn) { put(t.d.querySelector('.tbody'), ...toolBody(t.ev, ev, cwd, away), pics(ev.images, 'Picture from this step')); }
       // What a tool made is shown in the chat. What Claude only looked at stays inside its step.
       return ev.parent || t.ev.name === 'Read' || !ev.images?.length ? null : h('div.msg', pics(ev.images, 'Picture from ' + t.ev.name.replace(/^mcp__(.+?)__/, '$1: ')));
     }
-    if (ev.t === 'result') { settle(); return h('div.msg.fin', ev.error && ev.text ? h('p.err', ev.text) : null, !away && ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`, ev.calls ? `, ${many(ev.calls + (ev.agent_calls || 0), 'call')}` : '', (ev.rebuilt || []).filter(x => x.cause !== 'first').map(x => `, cache rebuilt: ${num(x.tokens)}, ${WHY[x.cause] || x.cause}`))); }
+    if (ev.t === 'result') { settle(); return h('div.msg.fin', makes.row(), ev.error && ev.text ? h('p.err', ev.text) : null, !away && ev.error && /not logged in|run \/login/i.test(ev.text || '') ? h('button.primary', { onclick: () => emit('signin', row().account) }, 'Connect your Claude') : null, h('span', `${(ev.ms / 1000).toFixed(1)}s  ${num(ev.output)} tokens out  ${usd(ev.cost)}`, ev.calls ? `, ${many(ev.calls + (ev.agent_calls || 0), 'call')}` : '', (ev.rebuilt || []).filter(x => x.cause !== 'first').map(x => `, cache rebuilt: ${num(x.tokens)}, ${WHY[x.cause] || x.cause}`))); }
     if (ev.t === 'notice') { if (ev.level === 'error') settle(); return h('p.msg.notice', { class: ev.level === 'error' ? 'err' : '' }, ev.text); }
     return null;
   }
@@ -288,7 +289,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const more = () => paging ||= (async () => {
     if (first <= 1) return false;
     const from = first, d = await (away ? farEvents(sid, from) : api(`sessions/${sid}/events?before=${from}`)); if (dead || first !== from) return false;
-    const at = scroller.scrollHeight, y = scroller.scrollTop; first = d.events[0]?.seq || 0; older.hidden = first <= 1; list.prepend(...laid(d.events)); scroller.scrollTop = y + scroller.scrollHeight - at; return d.events.length > 0;
+    const at = scroller.scrollHeight, y = scroller.scrollTop; first = d.events[0]?.seq || 0; older.hidden = first <= 1; list.prepend(...makes.apart(() => laid(d.events))); scroller.scrollTop = y + scroller.scrollHeight - at; return d.events.length > 0;
   })().finally(() => { paging = null; });
   older.onclick = guard(async () => { stick = false; await more(); });
   const finding = finder({ el, scroller, list, more, back: () => { if (!touch.matches && !away) input.focus({ preventScroll: true }); } });
@@ -297,7 +298,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     const page = async () => {
       const d = await farEvents(sid); if (dead) return; tools = new Map(); first = d.events[0]?.seq || 0; last = d.events.at(-1)?.seq || 0; older.hidden = first <= 1;
       if (!far.rows.has(sid)) far.rows.set(sid, d.row);
-      put(list, ...laid(d.events), d.events.length ? null : h('p.msg.hint', 'Nothing in this chat yet.')); if (d.row.status === 'idle') settle(); L.retitle(tab.id, d.row.title); drawNote(); bottom();
+      makes.forget(); put(list, ...laid(d.events), d.events.length ? null : h('p.msg.hint', 'Nothing in this chat yet.')); if (d.row.status === 'idle') settle(); L.retitle(tab.id, d.row.title); drawNote(); bottom();
       far.views.set(sid, { seq: () => last, gone: () => L.close(tab.id), add: evs => { list.querySelector('.hint')?.remove(); for (const e of evs) if (e.seq > last) { last = e.seq; add(e); } } });
     };
     const off = on('far', () => { if (row().title) L.retitle(tab.id, row().title); drawNote(); }), load = () => page().catch(e => put(list, h('p.msg.notice.err', e.message), h('p', h('button.link', { onclick: load }, 'Try again'))));
@@ -307,7 +308,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   async function reload() {
     news = []; const d = await api(`sessions/${sid}/events`); if (dead) return;
     S.sessions.set(sid, d.row); tools = new Map(); live = null; first = d.events[0]?.seq || 0; older.hidden = first <= 1;
-    put(list, ...laid(d.events)); put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
+    makes.forget(); put(list, ...laid(d.events)); put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
     if (d.row.status === 'idle') settle();
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
     if (!d.events.length) list.append(h('p.msg.hint', row().cwd));

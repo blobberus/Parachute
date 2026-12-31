@@ -2,6 +2,7 @@
 import { h, put, ib, icon, toast, menu, guard, touch } from './util.js';
 import { emit } from './store.js';
 import { T } from './theme.js';
+import { save } from './files.js';
 
 const MAX = 1568;                 // Claude scales anything larger down to this, so sending more is waste
 const load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That picture could not be read.')); i.src = src; });
@@ -110,10 +111,12 @@ export function showPic(src, { name = 'picture', away } = {}) {
     if (!on) return d.close(); if (e.timeStamp - last < 350) { zoom(k > 1 ? 1 : 2.5, e.clientX, e.clientY); last = 0; } else last = e.timeStamp;
   };
   stage.addEventListener('wheel', e => { e.preventDefault(); zoom(k * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
-  const d = h('dialog.shot', stage, h('div.row', away ? null : h('button', { onclick: () => { d.close(); emit('picture', src); } }, 'Circle for Claude'), h('a.btn', { href: src, download: name }, 'Save'), h('span.grow'), ib('x', 'Close', () => d.close())));
+  const keep = () => save({ name, url: src });
+  const d = h('dialog.shot', { onkeydown: e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (!e.repeat) keep(); } } }, stage, h('div.row', away ? null : h('button', { onclick: () => { d.close(); emit('picture', src); } }, 'Circle for Claude'), h('button', { title: touch.matches ? '' : 'Ctrl+S', onclick: keep }, 'Download'), h('span.grow'), ib('x', 'Close', () => d.close())));
   d.onclose = () => d.remove(); document.body.append(d); d.showModal(); d.focus();
 }
+const named = src => { if (/^(data|blob):/i.test(src)) return 'picture.png'; const n = src.split(/[?#]/)[0].split('/').pop(); try { return decodeURIComponent(n).slice(-80); } catch { return n.slice(-80); } };
 document.addEventListener('click', e => {                 // every picture in a chat, a report or a document opens
   const b = e.target.closest?.('.pics button, .md img'), i = b && (b.matches('img') ? b : b.querySelector('img')); if (!i || b.closest('a') || !i.naturalWidth) return;
-  showPic(i.src, { name: i.alt && /\.\w+$/.test(i.alt) ? i.alt : i.src.split(/[?#]/)[0].split('/').pop().slice(0, 80), away: !!b.closest('[data-away]') });
+  showPic(i.src, { name: i.alt && /\.\w+$/.test(i.alt) ? i.alt : named(i.src), away: !!b.closest('[data-away]') });
 });

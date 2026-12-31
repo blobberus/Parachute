@@ -29,7 +29,7 @@ L.register('file', { icon: 'file', open(tab, el) {
       text && mode === 'code' && touch.matches && h('button', { onclick: e => { e.target.textContent = ed.toggle() ? 'Done' : 'Edit'; } }, 'Edit'),
       text && mode === 'code' && h('button', { title: 'Ctrl+S', onclick: save }, 'Save'),
       !['slides'].includes(f.kind) ? null : ib('reload', 'Render again', guard(() => sub.reload())),
-      away && ib('down', `Download (${size(f.size)})`, () => keep({ name: f.name, size: f.size, url: f.save })),
+      f.save && ib('down', `Download (${size(f.size)})`, () => keep({ name: f.name, size: f.size, url: f.save })),
       ib('ext', 'Open elsewhere', e => menu(e.currentTarget, away ? [{ label: 'Open full page', run: () => { window.open(f.raw, '_blank'); } }] : [
         S.vscode && { label: 'VS Code', hint: 'at this line', run: () => openExternal(p, 'vscode', ed?.editor?.getPosition()?.lineNumber) }, { label: 'Browser', run: () => openExternal(p, 'browser') },
         { label: 'Default app', run: () => openExternal(p, 'app') }, { label: 'Show in File Explorer', run: () => openExternal(p, 'reveal') }].filter(Boolean))));
@@ -52,7 +52,7 @@ L.register('file', { icon: 'file', open(tab, el) {
     else if (f.kind === 'sheet') { const d = await api('office?' + q({ path: f.path })); sheets(doc(body), d.sheets); }
     else if (f.kind === 'table') sheets(doc(body), [{ name: f.name, rows: csv(f.text, f.name.endsWith('.tsv') ? '\t' : ',') }]);
     else if (f.kind === 'notebook') { doc(notebook(body, f.text)); body.dataset.cwd = up(f.path); }
-    else body.append(h('div.none', h('p', f.kind === 'large' ? `${size(f.size)} is too large to edit here.` : `Parachute has no viewer for this file (${size(f.size)}).`), afar && h('button', { onclick: () => keep({ name: f.name, size: f.size, url: f.save }) }, 'Download'), S.vscode && h('button', { onclick: guard(() => openExternal(f.path, 'vscode')) }, 'Open in VS Code')));
+    else body.append(h('div.none', h('p', f.kind === 'large' ? `${size(f.size)} is too large to edit here.` : `Parachute has no viewer for this file (${size(f.size)}).`), f.save && h('button', { onclick: () => keep({ name: f.name, size: f.size, url: f.save }) }, 'Download'), S.vscode && h('button', { onclick: guard(() => openExternal(f.path, 'vscode')) }, 'Open in VS Code')));
   }
   el.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.defaultPrevented) { e.preventDefault(); save(); } });
   const save = guard(async () => {
@@ -66,7 +66,9 @@ L.register('file', { icon: 'file', open(tab, el) {
   const rest = every(3000, check);
   const offs = [on('session', m => { if (m.ev.t === 'done') setTimeout(check, 100); })];
   load();
-  return { save, focus: () => (ed || sub)?.focus?.(), show: () => { ed?.layout(); check(); }, update: t => { if (t.line) { if (mode === 'code' && ed) ed.reveal(t.line); else if (f?.text != null) { mode = 'code'; draw(); } } },
+  /** Ctrl+S on what has no editor open, a picture above all, downloads it. Says whether it did. */
+  const grab = () => { if (f && f.kind !== 'image' && f.text != null) return false; if (f) keep({ name: f.name, size: f.size, url: f.save }); return true; };
+  return { save, grab, focus: () => (ed || sub)?.focus?.(), show: () => { ed?.layout(); check(); }, update: t => { if (t.line) { if (mode === 'code' && ed) ed.reveal(t.line); else if (f?.text != null) { mode = 'code'; draw(); } } },
     canClose: async () => !dirty || !!await dialog({ title: `Close ${base(tab.path)} without saving?`, text: 'Your changes will be lost.', ok: 'Close without saving', bad: true }),
     close() { dead = true; rest(); offs.forEach(x => x()); ed?.dispose(); sub?.close?.(); } };
 } });

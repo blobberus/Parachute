@@ -48,7 +48,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.
 
 `Ctrl+H` shows them all. `Ctrl+N` new chat, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+W` close the whole pane, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
-`Ctrl+F` find in the chat, `Ctrl+Shift+F` search text in files, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `Ctrl+D` next device, `Ctrl+S` next account (in the file editor it saves), `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
+`Ctrl+F` find in the chat, `Ctrl+Shift+F` search text in files, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `Ctrl+D` next device, `Ctrl+S` next account (in the file editor it saves, on a picture or document it downloads), `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
 
 With text highlighted, `Ctrl+B` branches off a question about it, `Ctrl+Shift+B` opens that branch as a chat beside this one, and `Ctrl+E` explains it.
 

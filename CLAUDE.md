@@ -82,6 +82,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Projects, their folder limits, deleting one | `server/projects.py` (`limit`), `delete_project` in `app.py`, `folders()` in `sessions.py`, `web/js/projects.js` |
 | What Claude can open in the window | `server/window.py`, `web/js/remote.js` |
 | Downloading files, what a chat made | `server/made.py`, `save_url` and `MAX_SAVE` in `server/files.py`, `web/js/files.js` |
+| Download buttons in a chat: the row of files under a reply, the arrow on a picture | `maker` in `files.js`, `pics` in `chat.js`, `keep` in `rich.js`; Ctrl+S is `turn` in `keys.js` and `grab` in `viewer.js` |
 | Pins | `pinned` in `sessions`, the `pinned_projects` setting, `drawChats` in `explorer.js` |
 | Importing earlier conversations | `server/history.py` |
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
@@ -188,6 +189,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
 - iPhone Safari allows the microphone button and notifications only over HTTPS, which needs Tailscale certificates.
+- `rich.js` is loaded by `util.js`, so it must not import a file that needs `util.js` while loading (`files.js`, `chat.js`). It fetches those at the click.
 - The sanitizer drops links it takes for unknown schemes, such as `C:\notes.md` and `app.py:42`. `util.js` turns them into `#file:` first.
 - Never open a network path (`\\computer\share`) that a reply names without a click: Windows would sign in to that computer. `place` in `rich.js` refuses them.
 - A library added to `bootstrap.py` is missing in a copy that was only pulled. `heal` fetches it when the server starts.
