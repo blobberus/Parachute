@@ -1,7 +1,7 @@
 # Parachute
 
 A desktop home for [Claude Code](https://code.claude.com/docs) on Windows, with layouts for the iPhone and iPad.
-Chats, files, slides, a code editor, terminals and Git sit side by side in one window.
+Chats, files, slides, a code editor, terminals and Git sit side by side in one window. ChatGPT and Gemini can answer in the same chats.
 
 It drives the `claude` program you already have, so your sign-in, CLAUDE.md files and tools work as they do in the terminal.
 
@@ -28,6 +28,8 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Slides.** Click text on a slide to edit it. Formatting is kept.
 - **Pictures.** Paste, take or attach one, circle the part that matters, and send it.
 - **Dictation.** Speech is turned into text on your computer. The first use downloads a 480 MB model.
+- **Claude, ChatGPT or Gemini.** Each chat has menus for who answers, the model and the effort. `Ctrl+M` goes to the next provider's default model. The conversation goes along, and nothing is read again until you send. Sign in under **Settings, Accounts**: Parachute runs each maker's own program with your plan. A project can have its own choice.
+- **At a usage limit.** Messages wait where you can still change them. Continue with another provider or account in one click, by typing "switch to ChatGPT and go on", or set that ahead for a chat.
 - **Parallel chats.** Right-click any chat, or expand a highlight, to carry on in a second chat beside it.
 - **Agents.** Send several to work at once, watch them on a live map, see plans, built work and reviews pass between them, read each report, and stop one.
 - **Quick menus.** `/model`, `/effort`, `/usage`, `/agents` and more, from the keyboard or the mouse.
@@ -35,7 +37,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Pins.** Keep chats and projects at the top of the sidebar.
 - **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
 - **Git and GitHub.** Stage, commit, publish, read and open pull requests.
-- **Accounts.** Each keeps its own sign-in, so switching never signs you out. Each has its own chats, tabs, theme, chat defaults and usage counts. One button in the status line switches, and work on the other account carries on.
+- **Accounts.** Each keeps its own sign-in, so switching never signs you out. Each has its own chats, tabs, theme, chat defaults and usage counts. One button in the status line switches, and work on the other account carries on. ChatGPT accounts are chosen for each chat.
 - **Devices.** Use it from your phone or iPad, and see the chats on your other computers, copy them here, or work there in full if that computer allows it. Files Claude made in a chat can be downloaded to the device you hold, up to 500 MB each.
 - **Notifications.** When Claude has a question, finishes, or you asked to be pinged. Choose which in Settings.
 - **Queue.** Write on while Claude works: messages wait for the turn to end. `Ctrl+Enter` sends one at once.
@@ -48,7 +50,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.
 
 `Ctrl+H` shows them all. `Ctrl+N` new chat, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+W` close the whole pane, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
-`Ctrl+F` find in the chat, `Ctrl+Shift+F` search text in files, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `Ctrl+D` next device, `Ctrl+S` next account (in the file editor it saves, on a picture or document it downloads), `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
+`Ctrl+F` find in the chat, `Ctrl+Shift+F` search text in files, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `Ctrl+D` next device, `Ctrl+M` next provider, `Ctrl+S` next account of that provider (in the file editor it saves, on a picture or document it downloads), `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
 
 With text highlighted, `Ctrl+B` branches off a question about it, `Ctrl+Shift+B` opens that branch as a chat beside this one, and `Ctrl+E` explains it.
 

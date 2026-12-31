@@ -1,6 +1,6 @@
 # Parachute: guide for agents
 
-Desktop harness around the `claude` CLI. Python server, browser interface with no build step, WebView2 window.
+Desktop harness around the `claude` CLI, and through bridges around OpenAI's Codex and Google's Antigravity. Python server, browser interface with no build step, WebView2 window.
 Update **Status** and any table below in the same commit as the change that makes it wrong.
 After adding or changing a feature, add it to [.update](.update), the log agents follow to update copies on other computers.
 
@@ -46,6 +46,11 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js` |
 | Messages waiting for the turn to end | `next`, `push`, `send`, `enqueue` in `sessions.py`, `drawQueue` in `chat.js` |
 | Claude's questions, the review before they are sent | `web/js/question.js` |
+| Who answers in a chat (Claude, ChatGPT, Gemini), its accounts, default models | `server/providers.py`, `web/js/providers.js`; `turn_to`, `move`, `configure` in `sessions.py` |
+| Another provider's program made to look like `claude` | `server/bridge.py` (what both share), `server/codex.py` (ChatGPT), `server/acp.py` (Gemini) |
+| What a provider is told of a chat it was not in | `server/recall.py`, `missed` in `sessions.py` |
+| At a usage limit: messages sent back to wait, going on elsewhere | `hold`, `cut`, `go_on`, `wish` in `sessions.py`; `waysOn` in `providers.js`, `drawQueue` in `chat.js` |
+| A device that switches accounts | `visit` in `server/phone.py`, `may_visit` in `app.py`, `accounts` in `providers.js` |
 | Autocontinue | `carry_on` in `sessions.py`, `.auto` in `chat.js` |
 | Drawer, swipes, holding a finger, the phone keyboard | `web/js/touch.js`, `#scrim` in `app.css` |
 | Phone header and open windows | `drawBar`, `windows` in `main.js` |
@@ -115,12 +120,21 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once. Names here hide the CLI's own.
 - **A skill in the picked list:** `catalog.json`. `starter: true` puts it in the one-click set.
 - **A kind of thing agents send:** a line in `KINDS` in `agents.js` (name, 12 by 12 shape), a colour `.s-name` in `app.css`, and when it applies in `kind` in `agents.py`.
+- **A provider:** a `Bridge` that has `open`, `prompt`, `steer`, `interrupt`, `told`, `asked` and `answer`, then its name in `NAMES` (`config.py`) and its program in `find`, `argv`, `commands` and `_look` in `providers.py`. `tests/fake_provider.py` stands in for it.
 - **A quick ask:** a prompt in `SYSTEM` in `ask.py`.
 
 ## How it works
 
 - Each chat is one `claude -p` process speaking stream-json both ways. It starts on the first message, stops after 20 idle minutes, and resumes from its transcript.
 - Server to client: one WebSocket (`/ws`) with a `ch` field. `store.js` turns messages into events.
+- A chat has a provider and a login (`sessions.provider`, `login`). For Claude its process is the CLI; for the others `Session.proc` is a `Bridge`, an object with the same few members that translates stream-json. So the queue, permissions, limits and autocontinue have one implementation.
+- `lane` is a provider and login as a chat sees it (`claude`, `chatgpt:main`). `sessions.lanes` keeps for each the last event it knows, its thread, model, effort and context numbers. A switch costs no model call: the next message starts with what the new one missed, built from the recorded events, at most 120,000 characters, with the whole record in `DATA/recall`. Coming back resumes the old thread and tells it only what happened since.
+- The makers' own programs do the signing in and hold the tokens. Parachute never reads or passes on one: Google's terms allow another interface around its unmodified program, not the use of its sign-in elsewhere. ChatGPT accounts are separate `CODEX_HOME` folders. Google's sign-in is in the Windows keyring, so there is one.
+- A change of provider or login during a reply waits in `Session.then` for its end. `sessions.fallback` is where a chat goes on by itself when a limit stops it.
+- A message that a limit refused before anything answered it gets an `unsent` event and goes to the front of the queue, where it can be edited. While `limit_until` lies ahead, new messages join it there. "Switch to ChatGPT and go on", typed then, is carried out by `wish`, as nobody can read it.
+- Usage of another provider is booked to its lane in `turns.account`, without a price.
+- A project with folder limits runs only with Claude: nothing else enforces them.
+- Quick asks, summaries and dictation tidying always use Claude.
 - Accounts are separate `CLAUDE_CONFIG_DIR` folders. Changing a chat's account resumes the same transcript with `--allow-account-switch`.
 - One account is in use (`kv.account`), and a chat belongs to one account (`sessions.account`). `Manager.use` changes only what is on show; nothing is stopped. The page knows every chat, so a hidden one can ask for an answer, but lists `myChats()`. Tabs are kept per account in `layout.js` (`use`, `away`), with their views alive. Moving a chat by hand restarts its process on the new account at its next message. Usage is booked to `ran_as`, the account that really answered.
 - A web page tab is a second WebView2 control laid over its tab, in the window's own browser process with a separate profile (`web`), so sites never get Parachute's cookie. It covers anything HTML draws, so it hides while a menu or dialog overlaps it: add new overlays to `OVER` in `web.js`. Hidden tabs are suspended. Claude's window tool cannot open pages on purpose: an address can carry data out without a permission prompt.
@@ -166,8 +180,15 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Asking for plan limits with a process of its own: 0.8 s, 1.1 s of processor time, 190 MB for that moment. A running chat answers without any of it.
 - Scripts and styles for a phone: 550 KB plain, 194 KB compressed, nothing on the next visit.
 
+Codex app-server 0.167 and Antigravity 1.6.7, one run each:
+
+- A switch takes 1 ms. First words after it: ChatGPT 3.5 s (GPT-5.6 Luna, its program starting), back to Claude 1.1 s (Haiku, resumed).
+- Account, limits and models of ChatGPT: about 1 s in a process of its own, no tokens. With plugins and apps off, a chat starts with 12.8k instead of 16.8k tokens.
+
 ## Traps
 
+- With `workspace-write`, Codex still asked for every edit on a PC without its Windows sandbox set up. `codex.py` answers for edits in the chat's folders itself under "accept edits", but not for `.git`, `.claude` and the like, and not for deletions.
+- When a chat switches with its old process alive, `stopping` must be set before anything is sent, or the old provider gets the message (`configure`).
 - Pages are fresh, the server is not: after a Python change the page of a running copy says it was updated (`stale`).
 - iPad Safari calls itself a Mac (`iPad` in `util.js`), and iOS has no `contextmenu` event (`touch.js` makes one).
 - An open page never closes its WebSocket. `hang_up` does, or stopping would wait for it.
@@ -199,11 +220,13 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, cache state, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, a chat going from Claude to ChatGPT and back with its history (real accounts), the provider, model and account menus, held messages and going on elsewhere at a simulated limit, a device switching accounts, cache state, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
 
 Not yet tried for real:
 
 - [ ] A summary after a real 50 idle minutes (the wait was simulated, the rest was real)
+- [ ] A reply from Gemini: the handshake with its program was real, everything after sign-in was tested against a stand-in
+- [ ] A second ChatGPT account, and a real usage limit of any provider
 - [ ] Adding a second account and moving a chat to it
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
 - [ ] Autocontinue after a real usage limit (covered by unit tests)
