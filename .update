@@ -70,6 +70,15 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 79. Fewer tokens: rules, cache state, summaries, /COMPACT (2026-12-31)
+New chats get short rules on saving tokens. Each chat shows how long its cache is warm. A chat over 100k tokens that was idle for 50 minutes gets one
+summary, and after expiry offers to start from it or to continue in full. A model switch in a big chat first says what it costs. `/COMPACT` beside the
+context dial compacts the chat in use. Usage shows cache rebuilds and model calls, counted from this update on. Settings, Chats has a switch for the
+rules and for summaries, and a limit for compacting by itself. The database gains columns and two tables at the first start. Restart Parachute.
+- Files: `server/saving.py`, `server/sessions.py`, `server/db.py`, `server/projects.py`, `server/config.py`, `server/app.py`, `web/js/cache.js`, `web/js/chat.js`, `web/js/main.js`, `web/js/panels.js`, `web/js/slash.js`, `web/js/store.js`, `web/js/util.js`, `web/css/app.css`, `web/index.html`, `tests/test_saving.py`
+- Check: `def rebuild` in `server/saving.py`; `export function cacheOf` in `web/js/cache.js`
+- Commits: `1415a61` `5a0f7e1` `85edc3d` `7d62760`
+
 ### 78. Tabs can be put in order by dragging (2026-12-31)
 A dragged tab follows the mouse and the others make room, as in a browser. Dropped in the bar of another pane, it joins that pane at that place; the box in
 the middle of a pane is gone. The box at an edge has the exact size the tab will get. It is not shown where the move would change nothing or a pane would be
