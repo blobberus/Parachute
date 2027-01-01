@@ -91,10 +91,15 @@ class Limits:
         return next((s for s in self.mgr.open.values() if s.proc and s.proc.returncode is None and s.ran_as == aid and s.ran_on == "claude"
                      and s.status != "starting" and not s.stopping), None)
 
+    def _known(self, aid):
+        """What was read before and still holds: an answer without limits, or none, does not mean that there are none."""
+        return [x for x in self.seen.get(aid, {}).get("limits", []) if (x["resets"] or 0) > time.time()]
+
     async def _one(self, a):
         if s := self._chat(a["id"]):
             try:
-                self.seen[a["id"]] = {"at": time.time(), "limits": tidy(await s.control("get_usage", timeout=10))}
+                rows = tidy(await s.control("get_usage", timeout=10)) or self._known(a["id"])
+                self.seen[a["id"]] = {"at": time.time(), "limits": rows}
                 return
             except (RuntimeError, OSError, ValueError, asyncio.TimeoutError):
                 pass                                           # it ended just now, or is an older CLI
@@ -104,4 +109,4 @@ class Limits:
             if a["id"] == "main" and start.get("models"):
                 self.mgr.learn(start)
         except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as e:
-            self.seen[a["id"]] = {"at": time.time(), "limits": [], "error": str(e) or "Timed out"}
+            self.seen[a["id"]] = {"at": time.time(), "limits": self._known(a["id"]), "error": str(e) or "Timed out"}

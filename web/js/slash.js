@@ -8,7 +8,7 @@ import { openAgents } from './agents.js';
 import { parse, pick } from './theme.js';
 import { useAccount, contextView, parallel, handoff } from './chat.js';
 import { switchModel } from './cache.js';
-import { isClaude, who, laneOf, modelsOf, providerOf, providerItems, loginItems, accounts } from './providers.js';
+import { isClaude, who, laneOf, modelsOf, providerOf, providerItems, loginItems, accounts, lanes, laneName, left } from './providers.js';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const MODES = [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']];
@@ -32,7 +32,7 @@ export const COMMANDS = {
   provider: { hint: 'who answers: Claude, ChatGPT or Gemini (Ctrl+M)', items: r => providerItems(r).filter(Boolean) },
   model: { hint: 'switch this chat’s model', items: models },
   effort: { hint: 'how long it thinks', items: efforts },
-  usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[laneOf(r)], t = todayOf(laneOf(r)); return h('div.sughead', ...(x?.limits || []).map(meter), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
+  usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[laneOf(r)], t = todayOf(laneOf(r)); return h('div.sughead', ...(x?.limits || []).map(meter), ...lanes().filter(k => k !== laneOf(r) && left(k)).map(k => h('small.muted', `${laneName(k)}: ${left(k)}`)), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
     items: r => [{ label: 'Open the usage page', run: () => openPage('usage') }, { label: 'What fills this chat’s context', run: () => contextView(r.id) }] },
   agents: { hint: 'see, send and stop subagents', run: r => openAgents(r.id) },
   agent: { hint: 'send one now: /agent then the job', arg: true, run: async (r, text) => { if (text) await api(`sessions/${r.id}/agents`, { jobs: [{ task: text }] }); openAgents(r.id); if (!text) emit('sendagents', r.id); } },

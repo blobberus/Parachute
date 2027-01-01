@@ -42,6 +42,10 @@ def test_a_running_chat_answers_for_the_limits():
     lim = Limits(mgr)
     asyncio.run(lim._one({"id": "main"}))
     assert asked == ["get_usage"] and lim.seen["main"]["limits"] == []
+    now = [{"name": "5-hour", "used": 4, "resets": time.time() + 99}, {"name": "Weekly", "used": 9, "resets": time.time() - 9}]
+    lim.seen["main"] = {"at": 0, "limits": now}
+    asyncio.run(lim._one({"id": "main"}))
+    assert lim.seen["main"]["limits"] == now[:1]                 # an empty answer leaves what still holds
     chat.proc.returncode = 0
     assert lim._chat("main") is None
 

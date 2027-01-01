@@ -7,7 +7,7 @@ import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
 import { newWeb } from './web.js';
-import { laneOf, laneName, planName } from './providers.js';
+import { laneOf, laneName, planName, left, lanes } from './providers.js';
 import { farList } from './devices.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
 
@@ -98,10 +98,11 @@ export async function past() {
 // ---- drawing ---------------------------------------------------------------
 const use = h('button.usebox', { title: 'Usage (Space u)', onclick: () => { closeSide(); openPage('usage'); } });
 let useQ = 0;
-/** Plan limits of the account in view, always on screen. */
+/** Plan limits, always on screen: in full for the account in view, in a line for each of the others. */
 function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
   const id = laneOf(currentSession()), x = S.limits[id], t = todayOf(id);
-  put(use, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''));
+  put(use, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''),
+    ...lanes().filter(k => k !== id && S.limits[k]).map(k => h('small.uother', { class: (S.limits[k].limits || []).some(l => l.used >= 90) ? 'full' : '' }, h('span', laneName(k)), h('span.muted', left(k) || 'no limits known'))));
 }); }
 let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };
 const chats = h('div.chats'), tree = h('div.tree', { role: 'tree', 'aria-label': 'Files' }), fhead = h('div.fhead');

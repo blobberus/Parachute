@@ -51,7 +51,7 @@ kbd { font: inherit; color: var(--accent-text); display: inline-block; min-width
 .desk #app { padding-top: 0; }
 .pane, .view { background: var(--bg); } #side { background: var(--side, var(--bg)); } #side, .pane { border: var(--bw) var(--bs) var(--edge); border-radius: var(--r); }
 #side { grid-area: side; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-#side header { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; } #side header .logo { width: 22px; height: 22px; }
+#side header { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; } #side header .logo { width: 22px; height: 22px; }
 #side > footer { display: flex; padding: 4px 6px; border-top: 1px dashed var(--edge); }
 .half { flex: 1 1 45%; min-height: 0; overflow: auto; padding: 0 6px 8px; } .half.files { flex-basis: 55%; border-top: 1px dashed var(--edge); padding-top: 4px; display: flex; flex-direction: column; } .tree { overflow: auto; flex: 1; margin: 0 -6px; padding: 0 6px; }
 .dir { color: var(--accent-text); font-weight: 700; padding: 5px 6px 3px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fhead { display: flex; align-items: center; } .fold { display: none; }

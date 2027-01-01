@@ -29,7 +29,7 @@ const sum = (r, k) => r.reduce((s, x) => s + (x[k] || 0), 0);
 
 // ---- usage --------------------------------------------------------------------
 L.register('usage', { icon: 'usage', open(tab, el) {
-  const b = page(el), many = () => S.settings.accounts.length > 1 || ready().length > 1, mine = () => S.settings.accounts.find(a => a.id === S.settings.account)?.name; let days = 30, by = 'output', every = false;
+  const b = page(el), many = () => S.settings.accounts.length > 1 || ready().length > 1, mine = () => S.settings.accounts.find(a => a.id === S.settings.account)?.name; let days = 30, by = 'output', every = true;
   const load = guard(async () => {
     const d = await api('usage?' + q({ days, account: every ? '' : S.settings.account })), all = d.days, today = new Date(), rows = [];
     const key = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
@@ -42,7 +42,7 @@ L.register('usage', { icon: 'usage', open(tab, el) {
     const read = sum(all, 'cache_read'), fresh = sum(all, 'input') + sum(all, 'cache_write'), top = Math.max(...rows.map(r => r[by]), by === 'cost' ? .01 : 1), ask = d.kinds.find(k => k.kind === 'ask');
     const table = (title, list, name) => h('section', h('h2', title), h('table.plain', h('tr', h('th'), h('th.num', 'Tokens out'), h('th.num', 'Cost')), list.map(r => h('tr', h('td', name(r)), h('td.num', num(r.output)), h('td.num', usd(r.cost))))));
     put(b, h('div.row', h('h1', 'Usage'), h('span.grow'), h('div.seg', [7, 30, 90, 0].map(n => h('button', { class: n === days ? 'on' : '', onclick: () => { days = n; load(); } }, n ? n + ' days' : 'All time')))),
-      many() && h('div.seg', [[false, mine()], [true, 'All accounts']].map(([k, n]) => h('button', { class: every === k ? 'on' : '', onclick: () => { every = k; limits(); load(); } }, n))), plan, h('h2', 'Used in Parachute'), h('p.muted', 'At API list prices, which is not what a subscription bills.' + (ready().length > 1 ? ' ChatGPT and Gemini are counted in tokens only, under All accounts.' : '')),
+      plan, h('h2', 'Used in Parachute'), many() && h('div.seg', [[true, 'All accounts'], [false, mine()]].map(([k, n]) => h('button', { class: every === k ? 'on' : '', onclick: () => { every = k; load(); } }, n))), h('p.muted', 'At API list prices, which is not what a subscription bills.' + (ready().length > 1 ? ' ChatGPT and Gemini are counted in tokens only, under All accounts.' : '')),
       h('dl.kpis', [['Tokens out', num(sum(all, 'output'))], ['Cost at list price', usd(sum(all, 'cost'))], ['Input read from cache', read + fresh ? Math.round(100 * read / (read + fresh)) + '%' : '–'], ['Quick asks', ask ? `${ask.n} for ${usd(ask.cost)}` : '0']].map(([k, v]) => h('div', h('dt', k), h('dd', v)))),
       h('div.row', h('div.seg', [['output', 'Tokens out'], ['cost', 'Cost']].map(([k, n]) => h('button', { class: by === k ? 'on' : '', onclick: () => { by = k; load(); } }, n))), h('span.grow'), h('small.muted', `highest ${unit} ` + (by === 'cost' ? usd(top) : num(top)))),
       h('div.bars', { role: 'img', 'aria-label': `${by} per ${unit}` }, rows.map(r => h('i', { title: `${r.day}: ${num(r.output)} tokens out, ${usd(r.cost)}`, style: { height: 100 * r[by] / top + '%' } }))), h('div.row', h('small.muted', rows[0].day), h('span.grow'), h('small.muted', monthly ? 'this month' : 'today')),
@@ -62,7 +62,7 @@ L.register('usage', { icon: 'usage', open(tab, el) {
     return h('section.lane', { class: 'p-' + p }, h('div.lhead', icon(p), h('h3', nameOf(p)), one && (p !== 'claude' || S.settings.accounts.length > 1) ? sub(list[0]) : null),
       list.map(([n, x]) => h('div.lacc', one ? null : h('h4', n, ' ', x?.plan ? h('small.muted', planName(x.plan)) : null), !x ? h('p.muted', h('span.spin'), ' Checking') : x.limits.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')))); };
   const plan = h('section'), limits = () => put(plan, h('div.row', h('h2', 'Plan limits'), h('span.grow'), h('button', { onclick: guard(async e => { e.target.disabled = true; e.target.textContent = 'Checking'; try { await loadLimits(true); } finally { limits(); } }) }, 'Refresh')),
-    ...['claude', ...new Set(Object.keys(S.limits).filter(k => k.includes(':')).map(k => k.split(':')[0]))].map(p => p === 'claude' ? [p, S.settings.accounts.filter(a => every || a.id === S.settings.account).map(a => [a.name, S.limits[a.id]])] : [p, Object.keys(S.limits).filter(k => k.startsWith(p + ':')).map(k => [laneName(k).slice(nameOf(p).length + 2), S.limits[k]])]).filter(x => x[1].length).map(lane),
+    ...['claude', ...new Set(Object.keys(S.limits).filter(k => k.includes(':')).map(k => k.split(':')[0]))].map(p => p === 'claude' ? [p, S.settings.accounts.map(a => [a.name, S.limits[a.id]])] : [p, Object.keys(S.limits).filter(k => k.startsWith(p + ':')).map(k => [laneName(k).slice(nameOf(p).length + 2), S.limits[k]])]).filter(x => x[1].length).map(lane),
     h('p.muted', 'Counts everything on the account, also what is used outside of Parachute. Checking costs no tokens.'));
   const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), off2 = on('limits', limits), off3 = on('account', () => { limits(); load(); }); limits(); load(); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); off3(); } };
 } });
