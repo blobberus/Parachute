@@ -82,8 +82,7 @@ class Codex(Bridge):
             except RuntimeError:                # its record is gone, or nothing was ever said in it
                 self.thread, self.pending = "", self.o["recall"]()
         if not self.thread:
-            t = self.o["tool"]
-            r = await self.call("thread/start", {**start, "dynamicTools": [{"type": "function", "name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"]}]})
+            r = await self.call("thread/start", {**start, "dynamicTools": [{"type": "function", **{k: t[k] for k in ("name", "description", "inputSchema")}} for t in self.o["tools"]]})
             self.thread = r["thread"]["id"]
             self.out({"type": "system", "subtype": "thread", "id": self.thread})
         self.job(self.learn())
@@ -287,8 +286,8 @@ class Codex(Bridge):
     def asked(self, its, k, p):
         agent = p.get("threadId") if p.get("threadId") in self.kids else ""
         if k == "item/tool/call":
-            if p["tool"] == "window":
-                return self.window(its, p["arguments"] or {})
+            if p["tool"] in {t["name"] for t in self.o["tools"]}:
+                return self.own(its, p["tool"], p["arguments"] or {})
             return self.put({"id": its, "result": {"contentItems": [{"type": "inputText", "text": "There is no such tool."}], "success": False}})
         if k == "item/commandExecution/requestApproval":
             name, cmd = command(p.get("command"))

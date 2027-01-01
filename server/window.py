@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from . import notify
+from . import notify, reach
 from .config import NAMES, THEMES, USER_THEMES
 from .files import norm
 
@@ -161,7 +161,7 @@ def call(s, a):
             raise ValueError(f"{MAX_CHATS} chats were already opened in this turn.")
         s.opened += 1
         new = m.parallel(s.id) if what == "parallel_chat" else \
-            m.create(path, row["account"], **{k: row[k] for k in ("provider", "login", "model", "effort", "mode", "lean") if k in row})
+            m.create(path, row["account"], **{k: row[k] for k in ("provider", "login", "model", "effort", "mode", "lean", "reach") if k in row})
         if what == "parallel_chat":              # its history ends with the request to open it, which is now done
             m.db.update(new["id"], seed=BRANCHED)
             m.db.add_event(new["id"], {"t": "notice", "text": "Claude opened this chat. It is told that with its first message."})
@@ -175,6 +175,23 @@ def call(s, a):
     return "Opened."
 
 
+def tools(s):
+    return [TOOL] if s.reach() == "off" else [TOOL, reach.TOOL]
+
+
+def slow(msg):
+    """Whether an answer takes a while, or a click of the user: then `later` gives it."""
+    return msg.get("method") == "tools/call" and "id" in msg and (msg.get("params") or {}).get("name") == reach.NAME
+
+
+async def later(s, msg):
+    try:
+        r = {"content": [{"type": "text", "text": await reach.run(s, msg["params"].get("arguments") or {})}]}
+    except (ValueError, TypeError, OSError) as e:
+        r = {"content": [{"type": "text", "text": str(e)}], "isError": True}
+    return {"jsonrpc": "2.0", "id": msg["id"], "result": r}
+
+
 def reply(s, msg):
     """Answers one MCP message, or None for a notification."""
     k, p = msg.get("method"), msg.get("params") or {}
@@ -183,7 +200,7 @@ def reply(s, msg):
     if k == "initialize":
         r = {"protocolVersion": p.get("protocolVersion"), "capabilities": {"tools": {}}, "serverInfo": {"name": "parachute", "version": "1"}}
     elif k == "tools/list":
-        r = {"tools": [TOOL]}
+        r = {"tools": tools(s)}
     elif k == "tools/call":
         try:
             r = {"content": [{"type": "text", "text": call(s, p.get("arguments") or {})}]}

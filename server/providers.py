@@ -197,5 +197,5 @@ class Providers:
         o = {"argv": self.argv(p, bool(row["lean"])), "env": self.env(p, row["login"]), "cwd": cwd, "model": row["model"], "effort": row["effort"], "mode": row["mode"],
              "thread": here.get("thread") or "", "rules": args[args.index("--append-system-prompt") + 1] if "--append-system-prompt" in args else "",
              "folders": [args[i + 1] for i, a in enumerate(args) if a == "--add-dir"], "skills": [str(r) for r in roots if r.is_dir()],
-             "tool": window.TOOL, "mcp": self.m.mcp_url(s.id), "recall": lambda: s.recall(0)}
+             "tools": window.tools(s), "mcp": self.m.mcp_url(s.id), "recall": lambda: s.recall(0)}
         return await (codex.Codex if p == "chatgpt" else acp.Gemini)(o).spawn()

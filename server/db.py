@@ -64,6 +64,8 @@ class Store:
                         "lanes text default '{}'",                       # what the chat left with each provider it was with
                         "fallback text default ''"):                     # where to go on when a plan limit stops it, as JSON
                 self.run(f"alter table sessions add column {col}")
+        if "reach" not in have:                                          # off, ask or auto, see reach.py; '' is off: a chat from before
+            self.run("alter table sessions add column reach text default ''")
         if "role" not in {r["name"] for r in self.all("pragma table_info(devices)")}:
             self.run("alter table devices add column role text default 'full'")       # full, or view: only looks at chats
             self.run("alter table devices add column account text default ''")        # the one it belongs to, '' for this computer

@@ -36,7 +36,7 @@ def asking(p):
         return flat(q[0].get("question", "Claude has a question")) + (f" (and {len(q) - 1} more)" if len(q) > 1 else "")
     if p["tool"] == "ExitPlanMode":
         return "The plan is ready for you to read."
-    what = i.get("command") or i.get("file_path") or i.get("url") or i.get("description") or ""
+    what = i.get("command") or i.get("file_path") or i.get("url") or i.get("video") or i.get("description") or ""
     return f"Allow {p['tool'].split('__')[-1]}? {flat(str(what), 110)}".strip()
 
 

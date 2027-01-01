@@ -39,6 +39,7 @@ DEFAULTS = {
     "voice_clean": True,
     "keep_running": False,
     "save_tokens": True,                   # new chats are given the rules in saving.py
+    "reach": "off",                        # reading YouTube captions, see reach.py: off, or what new chats start with (ask, auto)
     "summaries": True,                     # write one summary of a big idle chat before its cache expires
     "autocompact": 0,                      # context at which a chat compacts by itself; 0 leaves it to Claude Code
     "notify": {"ask": True, "done": True, "claude": True},     # which kinds of notification to send
@@ -57,7 +58,7 @@ DEFAULTS = {
 
 # Each account keeps its own copy of these. The rest belongs to the computer: folders, pins, the phone link.
 OWN = {"theme", "effects", "pattern", "accent", "colors", "style", "font_size", "model", "effort", "mode", "lean", "autocontinue", "ask_model", "voice_clean",
-       "save_tokens", "summaries", "autocompact", "provider", "models", "login"}
+       "save_tokens", "reach", "summaries", "autocompact", "provider", "models", "login"}
 
 # Built-in tools a lean session keeps. Measured on CLI 2.1.358 with many claude.ai connectors, after
 # three short turns: 23k context tokens with these, 33k with the full set, and 48k without

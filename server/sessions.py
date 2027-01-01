@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 
 from . import images as pictures
-from . import projects, providers, recall, saving, window
+from . import projects, providers, reach, recall, saving, window
 from .notify import Notifier, asking, flat
 from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, PORT, SKILL_PLUGIN, UPLOADS, child_env
 
@@ -75,7 +75,9 @@ class Session:
         self.reader = None
         self.status = "idle"            # idle | starting | working | waiting
         self.turn = False               # the chat itself is working; its background agents may outlast that
+        self.ran_reach = False          # and whether it was given the tool in reach.py
         self.perms = {}                 # request id -> request shown to the user
+        self.consents = {}              # those of Parachute itself: request id -> future
         self.agents = {}                # task id -> running subagent
         self.waiters = {}               # control request id -> future
         self.live = {}                  # content being streamed, for windows that join late
@@ -141,6 +143,12 @@ class Session:
         all_[k] = {a: b for a, b in {**all_.get(k, {}), **f}.items() if b is not None}
         self.m.db.update(self.id, lanes=json.dumps(all_))
 
+    def reach(self, row=None):
+        """off, ask or auto. The setting rules over the chat: turned off there, it is off everywhere at once."""
+        row = row or self.row
+        v = row.get("reach")
+        return v if v in ("ask", "auto") and self.m.db.get("reach", row["account"]) != "off" else "off"
+
     def rules(self, row):
         return saving.RULES if self.m.db.get("save_tokens", row["account"]) else ""
 
@@ -161,7 +169,7 @@ class Session:
     def argv(self, row):
         a = [self.m.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages", "--forward-subagent-text", "--permission-prompt-tool", "stdio",
-             "--mcp-config", json.dumps(window.CONFIG), "--allowedTools", window.NAME,
+             "--mcp-config", json.dumps(window.CONFIG), "--allowedTools", window.NAME if self.reach(row) == "off" else f"{window.NAME},{reach.FULL}",
              "--permission-mode", row["mode"] if row["mode"] in MODES else "manual"]
         if row["model"] and row["model"] != "default":
             a += ["--model", row["model"]]
@@ -192,8 +200,9 @@ class Session:
             if self.proc and self.proc.returncode is None and self.stopping:
                 await self.reader                   # on its way out: a message now needs a new one
             if self.proc and self.proc.returncode is None:
-                # After a switch of account the running process keeps the old one until its work is done.
-                if self.ran_on == lane and (self.ran_as == row["account"] or lane != "claude") or self.status != "idle" or self.agents:
+                # After a switch of account or of web reach the running process keeps the old one until its work is done.
+                same = self.ran_on == lane and (self.ran_as == row["account"] or lane != "claude") and self.ran_reach == (self.reach(row) != "off")
+                if same or self.status != "idle" or self.agents:
                     return
                 await self.stop()
                 await self.reader               # its last words must not land on the new process
@@ -210,7 +219,7 @@ class Session:
             except BaseException:
                 self.set_status("idle")
                 raise
-            self.ran_as, self.ran_on = row["account"], lane
+            self.ran_as, self.ran_on, self.ran_reach = row["account"], lane, self.reach(row) != "off"
             self.reader = asyncio.ensure_future(self.read(self.proc))
             asyncio.ensure_future(self.read_err(self.proc))
             try:
@@ -574,31 +583,59 @@ class Session:
     def request(self, m):
         r, rid = m["request"], m["request_id"]
         if r.get("subtype") == "mcp_message" and r.get("server_name") == "parachute":
-            self.respond(rid, {"mcp_response": window.reply(self, r["message"])})
+            if window.slow(r["message"]):
+                asyncio.ensure_future(self.later(rid, r["message"], self.proc))
+            else:
+                self.respond(rid, {"mcp_response": window.reply(self, r["message"])})
             return
         if r.get("subtype") == "hook_callback":
             self.respond(rid, self.folders(r["input"]))
             return
-        if r.get("subtype") == "can_use_tool" and r["tool_name"] == window.NAME:
+        if r.get("subtype") == "can_use_tool" and r["tool_name"] in (window.NAME, reach.FULL):       # the second asks by itself: consent()
             self.respond(rid, {"behavior": "allow", "updatedInput": r["input"]})
             return
         if r.get("subtype") != "can_use_tool":
             self.write({"type": "control_response", "response": {
                 "subtype": "error", "request_id": rid, "error": "not supported by Parachute"}})
             return
-        self.perms[rid] = {"rid": rid, "tool": r["tool_name"], "input": r["input"],
+        self.put_up({"rid": rid, "tool": r["tool_name"], "input": r["input"],
                            "description": r.get("description", ""),
                            "reason": r.get("decision_reason", ""),
                            "agent": r.get("agent_id") or "",           # the subagent that asks, by its task id
                            "agent_name": self.agents.get(r.get("agent_id"), {}).get("name", ""),
-                           "suggestions": r.get("permission_suggestions") or []}
-        self.m.hub.send(ch="perm", sid=self.id, perm=self.perms[rid])       # first, so the notice knows who asks
+                           "suggestions": r.get("permission_suggestions") or []})
+
+    def put_up(self, p):
+        """Shows the user a request."""
+        self.perms[p["rid"]] = p
+        self.m.hub.send(ch="perm", sid=self.id, perm=p)       # first, so the notice knows who asks
         self.set_status("waiting")
-        self.m.tell(self.id, "ask", asking(self.perms[rid]))
+        self.m.tell(self.id, "ask", asking(p))
+
+    async def later(self, rid, msg, proc):
+        out = await window.later(self, msg)
+        if self.proc is proc and proc.returncode is None:
+            self.respond(rid, {"mcp_response": out})
+
+    async def consent(self, tool, inp):
+        """Asks the user for Parachute itself. Returns "" for yes, else what to tell the model."""
+        rid = uuid.uuid4().hex
+        fut = self.consents[rid] = asyncio.get_running_loop().create_future()
+        self.put_up({"rid": rid, "tool": tool, "input": inp, "description": "", "reason": "", "agent": "", "agent_name": "",
+                     "suggestions": [{"type": "reach"}]})
+        return await fut
+
+    def consented(self, rid, no):
+        """Whether `rid` was a request of Parachute itself, which is then answered."""
+        fut = self.consents.pop(rid, None)
+        if fut and not fut.done():
+            fut.set_result(no)
+        return bool(fut)
 
     def clear_perms(self, which=lambda p: True):
         for rid in [k for k, p in self.perms.items() if which(p)]:
             self.perms.pop(rid)
+            self.consented(rid, "The user stopped this.")
             self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
 
     # ---- user actions ---------------------------------------------------
@@ -702,8 +739,12 @@ class Session:
                 resp["updatedPermissions"] = p["suggestions"]
         else:
             resp = {"behavior": "deny", "message": message or "The user declined this. Ask what they want instead."}
-        self.write({"type": "control_response", "response": {
-            "subtype": "success", "request_id": rid, "response": resp}})
+        if self.consented(rid, resp.get("message", "")):
+            if allow and always:
+                self.m.db.update(self.id, reach="auto")
+                self.m.push_session(self.id)
+        else:
+            self.respond(rid, resp)
         self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
         self.settle()
 
@@ -965,10 +1006,11 @@ class Manager:
             login = "" if p == "claude" else self.providers.usual(p, account)
         model, effort = self.providers.default(p, account)
         lanes = {} if p == "claude" else {f"{p}:{login}": {"on": 1}, "claude": {"new": 1}}
-        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,autocontinue,created,updated,started,provider,login,lanes) "
-                    "values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
+        self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,autocontinue,created,updated,started,provider,login,lanes,reach) "
+                    "values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
                     o.get("model") or here.get("model") or model, o.get("effort") or here.get("effort") or effort, o.get("mode") or g("mode"),
-                    int(o.get("lean", g("lean"))), int(o.get("autocontinue", g("autocontinue"))), now, now, started, p, login, json.dumps(lanes))
+                    int(o.get("lean", g("lean"))), int(o.get("autocontinue", g("autocontinue"))), now, now, started, p, login, json.dumps(lanes),
+                    o["reach"] if o.get("reach") in reach.MODES else "off" if "reach" in o else g("reach"))
         self.push_session(sid)
         return self.view(sid)
 
@@ -1002,7 +1044,7 @@ class Manager:
             p = g("provider")
             p = p if p == "claude" or self.providers.known.get(p, {}).get("ready") else "claude"
             model, effort = self.providers.default(p, self.account)
-            src = {"title": source or "a file", "cwd": cwd, "account": self.account, "provider": p, "login": "", "model": model, "effort": effort, **{k: g(k) for k in ("mode", "lean", "autocontinue")}}
+            src = {"title": source or "a file", "cwd": cwd, "account": self.account, "provider": p, "login": "", "model": model, "effort": effort, **{k: g(k) for k in ("mode", "lean", "autocontinue", "reach")}}
         else:
             src = self.db.one("select * from sessions where id=?", sid)
         if not src:
@@ -1019,7 +1061,7 @@ class Manager:
             elif src["fork_from"]:
                 fork = snapshot(Path(src["fork_from"]), new)
         self.create(src["cwd"], src["account"], f"Parallel: {about}" if src["title"] != "New session" or passage else "New session",
-                    sid=new, provider=src["provider"], login=src["login"], model=src["model"], effort=src["effort"], mode=src["mode"], lean=src["lean"], autocontinue=src["autocontinue"])
+                    sid=new, provider=src["provider"], login=src["login"], model=src["model"], effort=src["effort"], mode=src["mode"], lean=src["lean"], autocontinue=src["autocontinue"], reach=src["reach"])
         if told:
             self.db.update(new, lanes=json.dumps({"claude": {"new": 1}, **({} if src["provider"] == "claude" else {providers.lane(src): {"seq": 0}})}))
         self.db.update(new, fork_from=fork, seed="\n\n".join(x for x in (src["seed"] if keep else "", seed(passage, source, thread)) if x),
@@ -1049,7 +1091,7 @@ class Manager:
             raise ValueError("There is no summary of this chat as it is now.")
         when, path = time.strftime("%Y-%m-%d %H:%M", time.localtime(src["summary_at"])), self.transcript(src)
         new = self.create(src["cwd"], src["account"], f"Continued: {src['title'].removeprefix('Continued: ')}"[:120], **({"model": model} if model else {"provider": src["provider"], "login": src["login"], "model": src["model"]}),
-                          mode=src["mode"], lean=src["lean"], autocontinue=src["autocontinue"])["id"]
+                          mode=src["mode"], lean=src["lean"], autocontinue=src["autocontinue"], reach=src["reach"])["id"]
         self.db.update(new, effort=src["effort"], seed=f"<summary of=\"an earlier chat\" written=\"{when}\">\n{src['summary']}\n</summary>\n"
                        "Carry on from this summary. Its facts were true when it was written." +
                        (f" If something you need is missing, search the full conversation at {path} for it; do not read it whole." if path else ""))

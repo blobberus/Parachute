@@ -77,7 +77,7 @@ class Bridge:
     argv = ()
 
     def __init__(self, o):
-        self.o = o                              # model, effort, mode, cwd, lean, thread, rules, skills, folders, tool, login ...
+        self.o = o                              # model, effort, mode, cwd, lean, thread, rules, skills, folders, tools, login ...
         self.model, self.effort, self.mode = o["model"], o["effort"], o["mode"]
         self.stdin, self.stdout, self.stderr = _In(self.take), _Lines(), _Lines()
         self.returncode, self.p = None, None
@@ -255,13 +255,13 @@ class Bridge:
         self.out({"type": "control_request", "request_id": rid, "request": {
             "subtype": "can_use_tool", "tool_name": tool, "input": inp, "decision_reason": reason, "agent_id": agent, "permission_suggestions": always or []}})
 
-    def window(self, its, args):
-        """Parachute's own tool, answered by the chat."""
+    def own(self, its, name, args):
+        """A tool of Parachute itself, answered by the chat."""
         rid = uuid.uuid4().hex
         self.asks[rid] = (its, "window", {})
         self.out({"type": "control_request", "request_id": rid, "request": {
             "subtype": "mcp_message", "server_name": "parachute",
-            "message": {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "window", "arguments": args}}}})
+            "message": {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}}})
 
     def drop_asks(self):
         """The program no longer waits for these."""

@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, providers, recall, skills, slides, voice, window
+from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, providers, reach, recall, skills, slides, voice, window
 from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
@@ -181,6 +181,8 @@ async def set_settings(req):
     for k, v in b.items():
         if not isinstance(v, type(DEFAULTS[k])) and not (isinstance(v, (int, float)) and isinstance(DEFAULTS[k], int)):
             raise ValueError(f"Wrong type for {k}")
+        if k == "reach" and v not in reach.MODES:
+            raise ValueError("Web reach is off, ask or auto")
         req.app["db"].set(k, v)
     if b.get("peer_control") is False:                         # computers that were using this one stop at once
         for d in req.app["db"].all("select hash from devices where role='view'"):
@@ -377,7 +379,8 @@ async def tool(req):
     m = req.app["mgr"]
     if not hmac.compare_digest(req.match_info["key"], m.key) or req.headers.get("Origin"):
         raise web.HTTPNotFound()
-    r = window.reply(m.get(req.match_info["sid"]), await req.json())
+    s, msg = m.get(req.match_info["sid"]), await req.json()
+    r = await window.later(s, msg) if window.slow(msg) else window.reply(s, msg)
     return json_out(r) if r else web.Response(status=202)
 
 
@@ -394,7 +397,7 @@ async def new_session(req):
     if not cwd.is_dir():
         raise ValueError(f"Folder not found: {cwd}")
     remember_folder(m.db, str(cwd))
-    opts = {k: b[k] for k in ("provider", "login", "model", "effort", "mode", "lean") if k in b}
+    opts = {k: b[k] for k in ("provider", "login", "model", "effort", "mode", "lean", "reach") if k in b}
     return json_out(m.create(cwd, b.get("account") or "", **opts))
 
 
@@ -462,6 +465,10 @@ async def edit_session(req):
         m.db.update(sid, pinned=int(bool(b["pinned"])))
     if "autocontinue" in b:
         m.db.update(sid, autocontinue=int(bool(b["autocontinue"])))
+    if "reach" in b:                                         # its process takes it over at the next message, see start()
+        if b["reach"] not in reach.MODES:
+            raise ValueError("Web reach is off, ask or auto")
+        m.db.update(sid, reach=b["reach"])
     if "archived" in b:
         m.db.update(sid, archived=int(bool(b["archived"])))
         await s.stop()
