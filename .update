@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 95. Phone links use HTTPS once certificates are on (2027-01-01)
+Phones notify and record only over HTTPS. With HTTPS Certificates on in the Tailscale admin console (DNS), opening Settings, Devices adds an HTTPS address on port 8832, and
+"Copy address" and the code for a phone use it. The HTTP address on 8831 stays, so paired phones and computers keep working. A phone paired over HTTP has to scan a new code
+once to get notifications. Until certificates are on, the page says that the link has no HTTPS. Restart Parachute.
+- Files: `server/phone.py`, `server/app.py`, `web/js/devices.js`, `web/js/notify.js`, `tests/test_devices.py`
+- Check: `def secure` in `server/phone.py`
+- Commits: `01f35b0`
+
 ### 94. Phone: sending, the drawer and jumping to a message (2027-01-01)
 Sending a message makes the keyboard let go of the word it was correcting, so its bubble should not stay over the empty box (the order of steps was tested, not a real iPhone).
 A page opened from the drawer, such as Devices under Home Base or "Manage accounts", closes the drawer instead of appearing dimmed behind it, and the two switches at
