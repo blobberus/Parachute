@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 99. Phone notifications reach an iPhone from any PC (2027-01-01)
+On a PC that had never met the root certificate Apple uses, every push to an iPhone was refused and nothing said so. Windows now checks the certificate and fetches a missing root itself.
+A push that fails is written to `server.log`. Run the installer (new package `truststore`) and restart Parachute.
+- Files: `server/notify.py`, `requirements.txt`, `tests/test_notify.py`
+- Check: `truststore` in `server/notify.py` `requirements.txt`
+- Commits: `afef379`
+
 ### 98. Devices: a Remove button, HTTPS links for computers (2027-01-01)
 Every device and computer in Settings, Devices has a "Remove" button. "Copy address" moved to Phones and browsers, as an address alone connects no computer; pasting one now says so in red and
 empties the field. "Let a computer look at this one" gives an HTTPS link where there is one. Removing a computer no longer closes the tabs on screen. Restart Parachute.
