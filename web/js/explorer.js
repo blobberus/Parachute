@@ -8,6 +8,7 @@ import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
 import { newWeb } from './web.js';
 import { laneOf, laneName, planName, left, lanes } from './providers.js';
+import { picking, pickBar, pickRow, pickGroup, pickChats, stopPicking, drawPicks } from './clean.js';
 import { farList } from './devices.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
 
@@ -113,9 +114,11 @@ const tfind = h('input.tfind', { type: 'search', hidden: true, placeholder: 'Fin
   onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); tree.querySelector('.node')?.click(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); findFiles(false); } } });
 export function findFiles(on = tfind.hidden) { tfind.hidden = !on; if (on) { if (!filesOpen()) toggleFiles(true); tfind.focus(); tfind.select(); } else if (tfind.value) { tfind.value = ''; drawTree(); } }
 export function mount() {
-  $('#side').append(h('header', logo(), h('b', 'parachute'), h('span.grow'), ib('search', 'Search everything (Ctrl+K)', () => emit('palette')), ib('plus', 'New', e => newMenu(e.currentTarget)), ib('side', 'Hide this menu and give the chat its room (Ctrl+B)', () => toggleSide(false))),
-    h('div', { id: 'who' }), views(), h('div.half', chats), h('div.half.files', fhead, tfind, tree), use, h('footer', ib('folder', 'Projects (Space P)', () => { closeSide(); emit('openprojects'); }), ib('git', 'Git and GitHub (Space g)', () => { closeSide(); openGit(folder || S.home); }), ib('term', 'Terminal (Space t)', () => { closeSide(); guard(newTerm)(folder || S.home); }), ib('usage', 'Usage (Space u)', () => { closeSide(); openPage('usage'); }), ib('skill', 'Skills', () => { closeSide(); openPage('skills'); }), h('span.grow'), ib('phone', 'Devices (Space d)', () => { closeSide(); openPage('devices'); }), ib('gear', 'Settings', () => { closeSide(); openPage('settings'); })));
-  for (const c of ['rows', 'status', 'projects', 'settings', 'far', 'peers']) on(c, drawChats); on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
+  $('#side').append(h('header', logo(), h('b', 'parachute'), h('span.grow'), ib('search', 'Search everything (Ctrl+K)', () => emit('palette')), ib('plus', 'New', e => newMenu(e.currentTarget)), ib('trash', 'Delete chats: pick them in this list (Space X)', () => picking() ? stopPicking() : pickChats(), 'topick'), ib('side', 'Hide this menu and give the chat its room (Ctrl+B)', () => toggleSide(false))),
+    h('div', { id: 'who' }), views(), h('div.half', chats), pickBar, h('div.half.files', fhead, tfind, tree), use, h('footer', ib('folder', 'Projects (Space P)', () => { closeSide(); emit('openprojects'); }), ib('git', 'Git and GitHub (Space g)', () => { closeSide(); openGit(folder || S.home); }), ib('term', 'Terminal (Space t)', () => { closeSide(); guard(newTerm)(folder || S.home); }), ib('usage', 'Usage (Space u)', () => { closeSide(); openPage('usage'); }), ib('skill', 'Skills', () => { closeSide(); openPage('skills'); }), h('span.grow'), ib('phone', 'Devices (Space d)', () => { closeSide(); openPage('devices'); }), ib('gear', 'Settings', () => { closeSide(); openPage('settings'); })));
+  for (const c of ['rows', 'status', 'projects', 'settings', 'far', 'peers', 'picking']) on(c, drawChats);
+  $('#side').addEventListener('keydown', e => { if (e.key === 'Escape' && picking()) { e.preventDefault(); e.stopPropagation(); stopPicking(); } });
+  on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
   on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(() => { late = true; catchUp(); }, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
   for (const c of ['limits', 'active', 'settings', 'account', 'rows']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
   every(600000, askUse);
@@ -144,11 +147,13 @@ export function group(key, name, list, rows, o = {}) {
 }
 function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() => {
   const at = chats.contains(document.activeElement) && document.activeElement.dataset.fold, back = () => at && chats.querySelector(`[data-fold="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
-  if (S.device) { put(chats, farList(closeSide)); return back(); }
+  if (S.device) { drawPicks([]); put(chats, farList(closeSide)); return back(); }
   const act = L.activeTab(), by = new Map(), all = myChats().sort((a, b) => b.updated - a.updated), pins = all.filter(s => s.pinned);
   for (const s of all) { if (s.pinned) continue; const k = s.cwd.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
+  drawPicks([pins, ...by.values()].flat());
+  if (picking()) { put(chats, pins.length ? group('pinned', 'Pinned', pins, () => pins.map(pickRow)) : null, ...[...by.values()].map(l => group(l[0].cwd, S.projects.find(p => samePath(p.path, l[0].cwd))?.name || base(l[0].cwd), l, () => l.map(pickRow))), all.length ? null : h('p.muted', 'No chats yet.')); return back(); }
   const row = s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, draggable: false, oncontextmenu: e => { e.preventDefault(); menu(e, chatMenu(s)); } },
-    h('button', { title: s.title, onclick: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }); }, onauxclick: e => { if (e.button === 1) L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, h('span.st', s.status === 'waiting' ? '!' : s.status === 'idle' ? '' : h('span.spin')), h('span.t', s.title)),
+    h('button', { title: s.title, onclick: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }); }, onauxclick: e => { if (e.button === 1) L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, mark(s), h('span.t', s.title)),
     h('small', s.status === 'waiting' ? 'needs you' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, chatMenu(s))));
   const proj = p => h('div.sess', { class: act?.kind === 'project' && samePath(act.key, p.path) ? 'on' : '', oncontextmenu: e => { e.preventDefault(); menu(e, projectMenu(p)); } },
     h('button', { title: p.path, onclick: () => { closeSide(); openProject(p); } }, icon('folder'), h('span.t', p.name)), ib('plus', 'New chat in ' + p.name, () => newChat({ cwd: p.path })), ib('more', 'More', e => menu(e.currentTarget, projectMenu(p))));
@@ -159,7 +164,7 @@ function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() =
     ...(all.length ? [...by.values()].map(list => { const cwd = list[0].cwd, p = S.projects.find(p => samePath(p.path, cwd));
       const name = p?.name || base(cwd);
       return group(cwd.toLowerCase(), name, list, () => list.slice(0, 12).map(row), { title: cwd, open: () => p ? openProject(p) : setFolder(cwd), add: ib('plus', 'New chat in ' + name, guard(() => newChat({ cwd }))),
-        menu: () => p ? projectMenu(p) : [{ label: 'New chat here', run: () => newChat({ cwd }) }, { label: 'Make a project with this folder', run: () => createProject([cwd]) }] }); }) : [h('p.muted', 'No chats yet.')]), all.length > 1 ? h('button.link.many', { onclick: () => { closeSide(); emit('pickchats'); } }, 'Select and delete chats') : null);
+        menu: () => p ? projectMenu(p) : [{ label: 'New chat here', run: () => newChat({ cwd }) }, { label: 'Make a project with this folder', run: () => createProject([cwd]) }] }); }) : [h('p.muted', 'No chats yet.')]));
   back();
 }); }
 

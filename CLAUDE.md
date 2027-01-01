@@ -93,7 +93,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | What Claude can open in the window | `server/window.py`, `web/js/remote.js` |
 | Downloading files, what a chat made | `server/made.py`, `save_url` and `MAX_SAVE` in `server/files.py`, `web/js/files.js` |
 | Download buttons in a chat: the row of files under a reply, the arrow on a picture | `maker` in `files.js`, `pics` in `chat.js`, `keep` in `rich.js`; Ctrl+S is `turn` in `keys.js` and `grab` in `viewer.js` |
-| Deleting many chats at once: what can be picked, what "Select all" leaves out | `web/js/clean.js` (`busy`, `kept`) |
+| Picking chats in the sidebar to delete them: what can be picked, what picking several at once leaves out | `web/js/clean.js` (`busy`, `kept`), drawn by `drawChats` in `explorer.js` |
 | Pins | `pinned` in `sessions`, the `pinned_projects` setting, `drawChats` in `explorer.js` |
 | Importing earlier conversations | `server/history.py` |
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
