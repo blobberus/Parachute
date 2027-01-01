@@ -270,7 +270,7 @@ dialog.wins { margin: calc(env(safe-area-inset-top) + 46px) 8px auto auto; width
   /* Side menus stay solid on touch screens of any size, whatever the Clear panes effect does to the panes. */
   #side, .fx-clear #side { background: var(--side, var(--bg)) !important; }
   * { -webkit-tap-highlight-color: transparent; } button, a, summary, label, .tab, .sess { touch-action: manipulation; }
-  button:active, .sess:active, .tab:active { opacity: .55; } .scroll { touch-action: pan-y pinch-zoom; } .scroll :is(pre, .tablewrap) { touch-action: pan-x pan-y pinch-zoom; }
+  button:active, .sess:active, .tab:active { opacity: .55; } #who button:active, .menu button:active { opacity: 1; background: var(--active); } .scroll { touch-action: pan-y pinch-zoom; } .scroll :is(pre, .tablewrap) { touch-action: pan-x pan-y pinch-zoom; }
 }
 /* Screen measurements (title menu on a phone) */
 .measure { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; z-index: 99; padding: 2px 6px; background: rgb(0 0 0 / .78); color: #fff; font-size: 11px; line-height: 1.35; white-space: pre-wrap; pointer-events: none; } .probe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }

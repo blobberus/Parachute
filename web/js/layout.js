@@ -32,6 +32,7 @@ const same = (a, b) => a.kind === b.kind && a.key && String(a.key).toLowerCase()
 /** Opens a tab, or shows it if it is already open. where: 'here' | 'side' | 'right' | 'down' */
 export function open(tab, where = 'here') {
   if (space.includes('~') && !kinds[tab.kind].far) emit('gohome');       // only another computer's chats fit among its tabs
+  if (document.body.classList.contains('side-open')) { document.body.classList.remove('side-open'); emit('side'); }      // the drawer would cover it
   const old = allTabs().find(t => same(t, tab));
   // An empty tab makes way for whatever is opened from it.
   const empty = tab.kind !== 'blank' && activeTab()?.kind === 'blank' ? activeTab() : null; if (empty && (where === 'side' || where === 'down')) where = 'here';

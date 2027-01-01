@@ -86,7 +86,7 @@ function drawBar(waiting) {
       h('b', t?.title || 'Parachute'), h('small', { class: s?.status === 'waiting' ? 'low' : '' }, s && s.status !== 'idle' && s.status !== 'waiting' && chat ? h('span.spin') : null, about)),
     tabs.length > 1 && h('button.hb.wins', { 'aria-label': `Window ${at + 1} of ${tabs.length}. Show all`, onclick: windows }, h('span', String(tabs.length))),
     h('button.hb', { 'aria-label': 'New', onclick: guard(async e => { if (S.device) useDevice(); await newChat(); }), oncontextmenu: e => { e.preventDefault(); newMenu(e.currentTarget); } }, icon('edit')));
-  put($('#who'), deviceSwitch(), accounts().length > 1 || !isClaude(currentSession()) ? accountSwitch() : h('span.muted', S.settings.accounts[0]?.name));
+  if (!$('#who .has-menu')) put($('#who'), deviceSwitch(), accounts().length > 1 || !isClaude(currentSession()) ? accountSwitch() : h('span.muted', S.settings.accounts[0]?.name));
 }
 // Someone new: nothing works until Claude is signed in, so the start screen offers that first.
 let unsigned = false;
