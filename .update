@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 107. The usage box shows the account in use (2027-01-01)
+The box in the sidebar and `/usage` show only the account of the chat in view. While chats of two or more providers are at work at once, the other accounts at work get a line each.
+The Usage page still shows all of them. Reload the page; no restart is needed.
+- Files: `web/js/providers.js`, `web/js/explorer.js`, `web/js/slash.js`
+- Check: `export function alongside` in `web/js/providers.js`
+- Commits: `e49d943`
+
 ### 106. Check for updates in Settings (2027-01-01)
 Settings, Updates asks GitHub for a newer version, lists what is new and installs it. A copy from the ZIP, or one with changes of its own, is updated by an agent in a new chat.
 Nothing is asked of GitHub until the button is pressed. Restart Parachute.
