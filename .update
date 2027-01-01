@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 97. An unpaired computer can connect again (2027-01-01)
+A computer that the other one had unpaired was told to connect again, and then refused as "already connected". Pasting a new link now renews its entry. "Connecting" stays on
+screen until there is an answer, and the reason for a failure is red. Restart Parachute on the computer where the link is pasted.
+- Files: `server/peers.py`, `web/js/devices.js`, `tests/test_devices.py`
+- Check: `same entry, new key` in `server/peers.py`
+- Commits: `553ba47`
+
 ### 96. Web reach: YouTube captions, off by default (2027-01-01)
 Settings, Chats has "Web reach": Off, Ask first or Auto-approve. Once on, a chat can read the captions of a YouTube video, and
 `/reach` changes it for that chat. No sign-in or cookies are used. YouTube sometimes refuses, which the chat then says. The first
