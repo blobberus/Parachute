@@ -103,7 +103,7 @@ class Notifier:
         if not self.db.get("notify").get(kind, True):
             return False
         # Claude's own are sent even while the chat is being read: the user asked for them.
-        if kind != "claude" and any(c.focus and sid in c.watch for c in self.hub.clients.values()):
+        if kind != "claude" and self.hub.looking(sid):
             return False
         row = self.db.one("select title, account from sessions where id=?", sid)
         if not row:

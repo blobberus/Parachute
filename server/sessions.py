@@ -1263,6 +1263,8 @@ class Manager:
         self.hub.send(ch="row", row=self.view(sid))
 
     def tell(self, sid, kind, text):
+        if kind == "done" and not self.hub.looking(sid):
+            self.db.update(sid, unseen=1)
         self.notifier.tell(sid, kind, text)
 
     async def carry_on(self):

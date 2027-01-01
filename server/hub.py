@@ -28,6 +28,10 @@ class Hub:
     def drop(self, ws):
         self.clients.pop(ws, None)
 
+    def looking(self, sid):
+        """Whether the user is looking at this chat on any device."""
+        return any(c.focus and sid in c.watch for c in self.clients.values())
+
     def kick(self, device):
         """Closes a device's connection. It comes back only if it is still paired."""
         for ws, c in list(self.clients.items()):

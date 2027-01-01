@@ -4,7 +4,7 @@
 import { h, api, q, ib, icon, menu, dialog, toast, guard, ago, base, copy, put, home, remote } from './util.js';
 import { S, on, emit, listenHome, seenOf, fetchSeen, forgetSeen } from './store.js';
 import * as L from './layout.js';
-import { chooseFolder, group } from './explorer.js';
+import { chooseFolder, group, mark } from './explorer.js';
 import { openPage } from './panels.js';
 import { local, pushMissing, pushOn, setPush, goHome, goTo } from './notify.js';
 
@@ -108,7 +108,7 @@ export function farList(close) {
   const act = L.activeTab(), by = new Map(), all = [...far.rows.values()].sort((a, b) => b.updated - a.updated);
   for (const s of all) { const k = s.pinned ? '' : s.cwd.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
   const row = s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, oncontextmenu: e => { e.preventDefault(); menu(e, farMenu(s)); } },
-    h('button', { title: s.title, onclick: () => { close(); openFar(s); } }, h('span.st', s.status === 'waiting' ? '!' : s.status === 'idle' ? '' : h('span.spin')), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'asks there' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, farMenu(s))));
+    h('button', { title: s.title, onclick: () => { close(); openFar(s); } }, mark(s), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'asks there' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, farMenu(s))));
   return [h('div.farhead', h('b', deviceName()), h('small.muted', 'View only. Right-click a chat to copy it to yours.'), far.control ? h('button.link', { onclick: () => { const id = S.device; useDevice(); delete roles[id]; useDevice(id); } }, 'It allows full control. Use it') : null, h('button.link', { onclick: () => useDevice() }, `Back to ${HOME}`)),
     far.state && far.state !== 'loading' ? h('p.err', far.state) : null, far.state === 'loading' && !all.length ? h('p.muted', h('span.spin'), ' Connecting') : null,
     ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => group(S.device + '/' + k, k ? base(list[0].cwd) : 'Pinned', list, () => list.slice(0, 30).map(row), { title: k && list[0].cwd })), !all.length && !far.state ? h('p.muted', 'No chats there on this account.') : null];

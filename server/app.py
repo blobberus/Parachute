@@ -1114,6 +1114,8 @@ async def live(req):
                 if b["do"] == "watch":                          # the chats on its screen, none while it is hidden
                     new, c.focus = set(b["sids"]) - c.watch, bool(b.get("focus"))
                     c.watch = set(b["sids"])
+                    if c.focus:
+                        a["mgr"].saw(c.watch, WHO.get())
                     for sid in new:                             # what was written so far of a reply in progress
                         if (s := a["mgr"].open.get(sid)) and s.live and WHO.get() in ("", a["mgr"].owner(sid)):
                             a["hub"].put(ws, c, json.dumps({"ch": "live", "sid": sid, "start": s.live["kind"], "name": s.live["name"],
