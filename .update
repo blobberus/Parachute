@@ -70,6 +70,21 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 93. Phones hear of questions and finished chats more reliably (2027-01-01)
+A Parachute window left in front on the computer no longer keeps the phone silent: after two minutes without mouse or keys it counts as unattended. On the phone, pop-ups
+drop from the top of the page, and what came while the page was in the background shows on return. A second notification of the same chat alerts again. A phone is offered the
+switch once. Notifications while Parachute is closed still need HTTPS (Settings, Devices says what is missing). Reload the page on the computer and the phone; no restart is needed.
+- Files: `web/js/store.js`, `web/js/notify.js`, `web/js/asks.js`, `web/js/main.js`, `web/sw.js`, `web/css/app.css`
+- Check: `function offerPush` in `web/js/notify.js`; `const looking` in `web/js/store.js`
+- Commits: `6bec6de`
+
+### 92. Delete many chats at once (2027-01-01)
+"Select and delete chats" under the chats in the sidebar, "Delete several" in a chat's menu, or Space X. Filter by name, folder or age, tick chats or take all; Shift takes a range.
+Chats at work cannot be picked. "Select all" leaves out pinned chats and those that go on by themselves. Reload the page; no restart is needed.
+- Files: `web/js/clean.js`, `web/js/chat.js`, `web/js/explorer.js`, `web/js/palette.js`, `web/js/main.js`, `web/index.html`, `web/css/app.css`
+- Check: `function pickChats` in `web/js/clean.js`
+- Commits: `59232f9`
+
 ### 91. Always a sign that the model is thinking (2027-01-01)
 From the moment a message is sent, a chat shows a moving "thinking" line whenever nothing else there shows that the model is at work: before its first word, between steps, and
 with models that do not show their thoughts. It works for Claude, ChatGPT and Gemini. Reload the page.
