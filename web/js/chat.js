@@ -60,12 +60,18 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const plusB = ib('plus', 'Add a picture or file', e => attach(e.currentTarget, addPic, [{ label: 'Attach a file', hint: 'any size, sent as its path', run: () => pickAny() },
     !touch.matches && { label: 'Attach a file by its path', hint: 'no copy', run: guard(async () => { const p = await chooseFile(row().cwd); if (p) addPath({ name: base(p), path: p }); }) }, { label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
   const micB = ib('mic', 'Dictate (hold Ctrl+Space, or tap it for hands-free)', () => dictate(input, input._voice())), refbox = h('div.refs'), fbox = h('div.refs');
-  const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; bottom(); } }, '↓ latest');
+  const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; jump(bottom); } }, '↓ latest');
   const box = h('div.composer', perms, offer, queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
-  const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { stick = false; above?.scrollIntoView({ block: 'start' }); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
+  const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { const to = above; stick = false; jump(() => to?.scrollIntoView({ block: 'start' })); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
   let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false; const makes = maker(sid, away);
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
+  /** Goes to a place at once. A flick still rolling would carry the chat on from there. It ends only when the box cannot scroll for a
+      few frames, and what it moved meanwhile is undone. */
+  const jump = go => {
+    if (!touch.matches) return go(); let left = 4; scroller.style.overflow = 'hidden';
+    (function hold() { go(); if (--left) requestAnimationFrame(hold); else scroller.style.overflow = ''; })();
+  };
   list.addEventListener('load', bottom, true);             // a picture, a formula or a graph takes its height late
   let topWas = 0;                                          // only going up counts as leaving the end: late pictures also move it away
   scroller.addEventListener('scroll', () => { const y = scroller.scrollTop, up = y < topWas - 1; topWas = y; if (scroller.scrollHeight - y - scroller.clientHeight < 60) stick = true; else if (up) stick = false; down.hidden = stick; pin(); }, { passive: true });
