@@ -14,6 +14,7 @@ import './asks.js';
 import { accounts, isClaude, laneOf, laneName, left, loginItems, who } from './providers.js';
 import { measure, measuring } from './touch.js';
 import { openFromLink } from './notify.js';
+import './clean.js';
 import './keys.js';
 import { far, deviceSwitch, deviceMenu, useDevice, deviceName, arrive, refused } from './devices.js';
 import { openAgents } from './agents.js';
