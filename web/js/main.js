@@ -13,7 +13,7 @@ import './links.js';
 import './asks.js';
 import { accounts, isClaude, laneOf, laneName, left, loginItems, who } from './providers.js';
 import { measure, measuring } from './touch.js';
-import { openFromLink } from './notify.js';
+import { openFromLink, offerPush } from './notify.js';
 import './clean.js';
 import './keys.js';
 import { far, deviceSwitch, deviceMenu, useDevice, deviceName, arrive, refused } from './devices.js';
@@ -119,7 +119,7 @@ function drawStart(el) {
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result' && !document.hidden) getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
   // The window's own right-click menu is for text: pasting into a box, copying a selection.
   addEventListener('contextmenu', e => { if (window.pywebview && !e.target.closest?.('input, textarea, [contenteditable]') && getSelection().isCollapsed) e.preventDefault(); });
-  openFromLink(); arrive(); if (quick) load().catch(e => remote && refused(e)); if (iPad && !remote && !localStorage.named) api('me', { name: 'iPad' }).then(() => { localStorage.named = 1; }).catch(() => {});
+  openFromLink(); arrive(); setTimeout(() => offerPush(() => openPage('devices')).catch(() => {}), 4000); if (quick) load().catch(e => remote && refused(e)); if (iPad && !remote && !localStorage.named) api('me', { name: 'iPad' }).then(() => { localStorage.named = 1; }).catch(() => {});
   for (const m of [mobile, tablet]) m.addEventListener('change', () => { document.body.classList.remove('side-open'); refresh(); L.render(); drawStatus(); }); on('side', drawStatus);
   // A page loaded in a tab the app opened (a chat link): nothing else to do. Ask before losing work.
   on('active', () => window.pywebview?.api?.dirty?.(L.dirtyTabs()));

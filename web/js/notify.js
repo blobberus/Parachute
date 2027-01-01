@@ -1,8 +1,9 @@
 // Notifications. The server decides whether one is due (server/notify.py); this shows it and opens the chat it is about.
-import { api, home, dialog, toast, guard, h, icon, $, remote } from './util.js';
-import { S, on, mine, keepSeen, forgetSeen, settled } from './store.js';
+import { api, home, dialog, toast, guard, h, icon, $, remote, touch } from './util.js';
+import { S, on, mine, keepSeen, forgetSeen, settled, looking } from './store.js';
 import * as L from './layout.js';
 import { useAccount } from './chat.js';
+import { inSight } from './asks.js';
 
 export const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 // The page is read fresh from the folder, but the server keeps the code it started with. Say so instead of failing oddly.
@@ -23,14 +24,19 @@ export const openChat = guard(async sid => {
   if (!mine(s)) await useAccount(s.account);
   if (mine(s)) { document.body.classList.remove('side-open'); L.open({ kind: 'chat', key: sid, title: s.title }); }
 });
+const late = new Map();            // chat id -> news that came while this phone showed something else
 on('notify', m => {
-  // In front of the app a line in the corner is enough. Requests have their own there already (asks.js).
-  if (document.hasFocus()) {
-    if (m.kind === 'ask' && !m.home) return; if (m.kind === 'claude') native(m);
-    const t = h('button.toast.ask.said', { onclick: () => { t.remove(); openChat(m.sid); } }, icon('chat'), h('span', h('b', m.title), ' ', m.body), h('b', 'Show')); $('#toasts').append(t); setTimeout(() => t.remove(), 9000); return;
-  }
-  native(m);
+  if (looking()) { if (m.kind === 'claude') native(m); return say(m); }
+  if (touch.matches) late.set(m.sid, m); native(m);
 });
+addEventListener('visibilitychange', () => { if (document.hidden) return; const l = [...late.values()]; late.clear(); l.slice(-3).forEach(say); });
+// A phone's link sleeps with it. What ended meanwhile is known once it is back.
+on('ended', ids => { if (touch.matches) for (const id of ids.slice(-3)) say({ kind: 'done', sid: id, title: S.sessions.get(id).title, body: 'ended while you were away.' }); });
+/** In front of the app a line is enough. Requests have their own there already (asks.js), and a chat on screen speaks for itself. */
+function say(m) {
+  if (!m.home && (m.kind === 'ask' || (m.kind === 'done' && inSight(m.sid)))) return;
+  const t = h('button.toast.ask.said', { onclick: () => { t.remove(); openChat(m.sid); } }, icon('chat'), h('span', h('b', m.title), ' ', m.body), h('b', 'Show')); $('#toasts').append(t); setTimeout(() => t.remove(), 9000);
+}
 function native(m) {
   if (!local || !window.Notification || Notification.permission !== 'granted') return;          // a phone gets it by push
   const n = new Notification(m.title, { body: m.body, tag: m.sid, icon: '/icon-512.png' });
@@ -53,4 +59,13 @@ export async function setPush(on) {
   const { key } = await home('push'), reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
   const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
   await home('push', { sub: s.toJSON() }); toast('This device will be told');
+}
+/** Tells a phone once that it can be told things: the switch is under Devices, where nobody looks for it. Asks again when what was missing is there. */
+export async function offerPush(devices) {
+  if (local || !touch.matches) return; const why = pushMissing(), key = why ? 'missing' : 'ready';
+  if (localStorage.pushAsked === key || (!why && (Notification.permission === 'denied' || await pushOn()))) return;
+  const shut = () => { localStorage.pushAsked = key; t.remove(); };
+  const t = h('div.toast.ask', icon('phone'), h('span', why ? 'This phone cannot be told yet when Claude asks or finishes while Parachute is closed.' : 'Get a notification when Claude asks something or finishes, even while Parachute is closed?'),
+    h('button.link', { onclick: guard(async () => { shut(); why ? devices() : await setPush(true); }) }, why ? 'See why' : 'Turn on'), h('button.ib', { 'aria-label': 'Not now', onclick: shut }, icon('x')));
+  $('#toasts').append(t);
 }

@@ -43,7 +43,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Settings, Devices: pairing, links, the Tailscale switch | `devicesPage` in `web/js/devices.js`, `server/phone.py` |
 | Chats of other computers, full control | `server/peers.py`, `far` and `useDevice` in `devices.js`, `receive` in `sessions.py` |
 | Steps folded into one line, the message kept at the top | `fold`, `tally`, `pin` in `chat.js` |
-| Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js` |
+| Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js`; whether someone is looking is `looking` and `stir` in `store.js`, the offer to turn push on is `offerPush` |
 | The "thinking" line while nothing else shows that the model is at work | `wait` in `chat.js`; what a provider announces itself is drawn by `write` |
 | Messages waiting for the turn to end | `next`, `push`, `send`, `enqueue` in `sessions.py`, `drawQueue` in `chat.js` |
 | Claude's questions, the review before they are sent | `web/js/question.js` |
@@ -148,7 +148,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Going to another computer loads the page again, but nothing is waited for. `goTo` (`notify.js`) keeps what is on screen in `sessionStorage` (`keepSeen` in `store.js`), and the next visit draws that in its first frame (`useSeen`), then asks for what is true now. For a computer without a look, `fetchSeen` gets its first screen while the old one stays in view. A look is used once and is dropped when that computer takes full control back. `blocking="render"` in `index.html` keeps the old screen until `main.js` has drawn, so work before its first `await` must stay short.
 - A computer that only looks on can download what a chat there made, and nothing else. `made.py` decides what counts, and each file has a link signed for that file alone (`save_url`), which `/raw-of/` passes on. Never give such a computer a `raw_url`: it opens the whole folder.
 - Words of a reply go only to pages that show the chat (`watch`). Hidden pages watch nothing.
-- `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping.
+- `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping. The page calls itself focused only while someone uses it: after two minutes without mouse or keys it says it is not, so a window left in front does not keep the phone silent.
+- Push needs HTTPS. Without it a phone still shows pop-ups in the open page, and what came or ended while it was away when it is looked at again (`late`, `ended`).
 - A message sent while Claude works waits in `Manager.queue` (table `queue`) and starts a turn of its own; `now=True` writes it to the CLI at once, which reads it after the running command. The queue rests after a stop, an error or a restart. Code that must not wait passes `now=True`.
 - Use `every()` from `util.js` for a repeating job in the page, not `setInterval`: it rests while hidden.
 - Phones and tablets use the same page as the window. A phone shows one tab at a time, whatever the panes are.

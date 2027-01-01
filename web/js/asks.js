@@ -5,7 +5,7 @@ import * as L from './layout.js';
 import { useAccount } from './chat.js';
 
 const shown = new Map(), from = new Map();            // chat id -> its notice, and the agent that asked
-const inSight = sid => { const t = L.allTabs().find(t => t.kind === 'chat' && t.key === sid); return !!t && !!document.querySelector(`.view[data-tab="${t.id}"]:not([hidden])`); };
+export const inSight = sid => { const t = L.allTabs().find(t => t.kind === 'chat' && t.key === sid); return !!t && !!document.querySelector(`.view[data-tab="${t.id}"]:not([hidden])`); };
 const show = async s => { if (!mine(s)) await useAccount(s.account); if (mine(s)) L.open({ kind: 'chat', key: s.id, title: s.title }); };
 const where = s => mine(s) ? '' : ` on ${S.settings.accounts.find(a => a.id === s.account)?.name}`;
 function draw() {

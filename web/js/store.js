@@ -1,5 +1,5 @@
 // App state and the live connection. Modules subscribe with on(channel, fn).
-import { api, home, toast, remote, via } from './util.js';
+import { api, home, toast, remote, via, touch, every } from './util.js';
 
 export const S = { settings: {}, sessions: new Map(), themes: [], projects: [], catalog: { models: [], commands: [] }, limits: {}, today: null, terms: [], peers: [], device: '', home: '', online: false };
 const subs = {};
@@ -10,12 +10,20 @@ export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
 export const mine = s => s?.account === S.settings.account;
 export const myChats = () => [...S.sessions.values()].filter(mine);
 
-for (const e of ['focus', 'blur']) addEventListener(e, () => setTimeout(tell, 50));
 let ws, tries = 0, queue = [], want = [], told = '', heard = 0, timer;
 const sent = new Map();                                 // messages the server has not confirmed: they show as sending, and go again on a new link
+/** Whether the page is in front of someone. A phone may say that it has no focus while it is being read. */
+export const looking = () => !document.hidden && (touch.matches || document.hasFocus());
+// A window left in front on an empty chair must not keep the phone silent: after two minutes without a hand on it, nobody is looking.
+let moved = Date.now(), resting = false;
+const stir = () => { moved = Date.now(); if (resting) { resting = false; tell(); } };
+for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) addEventListener(e, stir, { passive: true, capture: true });
+for (const e of ['focus', 'blur']) addEventListener(e, () => { if (e === 'focus') stir(); setTimeout(tell, 50); });
+addEventListener('visibilitychange', () => document.hidden || stir());
+every(15000, () => { if (!resting && Date.now() - moved > 120000) { resting = true; tell(); } });
 /** Tells the server which chats are on screen. Only those stream word by word, and none while the page is hidden. */
 export function watch(sids) { want = sids; tell(); }
-function tell() { if (S.stale !== false) return; const s = document.hidden ? [] : want, focus = !document.hidden && document.hasFocus(), k = s.join() + focus; if (ws?.readyState !== 1 || k === told) return; told = k; ws.send(JSON.stringify({ do: 'watch', sids: s, focus })); }
+function tell() { if (S.stale !== false) return; const s = document.hidden ? [] : want, focus = looking() && !resting, k = s.join() + focus; if (ws?.readyState !== 1 || k === told) return; told = k; ws.send(JSON.stringify({ do: 'watch', sids: s, focus })); }
 export const unsent = sid => [...sent.values()].filter(x => x.late && x.o.sid === sid).map(x => x.o);
 export function wsSend(o) {
   const open = ws?.readyState === 1;
@@ -86,7 +94,7 @@ export function connect() {
     const again = tries > 0; tries = 0; S.online = true; told = ''; tell(); emit('online');
     for (const m of [...[...sent.values()].map(x => x.o), ...queue.splice(0)]) ws.send(JSON.stringify(m));
     if (S.stale !== false) sent.clear();                 // an older server confirms nothing
-    if (again) { await load().catch(() => {}); emit('resync'); }
+    if (again) { const busy = [...S.sessions.values()].filter(s => s.status !== 'idle').map(s => s.id); await load().catch(() => {}); emit('resync'); emit('ended', busy.filter(id => S.sessions.get(id)?.status === 'idle')); }
   };
   ws.onclose = () => { S.online = false; emit('online'); if (remote) emit('lost'); timer = setTimeout(connect, Math.min(8000, 400 * 2 ** tries++)); };
   ws.onmessage = e => {
