@@ -23,6 +23,11 @@ export const laneOf = r => isClaude(r) ? r?.account || S.settings.account : `${r
 export const laneName = k => { const [p, id] = k.split(':'); return id ? `${nameOf(p)}: ${logins(p).find(x => x.id === id)?.name || 'removed account'}` : S.settings.accounts.find(a => a.id === k)?.name || 'Removed account'; };
 /** Every such place: Claude's accounts, then those of the other providers. */
 export const lanes = () => [...S.settings.accounts.map(a => a.id), ...Object.keys(S.limits).filter(k => k.includes(':'))];
+/** The places besides `id` whose limits matter now: none, unless chats of two or more providers are at work at once. */
+export function alongside(id) {
+  const at = [...S.sessions.values()].filter(s => s.status !== 'idle' || s.agents > 0);
+  return new Set(at.map(providerOf)).size < 2 ? [] : lanes().filter(k => k !== id && S.limits[k] && at.some(s => laneOf(s) === k));
+}
 /** A plan as its maker calls it, with a capital: "plus" is Plus. */
 export const planName = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 export const limitedUntil = r => r?.limit_until * 1000 > Date.now() ? r.limit_until * 1000 : 0;

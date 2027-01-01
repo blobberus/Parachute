@@ -87,7 +87,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
 | What moves between agents on the map, its legend, what a pressed link or card says should pass there | `kind`, `sent` and `gives` in `server/agents.py`, `KINDS`, `wire`, `depart`, `replay`, `flows`, `between` in `agents.js` |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
-| Plan limits | `server/limits.py`, `usebox` in `explorer.js` (the other accounts are `lanes` in `providers.js`), `meter` and `setPace` (the even-pace mark) in `panels.js` |
+| Plan limits | `server/limits.py`, `usebox` in `explorer.js` (other accounts show only while several providers are at work: `alongside` in `providers.js`), `meter` and `setPace` (the even-pace mark) in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py`; the logo inside the app is `logo` in `util.js` and follows the theme |
 | Parallel chats | `Manager.parallel`, `snapshot`, `seed` in `sessions.py`; `parallel`, `chatMenu` in `chat.js`; the card in `ask.js` |
 | Projects, their folder limits, deleting one | `server/projects.py` (`limit`), `delete_project` in `app.py`, `folders()` in `sessions.py`, `web/js/projects.js` |

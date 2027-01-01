@@ -7,7 +7,7 @@ import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
 import { newWeb } from './web.js';
-import { laneOf, laneName, planName, left, lanes } from './providers.js';
+import { laneOf, laneName, planName, left, alongside } from './providers.js';
 import { picking, pickBar, pickRow, pickGroup, pickChats, stopPicking, drawPicks } from './clean.js';
 import { farList } from './devices.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
@@ -99,11 +99,11 @@ export async function past() {
 // ---- drawing ---------------------------------------------------------------
 const use = h('button.usebox', { title: 'Usage (Space u)', onclick: () => { closeSide(); openPage('usage'); } });
 let useQ = 0;
-/** Plan limits, always on screen: in full for the account in view, in a line for each of the others. */
+/** Plan limits, always on screen: in full for the account in view, in a line for others only while several providers are at work. */
 function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
   const id = laneOf(currentSession()), x = S.limits[id], t = todayOf(id);
   put(use, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''),
-    ...lanes().filter(k => k !== id && S.limits[k]).map(k => h('small.uother', { class: (S.limits[k].limits || []).some(l => l.used >= 90) ? 'full' : '' }, h('span', laneName(k)), h('span.muted', left(k) || 'no limits known'))));
+    ...alongside(id).map(k => h('small.uother', { class: (S.limits[k].limits || []).some(l => l.used >= 90) ? 'full' : '' }, h('span', laneName(k)), h('span.muted', left(k) || 'no limits known'))));
 }); }
 let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };
 const chats = h('div.chats'), tree = h('div.tree', { role: 'tree', 'aria-label': 'Files' }), fhead = h('div.fhead');
@@ -120,7 +120,7 @@ export function mount() {
   $('#side').addEventListener('keydown', e => { if (e.key === 'Escape' && picking()) { e.preventDefault(); e.stopPropagation(); stopPicking(); } });
   on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
   on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(() => { late = true; catchUp(); }, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
-  for (const c of ['limits', 'active', 'settings', 'account', 'rows']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
+  for (const c of ['limits', 'active', 'settings', 'account', 'rows', 'status']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
   every(600000, askUse);
   // The file list is read again only while someone can see it.
   const catchUp = () => { if (late && !document.hidden && sideOpen()) { late = false; drawTree(); } };
