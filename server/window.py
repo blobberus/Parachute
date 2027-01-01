@@ -137,6 +137,8 @@ def call(s, a):
         n = m.notifier.tell(s.id, "claude", text)
         if n is False:
             return "Not sent: the user turned off notifications from Claude (Settings, Chats)."
+        if n is None:
+            return "Shown in Parachute, which the user has open in view. No system notification is sent then, on the phone neither."
         return "Sent to the computer" + (f" and {n} phone(s)." if n else ". No phone has notifications on: that is a switch under Devices on the phone.")
     if not m.hub.clients:
         raise ValueError("No Parachute window is open.")

@@ -12,18 +12,27 @@ export const myChats = () => [...S.sessions.values()].filter(mine);
 
 let ws, tries = 0, queue = [], want = [], told = '', heard = 0, timer;
 const sent = new Map();                                 // messages the server has not confirmed: they show as sending, and go again on a new link
-/** Whether the page is in front of someone. A phone may say that it has no focus while it is being read. */
-export const looking = () => !document.hidden && (touch.matches || document.hasFocus());
+let win = null;                                         // what the window last said of itself: {on, idle}, see `viewed` in desktop.py
+/** Whether the page can be seen, in front or beside another program. A browser says so itself (`hidden`), the window has to be asked. */
+export const looking = () => !document.hidden && (touch.matches || !window.pywebview || (win ? win.on : document.hasFocus()));
+/** The same, asked anew. An answer that never comes is not waited for. */
+export async function look() { win = await Promise.race([window.pywebview?.api?.viewed?.(), new Promise(r => setTimeout(r, 1000))]).catch(() => null) || null; return looking(); }
+/** Whether the server (with `home`, the one on this computer while another is on screen) was told that this page is being looked at. */
+export const toldLooking = home => home ? !!toldHome : told.endsWith('true');
+let homeWs, toldHome;
 // A window left in front on an empty chair must not keep the phone silent: after two minutes without a hand on it, nobody is looking.
 let moved = Date.now(), resting = false;
 const stir = () => { moved = Date.now(); if (resting) { resting = false; tell(); } };
 for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) addEventListener(e, stir, { passive: true, capture: true });
-for (const e of ['focus', 'blur']) addEventListener(e, () => { if (e === 'focus') stir(); setTimeout(tell, 50); });
+for (const e of ['focus', 'blur']) addEventListener(e, () => { if (e === 'focus') stir(); setTimeout(() => look().then(tell), 200); });
 addEventListener('visibilitychange', () => document.hidden || stir());
-every(15000, () => { if (!resting && Date.now() - moved > 120000) { resting = true; tell(); } });
+every(15000, async () => { await look(); resting = (win ? win.idle * 1000 : Date.now() - moved) > 120000; tell(); });
 /** Tells the server which chats are on screen. Only those stream word by word, and none while the page is hidden. */
 export function watch(sids) { want = sids; tell(); }
-function tell() { if (S.stale !== false) return; const s = document.hidden ? [] : want, focus = looking() && !resting, k = s.join() + focus; if (ws?.readyState !== 1 || k === told) return; told = k; ws.send(JSON.stringify({ do: 'watch', sids: s, focus })); }
+function tell() {
+  const focus = looking() && !resting; if (homeWs?.readyState === 1 && focus !== toldHome) { toldHome = focus; homeWs.send(JSON.stringify({ do: 'watch', sids: [], focus })); }
+  if (S.stale !== false) return; const s = document.hidden ? [] : want, k = s.join() + focus; if (ws?.readyState !== 1 || k === told) return; told = k; ws.send(JSON.stringify({ do: 'watch', sids: s, focus }));
+}
 export const unsent = sid => [...sent.values()].filter(x => x.late && x.o.sid === sid).map(x => x.o);
 export function wsSend(o) {
   const open = ws?.readyState === 1;
@@ -116,8 +125,8 @@ export function connect() {
 }
 /** While the page works on another computer, news of the chats here still has to reach the user. */
 export function listenHome(n = 0) {
-  const w = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-  w.onopen = () => { n = 0; }; w.onclose = () => setTimeout(listenHome, Math.min(30000, 1000 * 2 ** n), n + 1);
+  const w = homeWs = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  w.onopen = () => { n = 0; toldHome = undefined; tell(); }; w.onclose = () => setTimeout(listenHome, Math.min(30000, 1000 * 2 ** n), n + 1);
   w.onmessage = e => { if (e.data.startsWith('{"ch": "notify"')) emit('notify', { ...JSON.parse(e.data), home: true }); };
 }
 // iOS drops the socket in the background, often without saying so: test it as soon as the app is looked at again.

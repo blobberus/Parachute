@@ -1,6 +1,6 @@
 """Telling the user something while they look elsewhere: a Windows notification from the open window, and push to phones.
 
-Nothing is sent while any device has the chat on screen and in focus. Push needs HTTPS, so Tailscale certificates. Its text
+Nothing is sent about a chat that is being looked at, and no phone is told while any Parachute is: a line in it is enough. Push needs HTTPS, so Tailscale certificates. Its text
 is encrypted for the phone (RFC 8291): Apple, Google or Mozilla carry it but cannot read it."""
 import asyncio
 import base64
@@ -99,24 +99,26 @@ class Notifier:
         self.db, self.hub, self.tasks = db, hub, set()
 
     def tell(self, sid, kind, text):
-        """kind: ask, done, or claude when Claude itself sends one."""
+        """kind: ask, done, or claude when Claude itself sends one. Returns how many phones were told, None when the user is
+        looking at Parachute and reads it there, and False when nothing was sent."""
         if not self.db.get("notify").get(kind, True):
             return False
-        # Claude's own are sent even while the chat is being read: the user asked for them.
+        # Claude's own are shown even while the chat is being read: the user asked for them.
         if kind != "claude" and self.hub.looking(sid):
             return False
         row = self.db.one("select title, account from sessions where id=?", sid)
         if not row:
             return False
         msg = {"sid": sid, "kind": kind, "title": row["title"], "body": text}
-        self.hub.send(ch="notify", **msg)
-        subs = []
-        if kind == "claude" or not any(c.focus for c in self.hub.clients.values()):     # at the computer, its own is enough
-            subs = self.db.all("select hash, push from devices where push<>'' and account=?", row["account"])
-            if subs:
-                t = asyncio.ensure_future(self.push(subs, msg))
-                self.tasks.add(t)
-                t.add_done_callback(self.tasks.discard)
+        seen = any(c.focus and c.account in ("", row["account"]) for c in self.hub.clients.values())
+        self.hub.send(ch="notify", seen=seen, **msg)
+        if seen:
+            return None
+        subs = self.db.all("select hash, push from devices where push<>'' and account=?", row["account"])
+        if subs:
+            t = asyncio.ensure_future(self.push(subs, msg))
+            self.tasks.add(t)
+            t.add_done_callback(self.tasks.discard)
         return len(subs)
 
     async def push(self, subs, msg):

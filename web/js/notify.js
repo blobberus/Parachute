@@ -1,6 +1,6 @@
 // Notifications. The server decides whether one is due (server/notify.py); this shows it and opens the chat it is about.
 import { api, home, dialog, toast, guard, h, icon, $, remote, touch } from './util.js';
-import { S, on, mine, keepSeen, forgetSeen, settled, looking } from './store.js';
+import { S, on, mine, keepSeen, forgetSeen, settled, look, toldLooking } from './store.js';
 import * as L from './layout.js';
 import { useAccount } from './chat.js';
 import { inSight } from './asks.js';
@@ -25,9 +25,10 @@ export const openChat = guard(async sid => {
   if (mine(s)) { document.body.classList.remove('side-open'); L.open({ kind: 'chat', key: sid, title: s.title }); }
 });
 const late = new Map();            // chat id -> news that came while this phone showed something else
-on('notify', m => {
-  if (looking()) { if (m.kind === 'claude') native(m); return say(m); }
-  if (touch.matches) late.set(m.sid, m); native(m);
+on('notify', async m => {
+  if (await look()) return say(m);
+  if (touch.matches) late.set(m.sid, m);
+  if (!m.seen || toldLooking(m.home)) native(m);             // `seen`: some Parachute is being looked at. When that was this one, it is so no longer
 });
 addEventListener('visibilitychange', () => { if (document.hidden) return; const l = [...late.values()]; late.clear(); l.slice(-3).forEach(say); });
 // A phone's link sleeps with it. What ended meanwhile is known once it is back.

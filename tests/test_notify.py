@@ -78,6 +78,7 @@ def test_push_goes_out_only_to_the_accounts_phones(m, chat, monkeypatch):
         await asyncio.sleep(0)
         c.focus = True                                           # at the computer, in another chat
         m.tell(chat.id, "ask", "two")
+        assert m.notifier.tell(chat.id, "claude", "three") is None
         await asyncio.sleep(0)
     asyncio.run(go())
     assert sent == [(["p"], "one")]
@@ -98,10 +99,11 @@ def test_a_push_that_fails_is_logged_without_the_address(m, monkeypatch, capsys)
 
 def test_a_ping_the_user_asked_for_always_comes(m, chat):
     c = m.hub.add("w")
+    assert "No phone" in window.call(chat, {"open": "notify", "message": "x"})
     c.watch, c.focus = {chat.id}, True
-    assert "No phone" in window.call(chat, {"open": "notify", "message": "The **tests** passed"})
-    assert told(c) == ["The tests passed"]
-    for _ in range(window.MAX_NOTES - 1):
+    assert "Shown in Parachute" in window.call(chat, {"open": "notify", "message": "The **tests** passed"})
+    assert told(c) == ["x", "The tests passed"]
+    for _ in range(window.MAX_NOTES - 2):
         window.call(chat, {"open": "notify", "message": "x"})
     with pytest.raises(ValueError):
         window.call(chat, {"open": "notify", "message": "x"})

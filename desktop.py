@@ -117,6 +117,17 @@ class TitleBar:
         FRAME.write_text(json.dumps(self.look))
 
 
+def in_view(hwnd, n=5):
+    """In front, or with at least half of it not covered by other windows."""
+    if not hwnd or win32gui.IsIconic(hwnd) or not win32gui.IsWindowVisible(hwnd):
+        return False
+    if win32gui.GetForegroundWindow() == hwnd:
+        return True
+    x, y, x2, y2 = win32gui.GetWindowRect(hwnd)
+    at = [(x + (x2 - x) * (2 * i + 1) // (2 * n), y + (y2 - y) * (2 * j + 1) // (2 * n)) for i in range(n) for j in range(n)]
+    return 2 * sum(win32gui.GetAncestor(win32gui.WindowFromPoint(p), win32con.GA_ROOT) == hwnd for p in at) >= len(at)
+
+
 class Bridge:
     """The page tells the window when a file has unsaved changes."""
     def __init__(self):
@@ -129,10 +140,16 @@ class Bridge:
     def dirty(self, n):
         self._dirty = int(n)
 
+    def viewed(self):
+        """Whether the window can be seen, in front or beside other programs, and for how many seconds nobody touched the PC.
+        The page cannot tell: a web tab takes the focus from it, and another program beside it does too."""
+        idle = (win32api.GetTickCount() - win32api.GetLastInputInfo()) % 2 ** 32 / 1000
+        return {"on": in_view(self._bar.hwnd), "idle": idle}
+
     def attention(self):
         """Claude needs an answer: flash the taskbar button until the window is looked at."""
         hwnd = self._bar.hwnd
-        if hwnd and win32gui.GetForegroundWindow() != hwnd:
+        if hwnd and not in_view(hwnd):
             win32gui.FlashWindowEx(hwnd, win32con.FLASHW_TRAY | win32con.FLASHW_TIMERNOFG, 0, 0)
 
     def front(self):
