@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 90. Each provider has its own box on the Usage page (2026-12-31)
+Plan limits are grouped by provider. Claude, ChatGPT and Gemini each get a box with a colour from the theme, a mark of their own and bars in that colour; a bar still turns
+yellow from 75% and red from 90%. Several accounts of one provider share its box. The Accounts table carries the same marks. Reload the page.
+- Files: `web/js/panels.js`, `web/js/util.js`, `web/css/app.css`
+- Check: `const lane` in `web/js/panels.js`; `.p-gemini` in `web/css/app.css`
+- Commits: `7fa37c2`
+
 ### 89. The agent map shows things only while they move (2026-12-31)
 The shapes no longer rest on the links: one is seen only on its way from one agent to another. Press a link to see what should pass between the two, each way, and how
 often it has. Pressing an agent or the chat lists what comes in and what goes out. Reload the page. Until Parachute is restarted, a checker is said to owe a finished
