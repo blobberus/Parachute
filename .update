@@ -70,6 +70,19 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 105. No system notification while Parachute is in view (2027-01-01)
+While the window is in front, or at least half of it can be seen beside other programs, news is a line inside it: nothing goes to Windows or a phone, pings from Claude included.
+Close Parachute and open it again: the window itself has new code.
+- Files: `desktop.py`, `server/notify.py`, `server/window.py`, `web/js/store.js`, `web/js/notify.js`, `web/js/panels.js`, `tests/test_notify.py`
+- Check: `def in_view` in `desktop.py`; `toldLooking` in `web/js/store.js`
+- Commits: `02e8f13`
+
+### 104. An open bin while picking, smaller circles (2027-01-01)
+The bin at the top of the sidebar is closed and grey, and opens while chats are picked for deletion. The circles left of the chats are 6 pixels wide. Reload the page.
+- Files: `web/js/util.js`, `web/js/clean.js`, `web/css/app.css`
+- Check: `function drawBin` in `web/js/clean.js`
+- Commits: `1fd196d`
+
 ### 103. Pick the chats to delete in the sidebar (2027-01-01)
 The bin at the top of the sidebar (or Space X, or "Delete several" in a chat's menu) puts a box before every chat there: click the chats, then Delete. Shift takes a range, a
 folder's name takes its chats, and "Select" takes all or those not used for a day, week or month. Replaces the dialog of number 92. Reload the page; no restart is needed.
