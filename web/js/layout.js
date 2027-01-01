@@ -318,7 +318,7 @@ export function use(account, ok) {
   if (!start) viewOf(active?.cur)?.focus?.();              // else what is typed next goes nowhere, or to the single-key shortcuts
 }
 /** Forgets the tabs of a computer that was disconnected. */
-export function forget(s) { const a = away.get(s); away.delete(s); for (const t of leaves(a?.root).flatMap(l => l.tabs)) { const v = views.get(t.id); v?.api?.close?.(); v?.el.remove(); views.delete(t.id); } localStorage.removeItem('parachute-layout@' + s); }
+export function forget(s) { const a = away.get(s); away.delete(s); for (const t of a?.root ? leaves(a.root).flatMap(l => l.tabs) : []) { const v = views.get(t.id); v?.api?.close?.(); v?.el.remove(); views.delete(t.id); } localStorage.removeItem('parachute-layout@' + s); }
 /** Drops tabs whose chat was deleted, archived or moved to another account. */
 export function sweep(ok) {
   const gone = allTabs().filter(t => !ok(t)); if (!gone.length) return;
