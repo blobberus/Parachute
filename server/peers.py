@@ -17,6 +17,7 @@ from yarl import URL
 from . import files, images, made
 from .config import FORKS
 from .db import WHO
+from .phone import SERVE_PORT
 
 routes = web.RouteTableDef()
 ROW = ("id", "title", "cwd", "model", "effort", "created", "updated", "status", "agents", "context", "window",
@@ -25,6 +26,10 @@ HOLD = 25                                        # seconds a question for news s
 HOST = re.compile(r"(https?://(?:[a-z0-9-]+\.)+ts\.net(?::\d+)?)(?:/connect#([\w-]{20,60}))?/?", re.I)     # only a tailnet
 LINK = "On the other computer, open Settings, Devices, press “Let a computer look at this one” and paste the link it shows."
 UUID = r"[0-9a-f-]{36}"
+
+
+class Unreachable(RuntimeError):
+    pass
 
 
 # ---- being looked at --------------------------------------------------------
@@ -158,7 +163,7 @@ class Peers:
                     return None
                 return r.content_type, await r.read()
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            raise RuntimeError("That computer cannot be reached. It may be asleep, or Parachute is closed there.") from e
+            raise Unreachable("That computer cannot be reached. It may be asleep, or Parachute is closed there.") from e
 
     async def connect(self, link):
         link = re.sub(r"\s+", "", link).strip("<>\"'")                 # mail and chat apps break long links
@@ -168,18 +173,26 @@ class Peers:
         if not m:
             raise ValueError("That is not a Parachute link. " + LINK)
         if not m[2]:
-            raise ValueError("That is only the computer's address. " + LINK)
+            raise ValueError("That is only the computer's address, without the one-time code that lets this one in. " + LINK)
         url = m[1].lower()
         if url.split("://")[1] in self.db.get("allowed_hosts"):
             raise ValueError("That link was made on this computer, so it has to be pasted on the other one.")
-        was = self.db.one("select * from peers where url=? and account=?", url, self.db.get("account"))
+        was = next((p for p in self.listing() if URL(p["url"]).host == URL(url).host), None)
         import json
-        _, body = await self.ask(url, "/api/peer/pair", method="POST", json={"code": m[2], "name": socket.gethostname()})
+        pair = {"method": "POST", "json": {"code": m[2], "name": socket.gethostname()}}
+        try:
+            _, body = await self.ask(url, "/api/peer/pair", **pair)
+        except Unreachable:                      # its certificate may not be ready or trusted here; the first address needs none
+            plain = f"http://{URL(url).host}:{SERVE_PORT}"
+            if url == plain or not url.startswith("https"):
+                raise
+            _, body = await self.ask(url := plain, "/api/peer/pair", **pair)
         got = json.loads(body)
         if was:                                  # connected again, as it may have unpaired this one: same entry, new key
-            self.db.run("update peers set token=? where id=?", got["token"], was["id"])
+            old = self.one(was["id"])["token"]
+            self.db.run("update peers set token=?, url=? where id=?", got["token"], url, was["id"])
             try:
-                await self.ask(url, "/api/peer/leave", was["token"], 6, "POST")
+                await self.ask(url, "/api/peer/leave", old, 6, "POST")
             except RuntimeError:
                 pass
             return was["id"]

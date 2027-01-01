@@ -977,7 +977,7 @@ async def device_act(req):
         db.set("allowed_hosts", st["hosts"])
         me = a["mgr"].account
         if b.get("role") == "view":
-            return json_out({"url": f"{st['plain']}/connect#{a['auth'].code('Computer', role='view', account=me)}"})
+            return json_out({"url": f"{st['url']}/connect#{a['auth'].code('Computer', role='view', account=me)}"})
         url = f"{st['url']}/pair?code={a['auth'].code('Phone', account=me)}"
         return json_out({"url": url, "qr": phone.qr(url)})
     if op == "revoke":

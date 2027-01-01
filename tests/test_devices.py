@@ -66,10 +66,27 @@ def test_a_link_broken_over_lines_still_works():
     async def ask(url, *a, json, **k):
         asked.append((url, json["code"]))
         return "", b'{"name": "PC", "token": "t"}'
-    p = peers.Peers(SimpleNamespace(get=lambda k: [] if k == "allowed_hosts" else "main", one=lambda *a: None, run=lambda *a: None))
+    p = peers.Peers(SimpleNamespace(get=lambda k: [] if k == "allowed_hosts" else "main", one=lambda *a: None, all=lambda *a: [], run=lambda *a: None))
     p.ask = ask
     asyncio.run(p.connect(" pc.Tail1.ts.net:8831/connect#" + "a" * 20 + "\n" + "b" * 12))
     assert asked == [("http://pc.tail1.ts.net:8831", "a" * 20 + "b" * 12)]
+
+
+def test_an_https_link_falls_back_and_renews_the_entry_of_that_computer():
+    row, asked, ran = {"id": "p1", "name": "PC", "url": "http://pc.tail1.ts.net:8831", "token": "old", "added": 0}, [], []
+
+    async def ask(url, path, *a, **k):
+        asked.append((url, path))
+        if url.startswith("https"):
+            raise peers.Unreachable("no")
+        return "", b'{"name": "PC", "token": "new"}'
+    p = peers.Peers(SimpleNamespace(get=lambda k: [] if k == "allowed_hosts" else "main", one=lambda *a: row, all=lambda *a: [row],
+                                    run=lambda *a: ran.append(a[1:])))
+    p.ask = ask
+    assert asyncio.run(p.connect("https://pc.tail1.ts.net:8832/connect#" + "a" * 32)) == "p1"
+    first = "http://pc.tail1.ts.net:8831"
+    assert asked == [("https://pc.tail1.ts.net:8832", "/api/peer/pair"), (first, "/api/peer/pair"), (first, "/api/peer/leave")]
+    assert ran == [("new", first, "p1")]
 
 
 def test_full_control_is_the_choice_of_the_computer_looked_at(api, viewer, chat):
