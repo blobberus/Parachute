@@ -56,6 +56,11 @@ def team():
             ran("m1", "tb", 9, "completed", tools=2, summary="I wrote the page and told the planner about it.")]
 
 
+def test_what_should_come_back_from_an_agent():
+    (turn,) = graph(team())
+    assert {a["name"]: a["gives"] for a in turn["agents"]} == {"Builder": "final", "Planner": "final", "Checker": "review"}
+
+
 def test_what_passes_between_agents():
     ev = team() + [*said("m3", 10, "p", "tc", "Final: the page"), *said("m4", 11, "c", "tp", "The title is wrong"),
                    *said("m5", 12, "p", "nobody", "Hello"), *said("m6", 13, "p", "tb", "Lost", ok=False),

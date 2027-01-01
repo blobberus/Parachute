@@ -76,6 +76,7 @@ def graph(events, running=()):
                 "type": i.get("subagent_type") or "general-purpose", "model": i.get("model", ""), "handle": i.get("name", ""),
                 "prompt": i.get("prompt", ""), "status": "running", "start": e["ts"], "end": None, "steps": [],
                 "report": "", "tokens": 0, "tools": 0, "task": "", "background": bool(i.get("run_in_background"))}
+            a["gives"] = "review" if is_role(CHECKER, a) else "final"      # what should come back from it
             if not turn["agents"]:
                 turns.append(turn)
             turn["agents"].append(a)

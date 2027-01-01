@@ -8,9 +8,10 @@ const STATE = { running: 'working', completed: 'done', failed: 'failed', stopped
 const secs = s => s < 60 ? Math.max(0, Math.round(s)) + 's' : Math.floor(s / 60) + 'm ' + Math.round(s % 60) + 's';
 const ns = (t, a) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); return e; };
 
-// What a link carries, as `kind` in server/agents.py names it. Shape and colour both differ, so either is enough.
-const KINDS = { plan: ['Task or plan', 'M1.5 1.5h9v9h-9z'], build: ['Built work', 'M6 1a5 5 0 1 1 0 10a5 5 0 1 1 0-10z'], final: ['Finished result', 'M6 1l5.4 9.8H.6z'],
-  review: ['Review', 'M6 .4L11.6 6 6 11.6.4 6z'], note: ['Message', 'M6 2a4 4 0 1 1 0 8a4 4 0 1 1 0-8z'], fail: ['Failure', 'M2 2l8 8M10 2l-8 8'] };
+// What a link carries, as `kind` in server/agents.py names it: name, shape, what is in it. Shape and colour both differ, so either is enough.
+const KINDS = { plan: ['Task or plan', 'M1.5 1.5h9v9h-9z', 'what to do, and how'], build: ['Built work', 'M6 1a5 5 0 1 1 0 10a5 5 0 1 1 0-10z', 'work so far, to go on with'],
+  final: ['Finished result', 'M6 1l5.4 9.8H.6z', 'finished work, or the report on it'], review: ['Review', 'M6 .4L11.6 6 6 11.6.4 6z', 'what a check of the work found'],
+  note: ['Message', 'M6 2a4 4 0 1 1 0 8a4 4 0 1 1 0-8z', 'a question, an answer or other news'], fail: ['Failure', 'M2 2l8 8M10 2l-8 8', 'why it could not finish'] };
 const shape = k => { const s = ns('svg', { viewBox: '0 0 12 12', class: 'shape s-' + k, 'aria-hidden': 'true' }); s.append(ns('path', { d: KINDS[k][1] })); return s; };
 const FLY = 1400, calm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -40,6 +41,16 @@ L.register('agents', { icon: 'agents', open(tab, el) {
     return { pos, w: Math.max(...[...pos.values()].map(p => p.x)) + W, h: Math.max(H, y - GAPY) };
   }
   const keyOf = (turn, i) => turn.agents[0].id + ':' + i, sentIn = turn => (turn.sent || []).map((x, i) => ({ ...x, id: keyOf(turn, i) })).filter(x => KINDS[x.kind]);
+  /** What each link of a turn is for, whether or not it has passed yet: [{from, to, kind, n}]. A task goes out, a result or a review comes back; the rest is known once it is sent. */
+  function flows(turn) {
+    const has = id => turn.agents.some(a => a.id === id) ? id : null, out = new Map();
+    const add = (from, to, kind, n) => { from = has(from); to = has(to); const k = [from, to, kind].join('>'); if (from !== to) out.set(k, { from, to, kind, n: (out.get(k)?.n || 0) + n }); };
+    for (const a of turn.agents) { add(a.parent, a.id, 'plan', 0); add(a.id, a.parent, a.gives || 'final', 0); }
+    for (const x of sentIn(turn)) { add(x.from, x.to, x.kind, 1); if (x.kind === 'final' && byId(x.to)?.gives === 'review') add(x.to, x.from, 'review', 0); }
+    return [...out.values()];
+  }
+  // What is selected is an agent's id, '~turn' for the chat in that turn, or '~turn|one|other' for the link between two
+  const pair = (me, a, b) => `~${me}|${[a || '', b || ''].sort().join('|')}`, called = id => id && byId(id)?.name || 'the chat';
   /** Whatever is new since the last look sets off along its link. What was there before is only counted. */
   function depart() {
     const ids = turns.filter(t => t.agents.length).flatMap(sentIn).map(x => x.id), t = performance.now();
@@ -59,35 +70,38 @@ L.register('agents', { icon: 'agents', open(tab, el) {
     [W, GAPX] = map.clientWidth < 620 ? [218, 64] : [218, 92]; const room = map.clientWidth - 34; if (room < 100) return; let w = 218;
     for (const t of list) {
       const { pos, w: wide } = lay(t), cols = Math.round((wide - W) / (W + GAPX)) + 1; let need = wide;
-      for (const x of sentIn(t)) { const a = pos.get(x.from), b = pos.get(x.to); if (a && b && a !== b && a.x === b.x) need = Math.max(need, a.x + W + bow(a, b) + 18); }
+      for (const x of sentIn(t)) { const a = pos.get(x.from), b = pos.get(x.to); if (a && b && a !== b && a.x === b.x) need = Math.max(need, a.x + W + bow(a, b) + 8); }
       w = Math.min(w, W - (need - room) / cols);
     }
     W = Math.max(124, Math.floor(w));
   }
   /** The links of a turn: one arrow each way. Between a sender and its agent they run side by side, between two agents of one column they bow out to the right. */
   function wire(turn, pos) {
-    const links = new Map(), has = id => pos.has(id) ? id : null, name = id => id ? byId(id).name : 'the chat'; let far = 0;
+    const links = new Map(), has = id => pos.has(id) ? id : null; let far = 0;
     const link = (from, to, state) => {
       from = has(from); to = has(to); const k = from + '>' + to; if (from === to) return null; if (links.has(k)) return links.get(k);
       const a = pos.get(from), b = pos.get(to), ya = a.y + H / 2, yb = b.y + H / 2, dy = Math.sign(yb - ya); let l;
       if (a.x === b.x) {
-        const out = bow(a, b), x = a.x + W, o = dy < 0 ? 8 : 20, c = x + out / .75; far = Math.max(far, x + out + 18);
-        l = { d: `M${x} ${ya + dy * o}C${c} ${ya + dy * o} ${c} ${yb - dy * o} ${x} ${yb - dy * o}`, x: x + out, y: (ya + yb) / 2, tip: [x, yb - dy * o, -1], up: true };
+        const out = bow(a, b), x = a.x + W, o = dy < 0 ? 8 : 20, c = x + out / .75; far = Math.max(far, x + out + 8);
+        l = { d: `M${x} ${ya + dy * o}C${c} ${ya + dy * o} ${c} ${yb - dy * o} ${x} ${yb - dy * o}`, tip: [x, yb - dy * o, -1] };
       } else {
         const on = b.x > a.x ? 1 : -1, x1 = on > 0 ? a.x + W : a.x, x2 = on > 0 ? b.x : b.x + W, m = (x1 + x2) / 2 + dy * 7, y1 = ya - on * 9, y2 = yb - on * 9;
-        l = { d: `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`, x: m, y: (y1 + y2) / 2, tip: [x2, y2, on] };
+        l = { d: `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`, tip: [x2, y2, on] };
       }
-      links.set(k, Object.assign(l, { state, n: {}, who: `from ${name(from)} to ${name(to)}` })); return l;
+      links.set(k, Object.assign(l, { state, from, to })); return l;
     };
     for (const a of turn.agents) { link(a.parent, a.id, a.status); if (!turn.sent && /completed|failed/.test(a.status)) link(a.id, a.parent, a.status); }
     const t = performance.now(), moving = [];
     for (const x of sentIn(turn)) {
-      const l = link(x.from, x.to, x.kind === 'fail' ? 'failed' : 'back'); if (!l) continue;
-      if (fly.has(x.id)) moving.push(h('div.fly', { style: { 'offset-path': `path("${l.d}")`, 'animation-delay': fly.get(x.id) - t + 'ms', 'animation-duration': FLY + 'ms' } }, shape(x.kind))); else l.n[x.kind] = (l.n[x.kind] || 0) + 1;
+      const l = link(x.from, x.to, x.kind === 'fail' ? 'failed' : 'back'); if (l && fly.has(x.id)) moving.push(h('div.fly', { style: { 'offset-path': `path("${l.d}")`, 'animation-delay': fly.get(x.id) - t + 'ms', 'animation-duration': FLY + 'ms' } }, shape(x.kind)));
     }
-    const lines = [...links.values()].flatMap(l => { const [x, y, on] = l.tip; return [ns('path', { d: l.d, class: 'edge ' + l.state }), ns('path', { d: `M${x - on * 8} ${y - 4}L${x - on * 2} ${y}L${x - on * 8} ${y + 4}`, class: 'tip ' + l.state })]; });
-    const counts = [...links.values()].filter(l => Object.keys(l.n).length).map(l => h('div.carried', { class: l.up ? 'up' : '', style: { left: l.x + 'px', top: l.y + 'px' } }, Object.entries(l.n).map(([k, n]) => h('span', { title: `${KINDS[k][0]}${n > 1 ? `, ${n} times,` : ''} ${l.who}` }, shape(k), n > 1 && String(n)))));
-    return { lines, over: [...counts, ...moving], far };
+    const both = new Map(), me = turn.agents[0].id;      // the two ways between a pair are pressed as one
+    for (const l of links.values()) {
+      const k = pair(me, l.from, l.to), [x, y, on] = l.tip; let g = both.get(k);
+      if (!g) { both.set(k, g = ns('g', { class: 'wire' + (k === sel ? ' on' : '') })); const t = ns('title', {}); t.textContent = `What passes between ${called(l.from)} and ${called(l.to)}`; g.append(t); g.onclick = () => pick(k); }
+      g.append(ns('path', { d: l.d, class: 'hit' }), ns('path', { d: l.d, class: 'edge ' + l.state }), ns('path', { d: `M${x - on * 8} ${y - 4}L${x - on * 2} ${y}L${x - on * 8} ${y + 4}`, class: 'tip ' + l.state }));
+    }
+    return { lines: [...both.values()], over: moving, far };
   }
   function draw() {
     clearTimeout(again); const t = performance.now(), held = 260 - (t - down);
@@ -111,26 +125,39 @@ L.register('agents', { icon: 'agents', open(tab, el) {
           h('i.span', { title: 'When it ran, against the others in this turn' }, h('b', { style: { left: 100 * (a.start - t0) / span + '%', width: Math.max(2, 100 * (e - a.start) / span) + '%' } }))); };
       const me = turn.agents[0].id;
       return h('section.aturn', h('div.row', h('p.muted.grow', { title: turn.prompt }, turn.prompt.startsWith('Use the Agent tool to send') ? 'Agents you sent' : turn.prompt.slice(0, 160)), !calm.matches && turn.sent?.length && h('button', { title: 'Show again what passed between them', data: { id: 'replay:' + me }, onclick: () => replay(turn) }, playing === me ? 'Stop' : 'Replay')), h('div.aflow', { style: { width: w + 'px', height: hh + 'px' } }, svg,
-        h('div.agent.lead', { style: at(null) }, h('span.an', icon('chat'), h('b', S.sessions.get(sid)?.title || 'This chat')), h('small', turn.agents.some(a => a.status === 'running') ? 'waiting for reports' : 'has the reports')), turn.agents.map(card), over));
+        h('button.agent.lead', { class: sel === '~' + me ? 'on' : '', style: at(null), data: { id: '~' + me }, onclick: () => pick('~' + me), 'aria-pressed': String(sel === '~' + me) }, h('span.an', icon('chat'), h('b', S.sessions.get(sid)?.title || 'This chat')), h('small', turn.agents.some(a => a.status === 'running') ? 'waiting for reports' : 'has the reports')), turn.agents.map(card), over));
     }));
     if (focus) map.querySelector(`[data-id="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     if (end || last !== all().at(-1).id) map.scrollTop = map.scrollHeight; last = all().at(-1).id;
   }
   map.onpointerdown = () => { down = performance.now(); };
-  const pick = id => { down = 0; sel = sel === id ? null : id; draw(); detail(); map.querySelector('.agent.on')?.focus({ preventScroll: true }); };
+  const pick = id => { down = 0; sel = sel === id ? null : id; draw(); detail(); (map.querySelector('.agent.on') || map).focus({ preventScroll: true }); };
   map.onkeydown = e => {
     const list = all(), i = list.findIndex(a => a.id === (document.activeElement.dataset.id || sel)), d = { ArrowDown: 1, j: 1, ArrowRight: 1, l: 1, ArrowUp: -1, k: -1, ArrowLeft: -1, h: -1 }[e.key];
     if (d && list.length) { e.preventDefault(); e.stopPropagation(); const a = list[Math.max(0, Math.min(list.length - 1, i + d))]; const b = map.querySelector(`[data-id="${CSS.escape(a.id)}"]`); b?.focus(); b?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
     else if (e.key === 'Escape' && sel) { e.stopPropagation(); pick(sel); }
   };
 
-  // ---- one agent
+  // ---- one agent, the chat, or a link
+  /** One line for each kind of thing: its shape, name and meaning, with whom, and how often so far. */
+  const kindsOf = (list, end) => h('div.flows', Object.keys(KINDS).filter(k => list.some(f => f.kind === k)).map(k => {
+    const at = list.filter(f => f.kind === k), n = at.reduce((s, f) => s + f.n, 0), who = at.map(f => called(f[end]));
+    return h('div', shape(k), h('span', h('b', KINDS[k][0]), ` ${end === 'from' ? 'from' : 'to'} ${who.length > 3 ? who.length + ' agents' : who.join(', ')}: ${KINDS[k][2]}`), h('small.muted', n ? n > 1 ? n + ' times' : 'once' : 'none so far'));
+  }));
+  const inOut = (list, id) => [['Comes in', 'to', 'from'], ['Goes out', 'from', 'to']].flatMap(([name, mine, end]) => { const l = list.filter(f => f[mine] === id); return l.length ? [h('h3', name), kindsOf(l, end)] : []; });
+  function between() {
+    const [me, ...ends] = sel.slice(1).split('|'), turn = turns.find(t => t.agents[0]?.id === me); side.hidden = !turn; if (!turn) return;
+    const list = flows(turn), [a, b] = ends.map(e => e || null);      // the chat sorts first
+    put(side, h('div.row', h('h2', ends.length ? `Between ${called(a)} and ${called(b)}` : S.sessions.get(sid)?.title || 'This chat'), h('span.grow'), ib('x', 'Close', () => pick(sel))),
+      ends.length ? [kindsOf(list.filter(f => f.from === a && f.to === b), 'to'), kindsOf(list.filter(f => f.from === b && f.to === a), 'to')] : inOut(list, null));
+  }
   function detail() {
+    const link = sel?.[0] === '~'; side.classList.toggle('short', !!link); if (link) return between();
     const a = byId(sel); side.hidden = !a; if (!a) return;
     const y = side.scrollTop, msgs = turns.flatMap(t => t.sent ? t.sent.filter(m => m.text) : t.messages).filter(m => m.to === a.id || m.from === a.id), task = a.status === 'running' && a.task && live[a.task];
     put(side, h('div.row', h('h2', a.name), h('span.grow'), asks(a) && h('button.primary', { onclick: () => L.open({ kind: 'chat', key: sid, title: S.sessions.get(sid)?.title || 'Chat' }) }, 'Answer it'), task && h('button', { onclick: guard(async () => { await api(`sessions/${sid}/agents`, { stop: a.task }); toast('Stopping ' + a.name); }) }, 'Stop'),
       a.report && h('button', { onclick: () => { emit('quote', { ref: { label: 'agent ' + a.name, text: a.report } }); } }, 'Refer to this'), ib('x', 'Close', () => pick(a.id))),
-      h('p.muted', [a.type, a.model, STATE[a.status] || a.status, a.background && 'in the background'].filter(Boolean).join(', ')),
+      h('p.muted', [a.type, a.model, STATE[a.status] || a.status, a.background && 'in the background'].filter(Boolean).join(', ')), ...inOut(flows(turns.find(t => t.agents.includes(a))), a.id),
       h('h3', 'What it was asked'), h('p.brief', a.prompt), ...msgs.flatMap(m => [h('h3.sent', m.kind && shape(m.kind), `${m.kind ? KINDS[m.kind]?.[0] : 'Message'} ${m.to === a.id ? 'from' : 'to'} ${byId(m.to === a.id ? m.from : m.to)?.name || 'the chat'}`), h('p.brief', m.text)]),
       h('h3', `Steps ${a.steps.length || ''}`), a.steps.length ? h('div.steps', a.steps.slice(-60).map(s => h('div', h('span.st', { class: s.ok === false ? 'bad' : s.ok ? 'ok' : '' }, s.ok === false ? '✗' : s.ok ? '✓' : '·'), h('b', s.name), h('span.arg', s.arg)))) : h('p.muted', 'None yet.'),
       a.report && h('h3', a.status === 'failed' ? 'What went wrong' : 'What it reported'), a.report && md(h('div.md', { data: { ask: 'the report from ' + a.name, sid } }), a.report, { paths: true })); side.scrollTop = y;

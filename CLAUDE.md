@@ -79,7 +79,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Web pages in a tab, link menu | `webpane.py` (desktop window), `web/js/web.js` |
 | Requests for permission, the notice when a chat is hidden | `request`, `settle`, `clear_perms` in `sessions.py`, `permCard` in `chat.js`, `web/js/asks.js` |
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
-| What moves between agents on the map, its legend | `kind` and `sent` in `server/agents.py`, `KINDS`, `wire`, `depart`, `replay` in `agents.js` |
+| What moves between agents on the map, its legend, what a pressed link or card says should pass there | `kind`, `sent` and `gives` in `server/agents.py`, `KINDS`, `wire`, `depart`, `replay`, `flows`, `between` in `agents.js` |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
 | Plan limits | `server/limits.py`, `usebox` in `explorer.js`, `meter` and `setPace` (the even-pace mark) in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py`; the logo inside the app is `logo` in `util.js` and follows the theme |
@@ -119,7 +119,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **A leader key:** the list in `palette.js`. It then works as Space then key, Alt with key, and alone on the start screen.
 - **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once. Names here hide the CLI's own.
 - **A skill in the picked list:** `catalog.json`. `starter: true` puts it in the one-click set.
-- **A kind of thing agents send:** a line in `KINDS` in `agents.js` (name, 12 by 12 shape), a colour `.s-name` in `app.css`, and when it applies in `kind` in `agents.py`.
+- **A kind of thing agents send:** a line in `KINDS` in `agents.js` (name, 12 by 12 shape, what is in it), a colour `.s-name` in `app.css`, and when it applies in `kind` in `agents.py`.
 - **A provider:** a `Bridge` that has `open`, `prompt`, `steer`, `interrupt`, `told`, `asked` and `answer`, then its name in `NAMES` (`config.py`) and its program in `find`, `argv`, `commands` and `_look` in `providers.py`. `tests/fake_provider.py` stands in for it.
 - **A quick ask:** a prompt in `SYSTEM` in `ask.py`.
 
