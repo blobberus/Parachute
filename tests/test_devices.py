@@ -13,7 +13,7 @@ import pytest
 from aiohttp import ClientSession, web
 from conftest import DATA, PORT, Client
 
-from server import files, peers
+from server import files, peers, phone
 from server.db import WHO, Store
 from server.hub import Hub
 from server.sessions import Manager
@@ -320,3 +320,38 @@ def test_only_what_a_chat_made_can_be_downloaded(api, viewer, chat, tmp_path):
         assert viewer("GET", link.rsplit("/", 1)[0] + "/" + other).status in (400, 403, 404), other
     assert viewer("GET", f"/api/sessions/{chat}/files").status == 403
     assert api("GET", f"/api/file?path={tmp_path}/plan.md".replace("\\", "/")).json["save"] == got["plan.md"]["save"]
+
+
+def test_https_is_added_beside_the_address_devices_already_use(monkeypatch):
+    name, here, tcp, sites, certs = "pc.tail1.ts.net", f"http://127.0.0.1:{phone.PORT}", {}, {}, []
+
+    def ts(*a, **k):
+        if a[0] == "status":
+            return json.dumps({"Self": {"DNSName": name + "."}, "CertDomains": certs or None})
+        if a[1] == "status":
+            return json.dumps({"TCP": tcp, "Web": sites})
+        kind, port = next(x for x in a if x.startswith("--http"))[2:].split("=")
+        if a[-1] == "off":
+            assert tcp.pop(port) == {kind.upper(): True}
+            del sites[f"{name}:{port}"]
+        else:
+            tcp[port], sites[f"{name}:{port}"] = {kind.upper(): True}, {"Handlers": {"/": {"Proxy": a[-1]}}}
+        return ""
+    monkeypatch.setattr(phone, "_ts", ts)
+    st = phone.enable(True)
+    assert st["url"] == st["plain"] == f"http://{name}:8831" and not st["https"] and st["hosts"] == [f"{name}:8831"]
+    certs.append(name)
+    st = phone.secure()
+    assert st["url"] == f"https://{name}:8832" and st["https"] and st["hosts"] == [f"{name}:8831", f"{name}:8832"]
+    assert st["plain"] == f"http://{name}:8831" and tcp["8831"] == {"HTTP": True}
+    certs.clear()
+    assert phone.link()["url"] == f"http://{name}:8831"                      # certificates turned off again
+    assert not phone.enable(False)["on"] and not tcp
+    certs.append(name)
+    tcp["8832"], sites[f"{name}:8832"] = {"HTTPS": True}, {"Handlers": {"/": {"Proxy": "http://127.0.0.1:9"}}}
+    assert phone.enable(True)["url"] == f"http://{name}:8831"                # the port belongs to something else: left alone
+    phone.enable(False)
+    assert list(tcp) == ["8832"]
+    tcp.clear()
+    tcp["8831"], sites[f"{name}:8831"] = {"HTTPS": True}, {"Handlers": {"/": {"Proxy": here}}}
+    assert phone.secure()["url"] == f"https://{name}:8831" and list(tcp) == ["8831"]     # set up by an older version

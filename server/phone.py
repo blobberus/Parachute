@@ -10,6 +10,7 @@ from .config import LAUNCH_KEY, NO_WINDOW, PORT
 
 CODE_LIFE = 300
 SERVE_PORT = 8831
+SECURE_PORT = 8832                               # HTTPS beside it, so that devices paired with the first address keep working
 WINDOW = "Parachute window"
 
 
@@ -107,24 +108,46 @@ def link():
         serve = json.loads(_ts("serve", "status", "--json") or "{}")
     except (RuntimeError, KeyError, ValueError, subprocess.TimeoutExpired) as e:
         return {"available": False, "on": False, "why": str(e)}
-    port = (serve.get("TCP") or {}).get(str(SERVE_PORT)) or {}
-    host = f"{name}:{SERVE_PORT}"
-    return {"available": bool(name), "url": f"{'https' if port.get('HTTPS') else 'http'}://{host}",
+    tcp, sites = serve.get("TCP") or {}, serve.get("Web") or {}
+
+    def ours(n):
+        return (((sites.get(f"{name}:{n}") or {}).get("Handlers") or {}).get("/") or {}).get("Proxy") == f"http://127.0.0.1:{PORT}"
+    first = (tcp.get(str(SERVE_PORT)) or {}).get("HTTPS", False)
+    second = not first and (tcp.get(str(SECURE_PORT)) or {}).get("HTTPS", False) and ours(SECURE_PORT)
+    certs, on = bool(st.get("CertDomains")), str(SERVE_PORT) in tcp
+    plain = f"{'https' if first else 'http'}://{name}:{SERVE_PORT}"
+    use = bool(on and second and certs)          # without certificates the second address answers nobody
+    host = f"{name}:{SECURE_PORT if use else SERVE_PORT}"
+    return {"available": bool(name), "url": f"https://{host}" if use else plain, "plain": plain,
             "others": {p["DNSName"].rstrip("."): bool(p.get("Online")) for p in (st.get("Peer") or {}).values() if p.get("DNSName")},
-            "on": str(SERVE_PORT) in (serve.get("TCP") or {}),
-            "host": host, "https": port.get("HTTPS", False),
-            "certs": bool(st.get("CertDomains"))}
+            "on": on, "host": host, "hosts": [f"{name}:{SERVE_PORT}"] + [f"{name}:{SECURE_PORT}"] * bool(second) if on else [],
+            "https": first or use, "certs": certs, "second": bool(second),
+            "can_secure": on and certs and not first and not second and ours(SERVE_PORT) and str(SECURE_PORT) not in tcp}
+
+
+def secure():
+    """The link, with its HTTPS address added once the tailnet has certificates. Phones notify and record on HTTPS only."""
+    st = link()
+    if not st.get("can_secure"):
+        return st
+    try:
+        _ts("serve", "--bg", f"--https={SECURE_PORT}", f"http://127.0.0.1:{PORT}")
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return {**st, "note": f"Tailscale could not add the HTTPS address: {e}"}
+    return link()
 
 
 def enable(on):
     """Serve inside the tailnet only (never Funnel). Other Tailscale routes are left alone."""
     st = link()
-    if on:
-        kind = "https" if st.get("certs") else "http"        # browsers allow the microphone on https only
-        _ts("serve", "--bg", f"--{kind}={SERVE_PORT}", f"http://127.0.0.1:{PORT}")
-    elif st.get("on"):
-        _ts("serve", f"--{'https' if st.get('https') else 'http'}={SERVE_PORT}", "off")
-    return link()
+    if on and not st.get("on"):
+        _ts("serve", "--bg", f"--http={SERVE_PORT}", f"http://127.0.0.1:{PORT}")
+    elif not on:
+        if st.get("second"):
+            _ts("serve", f"--https={SECURE_PORT}", "off")
+        if st.get("on"):
+            _ts("serve", f"--{st['plain'].split(':')[0]}={SERVE_PORT}", "off")
+    return secure() if on else link()
 
 
 def qr(text):

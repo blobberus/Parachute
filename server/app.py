@@ -945,7 +945,9 @@ async def name_me(req):
 async def devices(req):
     """Paired phones and computers, the other computers this one looks at, and the link that carries both."""
     a, me = req.app, WHO.get()
-    link = await off(phone.link)
+    link = await off(phone.secure)
+    if link.get("on") and set(link["hosts"]) != set(a["db"].get("allowed_hosts")):
+        a["db"].set("allowed_hosts", link["hosts"])
     there = link.pop("others", {})
     return json_out({"link": link, "me": req["device"]["hash"],
                      "peers": [{**p, "online": there.get(urlsplit(p["url"]).hostname, False)} for p in a["peers"].listing()],
@@ -959,16 +961,16 @@ async def device_act(req):
     op, db = b["op"], a["db"]
     if op == "link":
         st = await off(phone.enable, bool(b["on"]))
-        db.set("allowed_hosts", [st["host"]] if st.get("on") else [])
+        db.set("allowed_hosts", st.get("hosts", []))
         return json_out(st)
     if op == "code":
-        st = await off(phone.link)
+        st = await off(phone.secure)
         if not st.get("on"):
             raise ValueError("Turn on the link first.")
-        db.set("allowed_hosts", [st["host"]])
+        db.set("allowed_hosts", st["hosts"])
         me = a["mgr"].account
         if b.get("role") == "view":
-            return json_out({"url": f"{st['url']}/connect#{a['auth'].code('Computer', role='view', account=me)}"})
+            return json_out({"url": f"{st['plain']}/connect#{a['auth'].code('Computer', role='view', account=me)}"})
         url = f"{st['url']}/pair?code={a['auth'].code('Phone', account=me)}"
         return json_out({"url": url, "qr": phone.qr(url)})
     if op == "revoke":

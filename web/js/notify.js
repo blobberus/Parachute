@@ -50,7 +50,7 @@ export const openFromLink = () => {
 
 // ---- on a phone ---------------------------------------------------------------
 /** '' when this device can turn push on, otherwise what is missing. */
-export const pushMissing = () => !isSecureContext ? 'Notifications on a phone need HTTPS: turn on HTTPS Certificates in the Tailscale admin console under DNS, then turn the site off and on under Devices on the computer.'
+export const pushMissing = () => !isSecureContext ? 'Notifications on a phone need HTTPS: turn on HTTPS Certificates in the Tailscale admin console under DNS. Then, on the computer, open Settings, Devices, press “Connect a phone or iPad” and scan the new code: its address starts with https.'
   : !('serviceWorker' in navigator) || !window.PushManager ? 'On an iPhone, add Parachute to the Home Screen first (Share, Add to Home Screen) and open it from there.' : '';
 export const pushOn = async () => !pushMissing() && !!await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
 export async function setPush(on) {
