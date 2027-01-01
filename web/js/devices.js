@@ -148,7 +148,8 @@ export function devicesPage(b) {
     let id, value = '', text = 'On the other computer, open Settings, Devices and press “Let a computer look at this one”. Paste its link here within 5 minutes.';
     while (!id) {
       const r = await dialog({ title: 'Connect a computer', text, fields: [{ name: 'l', label: 'Link', value, placeholder: 'http://name.tailnet.ts.net:8831/connect#…' }], ok: 'Connect' }); if (!r?.l) return;
-      toast('Connecting'); try { ({ id } = await act({ op: 'connect', link: value = r.l })); } catch (e) { text = e.message; }
+      const wait = h('div.toast', { role: 'status' }, h('span.spin'), ' Connecting. This can take 20 seconds.'); document.getElementById('toasts').append(wait);
+      try { ({ id } = await act({ op: 'connect', link: value = r.l })); } catch (e) { text = h('b.err', { role: 'alert' }, 'Not connected. ' + e.message); } finally { wait.remove(); }
     } 
     toast('Connected'); S.peers = d.peers; emit('peers'); useDevice(id);
   });

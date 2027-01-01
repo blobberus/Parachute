@@ -172,11 +172,17 @@ class Peers:
         url = m[1].lower()
         if url.split("://")[1] in self.db.get("allowed_hosts"):
             raise ValueError("That link was made on this computer, so it has to be pasted on the other one.")
-        if self.db.one("select 1 x from peers where url=? and account=?", url, self.db.get("account")):
-            raise ValueError("That computer is already connected.")
+        was = self.db.one("select * from peers where url=? and account=?", url, self.db.get("account"))
         import json
         _, body = await self.ask(url, "/api/peer/pair", method="POST", json={"code": m[2], "name": socket.gethostname()})
         got = json.loads(body)
+        if was:                                  # connected again, as it may have unpaired this one: same entry, new key
+            self.db.run("update peers set token=? where id=?", got["token"], was["id"])
+            try:
+                await self.ask(url, "/api/peer/leave", was["token"], 6, "POST")
+            except RuntimeError:
+                pass
+            return was["id"]
         pid = uuid.uuid4().hex[:8]
         self.db.run("insert into peers values(?,?,?,?,?,strftime('%s','now'))", pid, str(got["name"])[:60], url,
                     got["token"], self.db.get("account"))

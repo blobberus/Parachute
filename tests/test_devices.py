@@ -208,8 +208,14 @@ def test_look_and_copy(api, code, here, tmp_path, monkeypatch):
         app = web.Application()
         app["peers"], app["mgr"] = here.peers, here.mgr
         pid = await here.peers.connect(f"http://127.0.0.1:{PORT}/connect#{code(role='view')}")
-        with pytest.raises(ValueError):
-            await here.peers.connect(f"http://127.0.0.1:{PORT}/connect#{code(role='view')}")
+        for unpaired in (False, True):                        # connecting again gives a new key, even after being unpaired there
+            old = here.peers.one(pid)["token"]
+            if unpaired:
+                await here.peers.ask(f"http://127.0.0.1:{PORT}", "/api/peer/leave", old, method="POST")
+            assert await here.peers.connect(f"http://127.0.0.1:{PORT}/connect#{code(role='view')}") == pid
+            assert len(here.peers.listing()) == 1 and here.peers.one(pid)["token"] != old
+            with pytest.raises(RuntimeError, match="unpaired"):
+                await here.peers.ask(f"http://127.0.0.1:{PORT}", "/api/peer/role", old)
         req = lambda **k: SimpleNamespace(app=app, match_info={"peer": pid, **k}, query={})
         got = json.loads((await peers.look(req(what="news"))).body)
         assert "Tides" in [r["title"] for r in got["chats"]]
