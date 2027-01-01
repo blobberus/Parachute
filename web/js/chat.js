@@ -1,5 +1,5 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
-import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, every, mobile, touch, put, via, remote } from './util.js';
+import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, every, mobile, touch, put, via, remote, clearBox } from './util.js';
 import { S, on, emit, wsSend, unsent, load, seenChat } from './store.js';
 import { words } from './math.js';
 import * as L from './layout.js';
@@ -260,7 +260,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     if (!images.length && !refs.length && !paths.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
     const text = [input.value.trim(), paths.map(f => 'Attached file: ' + f.path).join('\n')].filter(Boolean).join('\n\n'), busy = row().status && row().status !== 'idle';
     if (!text && !images.length && !refs.length) { if (row().queue?.length && (now || !busy)) pushOut(); else if (busy && !now) wsSend({ do: 'interrupt', sid }); return; }
-    wsSend({ do: 'send', sid, text, now, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; paths = []; put(thumbs); put(refbox); put(fbox); input.value = ''; hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
+    wsSend({ do: 'send', sid, text, now, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; paths = []; put(thumbs); put(refbox); put(fbox); clearBox(input); hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
   }
   sendB.onclick = () => submit();
   input.value = localStorage.getItem('draft-' + sid) || '';
@@ -287,7 +287,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   input._mirror = () => { const c = getComputedStyle(input), m = h('div', { style: { position: 'absolute', visibility: 'hidden', 'white-space': 'pre-wrap', 'overflow-wrap': 'break-word', width: input.clientWidth + 'px', font: c.font, 'line-height': c.lineHeight, padding: c.padding } }, input.value.slice(0, input.selectionEnd)), s = h('span', '\u200b'); m.append(s); document.body.append(m); const b = input.getBoundingClientRect(), r = { left: b.left + s.offsetLeft, top: b.top + s.offsetTop - input.scrollTop, width: 2, height: s.offsetHeight }; m.remove(); return { ...r, right: r.left + 2, bottom: r.top + r.height }; };
 
   let sq = 0;
-  const ctx = { row: () => ({ ...row(), id: sid }), set: t => { input.value = t; input.focus(); grow(); suggest(); draw(); }, done: () => { input.value = ''; localStorage.removeItem('draft-' + sid); sug.hidden = true; input.focus(); grow(); draw(); } };
+  const ctx = { row: () => ({ ...row(), id: sid }), set: t => { input.value = t; input.focus(); grow(); suggest(); draw(); }, done: () => { clearBox(input); localStorage.removeItem('draft-' + sid); sug.hidden = true; input.focus(); grow(); draw(); } };
   async function suggest() {
     const at = input.selectionEnd, before = input.value.slice(0, at), c = before.match(/^\/([\w:-]*)$/), f = before.match(/(?:^|\s)@([\w./\\-]*)$/), my = ++sq;
     let items = [];

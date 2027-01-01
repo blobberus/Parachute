@@ -1,5 +1,5 @@
 // Highlight anything, ask about it, or have it rewritten, without spending the main conversation.
-import { $, h, api, toast, guard, md, via, ib, usd, num, copy, change, diffView, touch } from './util.js';
+import { $, h, api, toast, guard, md, via, ib, usd, num, copy, change, diffView, touch, clearBox } from './util.js';
 import { S, emit, on } from './store.js';
 import * as L from './layout.js';
 import { parallel, currentSession } from './chat.js';
@@ -82,7 +82,7 @@ export function openCard(ctx, first, kind = 'explain') {
   }
   const go = guard(async question => {
     question = question.trim(); if (!question || busy) return;
-    busy = true; input.value = ''; const out = h('div.md.live', h('span.spin')); log.append(h('p.q', question), out);
+    busy = true; clearBox(input); const out = h('div.md.live', h('span.spin')); log.append(h('p.q', question), out);
     try {
       const body = { kind, text: ctx.text, question, source: ctx.source, sid: ctx.sid, account: S.sessions.get(ctx.sid)?.account, history: kind === 'edit' ? [] : history };
       if (kind === 'edit' || !useChat) body.context = ctx.context?.(); if (useChat) body.side = ctx.sid;

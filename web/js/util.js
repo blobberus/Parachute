@@ -172,6 +172,13 @@ export async function copy(s) {
   toast('Copied');
 }
 
+/** Empties a text box after sending. A phone's keyboard leaves the word it was correcting floating over the box unless the box
+    lets go of the focus first. Taking it back at once keeps the keyboard up. */
+export function clearBox(box) {
+  const held = touch.matches && document.activeElement === box;
+  if (held) box.blur(); box.value = ''; if (held) box.focus({ preventScroll: true });
+}
+
 // ---- menus and dialogs -------------------------------------------------------
 let openMenu, openAt, shut;                              // the menu, the button it hangs from, and a button that just closed its own
 export function closeMenu() { openMenu?.remove(); openAt?.classList.remove('has-menu'); openMenu = openAt = null; }
