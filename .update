@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 106. Check for updates in Settings (2027-01-01)
+Settings, Updates asks GitHub for a newer version, lists what is new and installs it. A copy from the ZIP, or one with changes of its own, is updated by an agent in a new chat.
+Nothing is asked of GitHub until the button is pressed. Restart Parachute.
+- Files: `server/update.py`, `server/app.py`, `server/window.py`, `web/js/update.js`, `web/js/panels.js`, `web/js/notify.js`, `web/js/explorer.js`, `web/index.html`, `web/css/app.css`, `tests/test_updates.py`
+- Check: `async def install` in `server/update.py`; `export function updates` in `web/js/update.js`
+- Commits: `ac084c2`
+
 ### 105. No system notification while Parachute is in view (2027-01-01)
 While the window is in front, or at least half of it can be seen beside other programs, news is a line inside it: nothing goes to Windows or a phone, pings from Claude included.
 Close Parachute and open it again: the window itself has new code.
