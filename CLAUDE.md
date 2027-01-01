@@ -53,6 +53,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | What a provider is told of a chat it was not in | `server/recall.py`, `missed` in `sessions.py` |
 | At a usage limit: messages sent back to wait, going on elsewhere | `hold`, `cut`, `go_on`, `wish` in `sessions.py`; `waysOn` in `providers.js`, `drawQueue` in `chat.js` |
 | A device that switches accounts | `visit` in `server/phone.py`, `may_visit` in `app.py`, `accounts` in `providers.js` |
+| `/clear` and `/recover` | `Manager.clear`, `recover`, `forget_cleared` (deletes what was cleared at the next message) and `KEEP` in `sessions.py`; `clearing` in `slash.js`, `swapped` in `chat.js` |
+| The marks left of a chat: a full circle for a new reply, a hollow one for a question | `mark` in `explorer.js`; `unseen` is set by `Manager.tell` and ended by `saw` in `sessions.py` |
 | Autocontinue | `carry_on` in `sessions.py`, `.auto` in `chat.js` |
 | Drawer, swipes, holding a finger, the phone keyboard | `web/js/touch.js`, `#scrim` in `app.css` |
 | Phone header and open windows | `drawBar`, `windows` in `main.js` |
@@ -154,6 +156,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Push is sent with Windows' own certificate check (`truststore`): Python's knows only the roots this PC has used, and Apple's is often not among them. A push that fails is a `push to` line in `server.log`.
 - Push needs HTTPS. Without it a phone still shows pop-ups in the open page, and what came or ended while it was away when it is looked at again (`late`, `ended`).
 - A message sent while Claude works waits in `Manager.queue` (table `queue`) and starts a turn of its own; `now=True` writes it to the CLI at once, which reads it after the running command. The queue rests after a stop, an error or a restart. Code that must not wait passes `now=True`.
+- `/clear` keeps the chat and its number. Its events move to `cleared:<id>`, the rest of its state to `sessions.cleared`, and Claude goes on under a new transcript name (`claude_id`, empty for the chat's own id). `/recover` moves all of it back. The next message deletes what was set aside; Claude Code's own transcript stays. Event numbers go on, so a page or another computer that shows the chat sees the `cleared` or `recovered` event and reads it again.
 - Use `every()` from `util.js` for a repeating job in the page, not `setInterval`: it rests while hidden.
 - Phones and tablets use the same page as the window. A phone shows one tab at a time, whatever the panes are.
 - Skills live in one private plugin folder passed with `--plugin-dir`, so every account has them.

@@ -9,6 +9,7 @@ from .config import DATA
 
 BASE = DATA / "images"
 EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+NAME = re.compile(r"\b[0-9a-f]{24}\.(?:png|jpg|gif|webp)\b")
 MAGIC = {"png": b"\x89PNG", "jpg": b"\xff\xd8\xff", "gif": b"GIF8", "webp": b"RIFF"}
 
 

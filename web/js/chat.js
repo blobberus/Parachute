@@ -5,7 +5,7 @@ import { words } from './math.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
 import { start as dictate } from './voice.js';
-import { slash, models, efforts, modes, reaches, COMMANDS as SLASH } from './slash.js';
+import { slash, clearing, models, efforts, modes, reaches, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
 import { questionCard } from './question.js';
 import { chooseFile } from './explorer.js';
@@ -264,7 +264,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   async function submit(now = false) {
     if (paths.some(f => !f.path)) return toast('Wait for the file to finish uploading.');
     if (images.reduce((n, i) => n + i.data.length, 0) > 36e6) return toast('These pictures are too big to send together. Remove some.', true);   // the socket takes 40 MB
-    if (!images.length && !refs.length && !paths.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
+    if (!images.length && !refs.length && !paths.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.none) return toast(own.none); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
     const text = [input.value.trim(), paths.map(f => 'Attached file: ' + f.path).join('\n')].filter(Boolean).join('\n\n'), busy = row().status && row().status !== 'idle';
     if (!text && !images.length && !refs.length) { if (row().queue?.length && (now || !busy)) pushOut(); else if (busy && !now) wsSend({ do: 'interrupt', sid }); return; }
     wsSend({ do: 'send', sid, text, now, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; paths = []; put(thumbs); put(refbox); put(fbox); clearBox(input); hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
@@ -314,28 +314,30 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
   // ---- loading
   let paging = null;
+  /** The number of the first message, 0 when nothing comes before it: a cleared chat does not start at 1. */
+  const start = events => events[0]?.t === 'cleared' ? 0 : events[0]?.seq || 0, swapped = e => e.t === 'cleared' || e.t === 'recovered';
   /** Puts the page of messages before the first one in place, without moving what is in view. False when there is none. */
   const more = () => paging ||= (async () => {
     if (first <= 1) return false;
     const from = first, d = await (away ? farEvents(sid, from) : api(`sessions/${sid}/events?before=${from}`)); if (dead || first !== from) return false;
-    const at = scroller.scrollHeight, y = scroller.scrollTop; first = d.events[0]?.seq || 0; older.hidden = first <= 1; list.prepend(...makes.apart(() => laid(d.events))); scroller.scrollTop = y + scroller.scrollHeight - at; return d.events.length > 0;
+    const at = scroller.scrollHeight, y = scroller.scrollTop; first = start(d.events); older.hidden = first <= 1; list.prepend(...makes.apart(() => laid(d.events))); scroller.scrollTop = y + scroller.scrollHeight - at; return d.events.length > 0;
   })().finally(() => { paging = null; });
   older.onclick = guard(async () => { stick = false; await more(); });
   const finding = finder({ el, scroller, list, more, back: () => { if (!touch.matches && !away) input.focus({ preventScroll: true }); } });
   if (away) {
     let last = 0;
     const page = async () => {
-      const d = await farEvents(sid); if (dead) return; tools = new Map(); first = d.events[0]?.seq || 0; last = d.events.at(-1)?.seq || 0; older.hidden = first <= 1;
+      const d = await farEvents(sid); if (dead) return; tools = new Map(); first = start(d.events); last = d.events.at(-1)?.seq || 0; older.hidden = first <= 1;
       if (!far.rows.has(sid)) far.rows.set(sid, d.row);
-      makes.forget(); put(list, ...laid(d.events), d.events.length ? null : h('p.msg.hint', 'Nothing in this chat yet.')); if (d.row.status === 'idle') settle(); L.retitle(tab.id, d.row.title); drawNote(); bottom();
-      far.views.set(sid, { seq: () => last, gone: () => L.close(tab.id), add: evs => { list.querySelector('.hint')?.remove(); for (const e of evs) if (e.seq > last) { last = e.seq; add(e); } } });
+      makes.forget(); put(list, ...laid(d.events), d.events.some(e => !swapped(e)) ? null : h('p.msg.hint', 'Nothing in this chat yet.')); if (d.row.status === 'idle') settle(); L.retitle(tab.id, d.row.title); drawNote(); bottom();
+      far.views.set(sid, { seq: () => last, gone: () => L.close(tab.id), add: evs => { if (evs.some(e => e.seq > last && swapped(e))) return page().catch(() => {}); list.querySelector('.hint')?.remove(); for (const e of evs) if (e.seq > last) { last = e.seq; add(e); } } });
     };
     const off = on('far', () => { if (row().title) L.retitle(tab.id, row().title); drawNote(); }), load = () => page().catch(e => put(list, h('p.msg.notice.err', e.message), h('p', h('button.link', { onclick: load }, 'Try again'))));
     drawNote(); load();
     return { show: bottom, find: finding.open, close() { dead = true; finding.gone(); off(); far.views.delete(sid); } };
   }
   let msgs = [];                                          // the messages on screen, for the next look at this chat
-  const lay = events => { msgs = events; tools = new Map(); live = null; first = events[0]?.seq || 0; older.hidden = first <= 1; makes.forget(); put(list, ...laid(events)); };
+  const lay = events => { msgs = events; tools = new Map(); live = null; first = start(events); older.hidden = first <= 1; makes.forget(); put(list, ...laid(events)); };
   async function reload(kept) {
     news = []; if (kept) { lay(kept); bottom(); }
     const d = await api(`sessions/${sid}/events`); if (dead) return;
@@ -345,10 +347,11 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
     if (d.row.status === 'idle') settle();
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
-    if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
+    if (d.row.cleared && !d.events.some(e => e.t === 'user')) list.append(h('p.msg.hint.recover', 'Chat cleared. ', h('button.link', { onclick: guard(() => clearing(row(), 'recover')) }, 'Undo'), ' or /recover, until your next message.'));
+    else if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
     L.retitle(tab.id, d.row.title); wait(); draw(); bottom();
   }
-  const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); msgs.push(m.ev); add(m.ev); } }), on('leave', o => { if (el.getClientRects().length && msgs.length) o[sid] = msgs.slice(-400); }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
+  const offs = [on('session', m => { if (m.sid === sid) { if (swapped(m.ev)) { stick = true; return guard(reload)(); } list.querySelector(m.ev.t === 'user' ? '.hint' : '.hint:not(.recover)')?.remove(); msgs.push(m.ev); add(m.ev); } }), on('leave', o => { if (el.getClientRects().length && msgs.length) o[sid] = msgs.slice(-400); }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
     on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); wait(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); wait(); draw(); }),
     on('catalog', draw), on('settings', draw), on('context', m => { if (m.sid === sid) tick(); }), every(20000, tick), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),

@@ -418,10 +418,22 @@ async def fresh(req):
     return json_out(req.app["mgr"].fresh(req.match_info["id"], str((await req.json()).get("model") or "")))
 
 
+@routes.post("/api/sessions/{id}/{what:clear|recover}")
+async def clear(req):
+    m, sid = req.app["mgr"], req.match_info["id"]
+    await getattr(m.get(sid), req.match_info["what"])()
+    return json_out(m.view(sid))
+
+
+def transcripts(row):
+    """Every transcript a chat may still go on from: its own, the one since /clear, and the one set aside."""
+    return {row["id"], row["claude_id"], json.loads(row["cleared"] or "{}").get("claude_id")} - {"", None}
+
+
 @routes.get("/api/history")
 async def past(req):
     m = req.app["mgr"]
-    known = {r["id"] for r in m.db.all("select id from sessions")}
+    known = {x for r in m.db.all("select id, claude_id, cleared from sessions") for x in transcripts(r)}
     folders = [(m.account, m.config_dir(m.account))]       # each account has its own past
     return json_out(await off(history.recent, folders, known))
 
@@ -498,14 +510,16 @@ async def delete_session(req):
     m, sid = req.app["mgr"], req.match_info["id"]
     await m.get(sid).stop()
     m.open.pop(sid, None)
-    m.db.run("delete from events where sid=?", sid)          # usage rows stay, so totals stay true
+    row = m.db.one("select id, claude_id, cleared from sessions where id=?", sid)
+    m.db.run("delete from events where sid in (?,?)", sid, "cleared:" + sid)     # usage rows stay, so totals stay true
     m.db.run("delete from queue where sid=?", sid)
     m.queue.pop(sid, None)
     m.db.run("delete from sessions where id=?", sid)
     images.forget(sid)
     recall.forget(sid)
     shutil.rmtree(FORKS / str(uuid.UUID(sid)), ignore_errors=True)
-    (KEPT / f"{uuid.UUID(sid)}.jsonl").unlink(missing_ok=True)
+    for x in transcripts(row):
+        (KEPT / f"{uuid.UUID(x)}.jsonl").unlink(missing_ok=True)
     m.hub.send(ch="gone", sid=sid)
     return json_out({})
 

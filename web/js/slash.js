@@ -13,6 +13,8 @@ import { isClaude, who, laneOf, modelsOf, providerOf, providerItems, loginItems,
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const MODES = [['manual', 'Ask first', 'approve edits and commands'], ['acceptEdits', 'Accept edits', 'commands still ask'], ['plan', 'Plan', 'read only until you approve'], ['auto', 'Auto', 'a classifier blocks risky actions']];
 const set = (r, k, v) => api('sessions/' + r.id, { [k]: v }, 'PATCH');
+/** Empties a chat or brings it back. A server from before an update does not know how. */
+export const clearing = (r, what) => 'cleared' in r ? api(`sessions/${r.id}/${what}`, {}) : toast('Restart Parachute first: it was updated.', true);
 const modelOf = r => modelsOf(providerOf(r)).find(m => m.value === r.model);
 /** Another provider's model may not know the effort the chat had. */
 const otherModel = (r, m) => api('sessions/' + r.id, { model: m.value, ...(m.supportedEffortLevels?.length && !m.supportedEffortLevels.includes(r.effort) && { effort: m.supportedEffortLevels.includes('medium') ? 'medium' : m.supportedEffortLevels[0] }) }, 'PATCH');
@@ -41,7 +43,8 @@ export const COMMANDS = {
   reach: { hint: 'read YouTube captions in this chat', items: reaches },
   theme: { hint: 'change the look', items: () => S.themes.map(t => ({ label: parse(t.text).name || t.id, on: t.id === S.settings.theme, run: () => pick(t.id) })) },
   context: { hint: 'what fills the context', run: r => contextView(r.id) },
-  clear: { hint: 'start fresh in the same folder', run: async r => { const s = await api('sessions', { cwd: r.cwd, account: r.account, provider: r.provider, login: r.login, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean, reach: r.reach }); L.open({ kind: 'chat', key: s.id, title: s.title }); } },
+  clear: { hint: 'empty this chat. /recover brings it back', run: r => clearing(r, 'clear') },
+  recover: { hint: 'bring back what /clear took out, until the next message', when: r => r.cleared, none: 'There is nothing to recover: /recover works after /clear, until your next message.', run: r => clearing(r, 'recover') },
   skills: { hint: 'add or turn off skills', run: () => openPage('skills') },
   devices: { hint: 'your phone and other computers', run: () => openPage('devices') },
   settings: { hint: 'defaults, look, accounts', run: () => openPage('settings') },
@@ -51,7 +54,8 @@ export const COMMANDS = {
 export function slash(text, ctx) {
   const m = text.match(/^\/([\w-]*)(?:\s([\s\S]*))?$/); if (!m) return null;
   const [, name, arg] = m, c = Object.hasOwn(COMMANDS, name) && COMMANDS[name], r = ctx.row();
-  if (arg === undefined) return { items: Object.entries(COMMANDS).filter(([k]) => k.startsWith(name)).sort((a, b) => name ? a[0].length - b[0].length : 0).map(([k, x]) => ({ label: '/' + k, hint: x.hint, run: () => { if (x.items || x.arg) ctx.set(`/${k} `); else { ctx.done(); return x.run(r); } } })) };
+  if (c?.when && !c.when(r)) return { items: [], none: c.none };
+  if (arg === undefined) return { items: Object.entries(COMMANDS).filter(([k, x]) => k.startsWith(name) && (!x.when || x.when(r))).sort((a, b) => name ? a[0].length - b[0].length : 0).map(([k, x]) => ({ label: '/' + k, hint: x.hint, run: () => { if (x.items || x.arg) ctx.set(`/${k} `); else { ctx.done(); return x.run(r); } } })) };
   if (!c) return null;
   const go = f => () => { ctx.done(); return f(); };
   if (!c.items) return { items: c.arg && !arg.trim() ? [{ label: 'Type the job, then Enter', hint: 'or Enter now for the form', run: go(() => c.run(r, '')) }] : [{ label: `/${name}`, hint: c.hint, run: go(() => c.run(r, arg.trim())) }] };

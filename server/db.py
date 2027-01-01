@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import time
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 from .config import DB, DEFAULTS, OWN
@@ -66,6 +67,10 @@ class Store:
                 self.run(f"alter table sessions add column {col}")
         if "reach" not in have:                                          # off, ask or auto, see reach.py; '' is off: a chat from before
             self.run("alter table sessions add column reach text default ''")
+        if "cleared" not in have:
+            self.run("alter table sessions add column claude_id text default ''")     # its transcript's name, '' for the chat's own id
+            self.run("alter table sessions add column cleared text default ''")       # what /clear set aside, as JSON, see Manager.clear
+            self.run("alter table sessions add column unseen integer default 0")      # it replied while nobody looked
         if "role" not in {r["name"] for r in self.all("pragma table_info(devices)")}:
             self.run("alter table devices add column role text default 'full'")       # full, or view: only looks at chats
             self.run("alter table devices add column account text default ''")        # the one it belongs to, '' for this computer
@@ -135,13 +140,24 @@ class Store:
         finally:
             WHO.reset(t)
 
+    @contextmanager
+    def together(self):
+        """All of the changes inside, or none."""
+        self.run("begin")
+        try:
+            yield
+        except BaseException:
+            self.run("rollback")
+            raise
+        self.run("commit")
+
     # sessions
     def update(self, sid, **f):
         cols = ",".join(f"{k}=?" for k in f)
         self.run(f"update sessions set {cols} where id=?", *f.values(), sid)
 
-    def add_event(self, sid, body):
-        seq = self.one("select coalesce(max(seq),0)+1 n from events where sid=?", sid)["n"]
+    def add_event(self, sid, body, seq=0):
+        seq = seq or self.one("select coalesce(max(seq),0)+1 n from events where sid=?", sid)["n"]
         self.run("insert into events values(?,?,?,?)", sid, seq, time.time(),
                  json.dumps(body, ensure_ascii=False))
         return seq

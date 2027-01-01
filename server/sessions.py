@@ -7,6 +7,7 @@ Facts this relies on (checked against CLI 2.1.358):
 - result.model_usage_since_last_result holds that turn's own usage; total_cost_usd is cumulative.
 """
 import asyncio
+import contextlib
 import json
 import re
 import secrets
@@ -46,7 +47,23 @@ def snapshot(path, new):
 CONTINUE = "Continue from where you left off."
 # What is known of a chat's context, kept for each provider it was with and put back when it returns.
 CONTEXT = ("context", "window", "called", "cached", "cache_ttl", "cache_model", "compacted")
+# What /clear sets aside and /recover puts back.
+KEEP = (*CONTEXT, "started", "claude_id", "resume_path", "fork_from", "seed", "lanes", "provider", "login", "model", "effort",
+        "summary", "summary_at", "summary_for")
 RECHECK = 900                    # seconds until another try when no reset time is known
+
+
+def titled(text):
+    """The title a chat gets from its first message."""
+    return re.sub(r"\s+", " ", re.sub(r"```.*?```", "", text, flags=re.S)).strip()[:60]
+
+
+def discard(paths):
+    """To the Recycle Bin. A file something still holds stays, and the CLI removes it when it expires."""
+    from send2trash import send2trash
+    for p in paths:
+        with contextlib.suppress(Exception):
+            send2trash(str(p))
 
 
 def clock(t):
@@ -186,11 +203,11 @@ class Session:
         if row["started"] and not self.lanes(row).get("claude", {}).get("new"):
             # A transcript path works across accounts; an id only within one config folder.
             path = self.m.transcript(row)
-            a += ["--resume", str(path) if path else self.id, "--allow-account-switch"]
+            a += ["--resume", str(path) if path else row["claude_id"] or self.id, "--allow-account-switch"]
         elif row["fork_from"] and Path(row["fork_from"]).exists():
-            a += ["--resume", row["fork_from"], "--fork-session", "--session-id", self.id, "--allow-account-switch"]
+            a += ["--resume", row["fork_from"], "--fork-session", "--session-id", row["claude_id"] or self.id, "--allow-account-switch"]
         else:
-            a += ["--session-id", self.id]
+            a += ["--session-id", row["claude_id"] or self.id]
         return a
 
     async def start(self):
@@ -695,9 +712,8 @@ class Session:
             self.record(t="notice", level="error", text=str(e))
             return
         row = self.row
-        if row["title"] == "New session" and text:
-            title = re.sub(r"\s+", " ", re.sub(r"```.*?```", "", text, flags=re.S)).strip()[:60]
-            self.m.db.update(self.id, title=title or "New session")
+        if text and (row["title"] == "New session" or row["cleared"] and json.loads(row["cleared"])["auto"]):
+            self.m.db.update(self.id, title=titled(text) or "New session")
         self.m.db.update(self.id, updated=time.time(), limit_until=0)
         self.limit, self.sent = None, None
         seq = self.record(t="user", **({"by": by} if by else {}), text=text, images=names, ahead=not fresh and self.status in ("working", "waiting"),
@@ -722,6 +738,8 @@ class Session:
             await self.proc.stdin.drain()
             if row["seed"]:
                 self.m.db.update(self.id, seed="")
+            if row["cleared"]:
+                self.m.forget_cleared(self.id)
             if missed or lane != "claude":
                 self.lane(lane, seq=None, on=1)
         except Exception as e:
@@ -857,6 +875,23 @@ class Session:
         """Nothing is running, waiting or asked in this chat."""
         return self.status == "idle" and not (self.turn or self.agents or self.perms or self.m.queue.get(self.id))
 
+    async def clear(self):
+        """Empties the chat. What was in it can be brought back until the next message."""
+        if self.m.queue.get(self.id):
+            raise ValueError("Messages are waiting in this chat. Send or remove them, then clear it.")
+        if not self.quiet:
+            raise ValueError("Stop this reply or let it finish, then clear the chat.")
+        if self.m.clear(self.id):
+            await self.stop()                       # the next message starts a new process, and waits for this one to end
+
+    async def recover(self):
+        if not self.row["cleared"]:
+            raise ValueError("There is nothing to bring back. A new message after /clear replaces what was there.")
+        if self.busy or self.status != "idle":
+            raise ValueError("Wait for this reply to finish.")
+        self.m.recover(self.id)
+        await self.stop()
+
     async def spent(self):
         return ((await self.control("get_usage")).get("session") or {}).get("model_usage") or {}
 
@@ -935,16 +970,21 @@ class Manager:
         """Where the CLI saved this conversation, whichever account wrote it."""
         hits = [Path(row["resume_path"])] if row["resume_path"] and Path(row["resume_path"]).exists() else []
         for a in self.db.get("accounts"):
-            hits += (self.config_dir(a["id"]) / "projects").glob(f"*/{row['id']}.jsonl")
+            hits += (self.config_dir(a["id"]) / "projects").glob(f"*/{row['claude_id'] or row['id']}.jsonl")
         return max(hits, key=lambda p: p.stat().st_mtime, default=None)
 
     def rehome(self, aid):
         """Gives the chats of an account that is being removed to Main, with their transcripts, which live in its folder."""
-        for row in self.db.all("select * from sessions where account=?", aid):
+        def kept(row):
             path = self.transcript(row)
             if path and path.is_relative_to(self.config_dir(aid)):
                 KEPT.mkdir(exist_ok=True)
-                self.db.update(row["id"], resume_path=str(shutil.copy2(path, KEPT / path.name)))
+                return str(shutil.copy2(path, KEPT / path.name))
+        for row in self.db.all("select * from sessions where account=?", aid):
+            if path := kept(row):
+                self.db.update(row["id"], resume_path=path)
+            if row["cleared"] and (path := kept({**row, **(was := json.loads(row["cleared"]))})):
+                self.db.update(row["id"], cleared=json.dumps({**was, "resume_path": path}))
             self.db.update(row["id"], account="main")
             self.owners.pop(row["id"], None)
 
@@ -1100,6 +1140,70 @@ class Manager:
         self.push_session(new)
         return self.view(new)
 
+    def clear(self, sid):
+        """Sets the conversation aside: its events under another name, the rest of it in `cleared`. Numbers of events go on, so pages
+        and other computers that show the chat notice. False when there is nothing to clear."""
+        row = self.db.one("select * from sessions where id=?", sid)
+        last = self.db.one("select coalesce(max(seq),0) n from events where sid=?", sid)["n"]
+        if not last:
+            return False
+        if row["cleared"]:                                # nothing was answered since the last time: what was set aside then stays
+            self.db.run("delete from events where sid=?", sid)
+        else:
+            first = self.db.one("select json_extract(body,'$.text') x from events where sid=? and json_extract(body,'$.t')='user' order by seq limit 1", sid)
+            was = {**{k: row[k] for k in KEEP}, "auto": bool(first and row["title"] == titled(first["x"] or ""))}
+            lanes = {} if row["provider"] == "claude" else {providers.lane(row): {"on": 1}, "claude": {"new": 1}}
+            with self.db.together():
+                self.db.run("update events set sid=? where sid=?", "cleared:" + sid, sid)
+                self.db.update(sid, context=0, called=0, cached=0, cache_ttl=saving.HOUR, cache_model="", compacted=0, started=0,
+                               claude_id=str(uuid.uuid4()), resume_path="", fork_from="", seed="", lanes=json.dumps(lanes),
+                               summary="", summary_at=0, summary_for=0, unseen=0, cleared=json.dumps(was))
+        self.mark(sid, "cleared", last + 1)
+        return True
+
+    def recover(self, sid):
+        """Puts back what /clear set aside, in place of whatever came since."""
+        was = json.loads(self.db.one("select cleared from sessions where id=?", sid)["cleared"])
+        last = self.db.one("select coalesce(max(seq),0) n from events where sid=?", sid)["n"]
+        with self.db.together():
+            self.db.run("delete from events where sid=?", sid)
+            self.db.run("update events set sid=? where sid=?", sid, "cleared:" + sid)
+            self.db.update(sid, **{k: was[k] for k in KEEP}, cleared="")
+        self.mark(sid, "recovered", last + 1)
+
+    def mark(self, sid, t, seq):
+        self.db.add_event(sid, {"t": t}, seq)
+        self.hub.send(ch="session", sid=sid, ev={"t": t, "seq": seq, "ts": time.time()})
+        self.push_session(sid)
+
+    def forget_cleared(self, sid):
+        """A new message took the place of what was cleared, so that is deleted: the events, their pictures, and the transcript, which goes
+        to the Recycle Bin. One that was begun in a terminal is not ours and stays."""
+        row = self.db.one("select * from sessions where id=?", sid)
+        was = json.loads(row["cleared"])
+        pics = {name for e in self.db.all("select body from events where sid=?", "cleared:" + sid) for name in pictures.NAME.findall(e["body"])}
+        pics -= {name for e in self.db.all("select body from events where sid=?", sid) for name in pictures.NAME.findall(e["body"])}
+        self.db.run("delete from events where sid=?", "cleared:" + sid)
+        self.db.update(sid, cleared="")
+        self.push_session(sid)
+        recall.forget(sid)
+        shutil.rmtree(FORKS / sid, ignore_errors=True)
+        for name in pics:
+            (pictures.BASE / sid / name).unlink(missing_ok=True)
+        old = was["claude_id"] or sid
+        if old == row["claude_id"] or was["resume_path"] and not Path(was["resume_path"]).is_relative_to(KEPT):
+            return
+        found = [KEPT / f"{old}.jsonl", *(p for a in self.db.get("accounts") for end in (".jsonl", "")
+                                          for p in (self.config_dir(a["id"]) / "projects").glob(f"*/{old}{end}"))]
+        asyncio.get_running_loop().run_in_executor(None, discard, [p for p in found if p.exists()])     # the message does not wait for it
+
+    def saw(self, sids, account=""):
+        """Chats that are being looked at: their replies are no longer new."""
+        for sid in sids:
+            if account in ("", self.owner(sid)) and self.db.one("select 1 x from sessions where id=? and unseen=1", sid):
+                self.db.update(sid, unseen=0)
+                self.push_session(sid)
+
     def settle(self, sid):
         """A chat branched while it works must not show its unfinished steps as running for ever."""
         evs = self.db.events(sid, limit=10 ** 6, kinds=("tool", "done", "agent"))
@@ -1137,7 +1241,8 @@ class Manager:
     def dress(self, row, totals):
         s = self.open.get(row["id"])
         row["status"] = s.status if s else "idle"
-        row.pop("seed"), row.pop("fork_from"), row.pop("lanes")
+        row.pop("seed"), row.pop("fork_from"), row.pop("lanes"), row.pop("claude_id")
+        row["cleared"] = bool(row["cleared"])
         row["fallback"] = json.loads(row["fallback"]) if row["fallback"] else None
         row["then"] = {k: v for k, v in s.then.items() if k != "go"} if s and s.then else None
         if not row.pop("summary") or row["summary_for"] != row["called"]:
