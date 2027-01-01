@@ -48,6 +48,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Claude's questions, the review before they are sent | `web/js/question.js` |
 | Who answers in a chat (Claude, ChatGPT, Gemini), its accounts, default models | `server/providers.py`, `web/js/providers.js`; `turn_to`, `move`, `configure` in `sessions.py` |
 | Another provider's program made to look like `claude` | `server/bridge.py` (what both share), `server/codex.py` (ChatGPT), `server/acp.py` (Gemini) |
+| A provider's colour and mark, its box on the Usage page | `.p-claude` and the lines beside it in `app.css`, the icons of the same names in `util.js`, `lane` in `panels.js` |
 | What a provider is told of a chat it was not in | `server/recall.py`, `missed` in `sessions.py` |
 | At a usage limit: messages sent back to wait, going on elsewhere | `hold`, `cut`, `go_on`, `wish` in `sessions.py`; `waysOn` in `providers.js`, `drawQueue` in `chat.js` |
 | A device that switches accounts | `visit` in `server/phone.py`, `may_visit` in `app.py`, `accounts` in `providers.js` |
