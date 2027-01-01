@@ -149,6 +149,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - A computer that only looks on can download what a chat there made, and nothing else. `made.py` decides what counts, and each file has a link signed for that file alone (`save_url`), which `/raw-of/` passes on. Never give such a computer a `raw_url`: it opens the whole folder.
 - Words of a reply go only to pages that show the chat (`watch`). Hidden pages watch nothing.
 - `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping. The page calls itself focused only while someone uses it: after two minutes without mouse or keys it says it is not, so a window left in front does not keep the phone silent.
+- The phone link is HTTP on port 8831. Once the tailnet has certificates, `secure` in `phone.py` adds HTTPS on 8832 when the Devices page is opened, and phone links use that. 8831 is never changed: paired phones and computers hold that address. Links for computers stay on it, as Tailscale encrypts them anyway.
 - Push needs HTTPS. Without it a phone still shows pop-ups in the open page, and what came or ended while it was away when it is looked at again (`late`, `ended`).
 - A message sent while Claude works waits in `Manager.queue` (table `queue`) and starts a turn of its own; `now=True` writes it to the CLI at once, which reads it after the running command. The queue rests after a stop, an error or a restart. Code that must not wait passes `now=True`.
 - Use `every()` from `util.js` for a repeating job in the page, not `setInterval`: it rests while hidden.
@@ -198,6 +199,8 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 - With `workspace-write`, Codex still asked for every edit on a PC without its Windows sandbox set up. `codex.py` answers for edits in the chat's folders itself under "accept edits", but not for `.git`, `.claude` and the like, and not for deletions.
 - When a chat switches with its old process alive, `stopping` must be set before anything is sent, or the old provider gets the message (`configure`).
 - Pages are fresh, the server is not: after a Python change the page of a running copy says it was updated (`stale`).
+- A text box emptied after sending goes through `clearBox` in `util.js`: setting `value` alone leaves the iPhone keyboard's correction floating over it.
+- Setting `scrollTop` does not end a flick on a phone. `jump` in `chat.js` does, and has to hold the box for a few frames.
 - iPad Safari calls itself a Mac (`iPad` in `util.js`), and iOS has no `contextmenu` event (`touch.js` makes one).
 - An open page never closes its WebSocket. `hang_up` does, or stopping would wait for it.
 
@@ -237,6 +240,7 @@ Not yet tried for real:
 - [ ] A second ChatGPT account, and a real usage limit of any provider
 - [ ] Adding a second account and moving a chat to it
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
+- [ ] On a real iPhone: the correction bubble gone after sending, and a flick stopped by pressing the message at the top
 - [ ] Autocontinue after a real usage limit (covered by unit tests)
 - [ ] A second real computer as a device
 - [ ] Downloading in the real window (it asks where to save) and through the share sheet of a real iPhone

@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 94. Phone: sending, the drawer and jumping to a message (2027-01-01)
+Sending a message makes the keyboard let go of the word it was correcting, so its bubble should not stay over the empty box (the order of steps was tested, not a real iPhone).
+A page opened from the drawer, such as Devices under Home Base or "Manage accounts", closes the drawer instead of appearing dimmed behind it, and the two switches at
+its top stay solid while pressed. Pressing the message kept at the top, or "latest", stops a flick that is still rolling. Reload the page; no restart is needed.
+- Files: `web/js/util.js`, `web/js/chat.js`, `web/js/ask.js`, `web/js/layout.js`, `web/js/main.js`, `web/css/app.css`
+- Check: `function clearBox` in `web/js/util.js`; `const jump` in `web/js/chat.js`
+- Commits: `adba00c` `c07d0a6` `8a2e5de`
+
 ### 93. Phones hear of questions and finished chats more reliably (2027-01-01)
 A Parachute window left in front on the computer no longer keeps the phone silent: after two minutes without mouse or keys it counts as unattended. On the phone, pop-ups
 drop from the top of the page, and what came while the page was in the background shows on return. A second notification of the same chat alerts again. A phone is offered the
