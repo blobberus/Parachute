@@ -60,6 +60,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Talking to `claude`, permissions, status, cost | `server/sessions.py` |
 | Settings and defaults, lean tool list | `server/config.py` |
 | Tables: sessions, events, turns, devices | `server/db.py` |
+| Web reach: YouTube captions, its setting and the switch in each chat | `server/reach.py`, `server/captions_child.py`; `reach`, `consent` in `sessions.py`, `tools`, `later` in `window.py`; `reaches` in `slash.js` |
 | Token-saving rules in every chat, what counts as a cache rebuild, when a summary is due | `server/saving.py`; `argv`, `called`, `compacted`, `summarise` in `sessions.py` |
 | Cache chip, the offer to start from the summary, the question before a model switch, list prices | `web/js/cache.js`, `drawOffer` in `chat.js` |
 | `/COMPACT` beside the context dial | `drawStatus` in `main.js`, `compact` in `chat.js` |
@@ -167,6 +168,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - New chats use Opus 5.5 at medium effort, chosen by the owner. Change it in Settings, Chats.
 - A parallel chat is `--resume <copy> --fork-session --session-id <new>`. The transcript is copied when it is made (`DATA/forks`), so later messages in the original do not leak in, and removed once the new chat has started. It reads its history from cache. A chat opened from a highlight has no history: its passage and answers wait in `sessions.seed` for the first message.
 - Claude controls the window through one MCP tool of type `sdk`, answered in `Session.request`, so there is no extra process. It is always loaded: deferred, Claude never looked for it and said it could not open things. A chat Claude started with a prompt cannot open further chats until the user writes in it.
+- Web reach is off by default. The setting `reach` rules over `sessions.reach`, and a chat without it is not given the tool at all. Turning it on or off in a chat restarts its idle process at the next message. "Ask first" is asked by Parachute (`consent`), not by the CLI, so it holds in every permission mode and with every provider. No sign-in or cookie ever goes to YouTube.
 - Folder limits of a project are a `PreToolUse` hook callback, which runs in every permission mode and for subagents. Shell commands cannot be confined, so they ask first. The limits stop file tools and mistakes; they are not a sandbox.
 - There is deliberately no way to skip permissions, and deleting goes to the Recycle Bin.
 
@@ -195,6 +197,8 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 
 ## Traps
 
+- YouTube often answers yt-dlp with "confirm you're not a bot": 4 of 5 spaced requests on one PC. `reach.py` says so and stops. Do not add cookies or a sign-in to get past it.
+- Codex takes `dynamicTools` only when a thread starts, so a ChatGPT chat begun without web reach does not get it later.
 - `agy models` lists a model once for each effort (`x-high`), a chat takes `x` and the effort apart and ignores a name it does not know. `grouped` in `acp.py` makes one of them.
 - With `workspace-write`, Codex still asked for every edit on a PC without its Windows sandbox set up. `codex.py` answers for edits in the chat's folders itself under "accept edits", but not for `.git`, `.claude` and the like, and not for deletions.
 - When a chat switches with its old process alive, `stopping` must be set before anything is sent, or the old provider gets the message (`configure`).
@@ -237,6 +241,7 @@ Not yet tried for real:
 
 - [ ] A summary after a real 50 idle minutes (the wait was simulated, the rest was real)
 - [ ] A reply from Gemini: sign-in, models, efforts, limits and plan were real, a message and its answer were tested against a stand-in
+- [ ] Web reach with ChatGPT or Gemini (with Claude it was real)
 - [ ] A second ChatGPT account, and a real usage limit of any provider
 - [ ] Adding a second account and moving a chat to it
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad

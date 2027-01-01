@@ -40,6 +40,6 @@ export async function switchModel(r, v, handoff) {
     : `This chat’s cache has expired, so the next message stores its ${size} tokens again on any model${about(storing(v, r.context)).replace('about', `on ${to} about`)} at API list prices.`)
     + (ready ? ' A new chat can start from the summary of this one instead.' : warm ? ' A new chat can start from a handoff instead, which is written from the warm cache.' : ' A new chat starts empty, in the same folder.');
   const a = await dialog({ title: `Switch this chat to ${to}?`, text, ok: 'Switch here', also: `New chat with ${to}` });
-  if (a === 'also') return ready ? fromSummary(r, { model: v }) : warm ? handoff(r.id, v) : open(await api('sessions', { cwd: r.cwd, account: r.account, model: v, effort: r.effort, mode: r.mode, lean: !!r.lean }));
+  if (a === 'also') return ready ? fromSummary(r, { model: v }) : warm ? handoff(r.id, v) : open(await api('sessions', { cwd: r.cwd, account: r.account, model: v, effort: r.effort, mode: r.mode, lean: !!r.lean, reach: r.reach }));
   if (a) return set();
 }

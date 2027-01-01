@@ -44,6 +44,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Fewer tokens.** Each chat shows whether its cache is still warm. A big idle chat gets a summary before the cache expires, so you can start from that instead of paying for the whole chat again. `/COMPACT` sits beside the context dial.
 - **Autocontinue.** One button under the message box carries on by itself once a usage limit resets.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.
+- **Web reach.** Off unless you turn it on in Settings: chats can then read the captions of YouTube videos, without a sign-in. Each chat can be set to off, ask first or auto-approve. YouTube sometimes refuses.
 - **Usage.** Plan limits always in the sidebar, with tokens and cost by day, model and chat, and what rebuilt the cache.
 - **Themes.** kitty theme files, live accent colours, background patterns you can adjust, and effects such as a cursor trail.
 

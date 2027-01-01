@@ -5,7 +5,7 @@ import { words } from './math.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
 import { start as dictate } from './voice.js';
-import { slash, models, efforts, modes, COMMANDS as SLASH } from './slash.js';
+import { slash, models, efforts, modes, reaches, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
 import { questionCard } from './question.js';
 import { chooseFile } from './explorer.js';
@@ -199,7 +199,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       const m = h('div.md.plan', { data: { ask: 'the plan', sid } }); md(m, p.input.plan || 'The plan is ready.', { cwd: row().cwd, paths: true });
       c = h('div.perm', h('strong', 'Start building this plan?'), m, h('div.row.end', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Keep planning', fields: [{ name: 'why', label: 'What should change?', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why || 'Keep planning.' }); }) }, 'Keep planning'), h('button.primary', { onclick: () => ans(true) }, 'Start')));
     } else {
-      const always = p.suggestions.length && p.suggestions.map(s => s.type === 'setMode' ? 'accept all edits this session' : s.rules ? 'always allow ' + s.rules.map(r => r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName).join(', ') : s.type === 'addDirectories' ? 'allow this folder' : 'always allow this').join('; ');
+      const always = p.suggestions.length && p.suggestions.map(s => s.type === 'reach' ? 'stop asking in this chat' : s.type === 'setMode' ? 'accept all edits this session' : s.rules ? 'always allow ' + s.rules.map(r => r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName).join(', ') : s.type === 'addDirectories' ? 'allow this folder' : 'always allow this').join('; ');
       c = h('div.perm', h('div', h('strong', `Allow ${p.tool.replace(/^mcp__(.+?)__/, '$1: ')}?`), p.reason && h('small.muted', ' ' + p.reason)), h('div.permbody', toolBody({ name: p.tool, input: p.input }, null, row().cwd), p.input.file_path && h('small.muted', p.input.file_path)),
         h('div.row.end', h('button', { onclick: () => ans(false) }, 'Deny'), h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Deny and explain', fields: [{ name: 'why', label: 'What to do instead', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why }); }) }, 'Deny, and say why'),
           always && h('button', { title: always, onclick: () => ans(true, { always: true }) }, 'Allow, and ' + (always.length > 46 ? 'stop asking' : always)), h('button.primary', { onclick: () => ans(true) }, 'Allow')));
@@ -251,6 +251,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       h('button.chip.auto', { class: r.autocontinue ? 'on' : '', 'aria-pressed': String(!!r.autocontinue), title: r.autocontinue ? 'On: when a usage limit stops this chat, it continues by itself once the limit resets. Parachute has to be running then.' : 'When a usage limit stops this chat, continue by itself once the limit resets.', onclick: guard(() => api('sessions/' + sid, { autocontinue: !r.autocontinue }, 'PATCH')) }, r.autocontinue && r.limit_until * 1000 > Date.now() ? 'continues ' + new Date(r.limit_until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : (r.autocontinue ? '✓ ' : '') + 'autocontinue'),
       h('button.chip', { title: 'What it may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
       mine && h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
+      (S.settings.reach || 'off') !== 'off' && h('button.chip', { title: 'Web reach (/reach): reading YouTube captions in this chat', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, reaches(r)) }, { ask: 'reach asks', auto: 'reach auto' }[r.reach] || 'reach off'),
       h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
       !mine ? h('button.chip', { title: `The ${ai} account this chat uses (Ctrl+S for the next)`, onclick: e => menu(e.currentTarget, [...loginItems(r), null, { label: 'Manage accounts', run: () => emit('openaccounts') }]) }, laneName(laneOf(r)).split(': ')[1]) : S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
       ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Find in this chat', hint: touch.matches ? '' : 'Ctrl+F', run: () => finding.open() }, { label: 'Files from this chat', hint: 'open or download', run: () => chatFiles(sid) },
@@ -423,7 +424,7 @@ export async function handoff(sid, model) {
   const r = S.sessions.get(sid); toast('Writing the handoff');
   const { stream } = await import('./ask.js');
   const { text } = await stream({ side: sid, question: 'Write a handoff so a fresh session can continue this work without this conversation. Cover: the goal, what is done, decisions and why, files that matter, what is left, and known problems. Be complete but brief.' });
-  const s = await api('sessions', { cwd: r.cwd, account: r.account, model: model || r.model, effort: r.effort, mode: r.mode, lean: !!r.lean, provider: r.provider, login: r.login });
+  const s = await api('sessions', { cwd: r.cwd, account: r.account, model: model || r.model, effort: r.effort, mode: r.mode, lean: !!r.lean, reach: r.reach, provider: r.provider, login: r.login });
   localStorage.setItem('draft-' + s.id, text + '\n\nContinue from here.'); L.open({ kind: 'chat', key: s.id, title: 'New session' });
 }
 async function contextView(sid) {

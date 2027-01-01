@@ -21,6 +21,11 @@ export const models = r => !isClaude(r) ? modelsOf(providerOf(r)).map(m => ({ la
 export const efforts = r => (modelOf(r)?.supportedEffortLevels || (isClaude(r) ? EFFORTS : [])).map(x => ({ label: x, on: x === r.effort, run: () => set(r, 'effort', x) }));
 export const modes = r => MODES.map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set(r, 'mode', v) }));
 
+const REACH = [['off', 'Off', 'the chat does not have the tool'], ['ask', 'Ask first', 'you allow each video'], ['auto', 'Auto-approve', 'reads captions without asking']];
+/** Web reach in one chat. The setting rules over it, so with that off there is nothing to choose here. */
+export const reaches = r => (S.settings.reach || 'off') === 'off' ? [{ label: 'Turn it on in Settings', hint: 'YouTube captions, off by default', run: () => openPage('settings', 'chats') }]
+  : REACH.map(([v, label, hint]) => ({ label, hint: v !== 'off' && (r.reach || 'off') === 'off' && r.started && providerOf(r) === 'chatgpt' ? 'ChatGPT takes it only in a new chat' : hint, on: v === (r.reach || 'off'), run: () => set(r, 'reach', v) }));
+
 export const COMMANDS = {
   provider: { hint: 'who answers: Claude, ChatGPT or Gemini (Ctrl+M)', items: r => providerItems(r).filter(Boolean) },
   model: { hint: 'switch this chat’s model', items: models },
@@ -33,9 +38,10 @@ export const COMMANDS = {
   mode: { hint: 'what Claude may do without asking', items: modes },
   account: { hint: 'its own chats, tabs and settings', items: r => [...(isClaude(r) ? accounts().map(a => ({ label: a.name, on: a.id === S.settings.account, run: () => useAccount(a.id) })) : loginItems(r)), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
   tools: { hint: 'lean or all tools', items: r => [{ label: 'Lean', hint: 'about 10,000 fewer tokens at the start', on: !!r.lean, run: () => set(r, 'lean', true) }, { label: 'All', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set(r, 'lean', false) }] },
+  reach: { hint: 'read YouTube captions in this chat', items: reaches },
   theme: { hint: 'change the look', items: () => S.themes.map(t => ({ label: parse(t.text).name || t.id, on: t.id === S.settings.theme, run: () => pick(t.id) })) },
   context: { hint: 'what fills the context', run: r => contextView(r.id) },
-  clear: { hint: 'start fresh in the same folder', run: async r => { const s = await api('sessions', { cwd: r.cwd, account: r.account, provider: r.provider, login: r.login, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean }); L.open({ kind: 'chat', key: s.id, title: s.title }); } },
+  clear: { hint: 'start fresh in the same folder', run: async r => { const s = await api('sessions', { cwd: r.cwd, account: r.account, provider: r.provider, login: r.login, model: r.model, effort: r.effort, mode: r.mode, lean: !!r.lean, reach: r.reach }); L.open({ kind: 'chat', key: s.id, title: s.title }); } },
   skills: { hint: 'add or turn off skills', run: () => openPage('skills') },
   devices: { hint: 'your phone and other computers', run: () => openPage('devices') },
   settings: { hint: 'defaults, look, accounts', run: () => openPage('settings') },
