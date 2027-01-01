@@ -1,5 +1,5 @@
 // Picking chats in the sidebar and deleting them at once. explorer.js draws the list; here is what can be picked and what becomes of it.
-import { h, put, ago, dialog, toast, guard, menu, drawer } from './util.js';
+import { $, h, icon, put, ago, dialog, toast, guard, menu, drawer } from './util.js';
 import { S, on, emit, myChats, load } from './store.js';
 import { gone } from './chat.js';
 import { sideOpen, toggleSide } from './explorer.js';
@@ -34,8 +34,10 @@ export function pickRow(s) {
   return h('div.sess.pick', { class: yes ? 'on' : '' }, h('button', { role: 'checkbox', 'aria-checked': String(yes), disabled: !!b || going, title: s.title, data: { fold: s.id }, onclick: e => tick(e, s) }, h('span.box', yes ? '✓' : ''), h('span.t', s.title)), h('small', b || kept(s) || ago(s.updated)));
 }
 /** Called with the chats in the order they are drawn, before they are. */
+/** The bin at the top of the sidebar: open while chats are picked, closed and grey otherwise. */
+function drawBin() { const b = $('.topick'); if (!b || b.ariaPressed === String(active)) return; b.ariaPressed = active; b.replaceChildren(icon(active ? 'trashopen' : 'trash')); }
 export function drawPicks(list) {
-  shown = list; pickBar.hidden = !active; if (!active) return;
+  shown = list; pickBar.hidden = !active; drawBin(); if (!active) return;
   for (const id of ids) { const s = S.sessions.get(id); if (!s || (busy(s) && !going)) ids.delete(id); }          // deleted elsewhere, or at work again
   const since = days => () => { ids.clear(); for (const s of free(shown)) if (!days || s.updated < Date.now() / 1000 - days * 86400) ids.add(s.id); emit('picking'); };
   put(pickBar, h('small.muted', { role: 'status' }, going ? `Deleting, ${ids.size} left` : ids.size ? `${chats(ids.size)} selected` : 'Click the chats to delete'),

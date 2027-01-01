@@ -98,6 +98,7 @@ const P = {
   globe: 'M8 14A6 6 0 108 2a6 6 0 000 12zM2 8h12M8 2c2.200 2 2.200 10 0 12M8 2C5.800 4 5.800 12 8 14', left: 'M10 3L5 8l5 5',
   pin: 'M5.5 2h5M6.500 2v4L4 9h8L9.500 6V2M8 9v5',
   reply: 'M6 4L2.5 7.5 6 11M3 7.5h6a4 4 0 014 4V13', trash: 'M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.500 9h6l.500-9',
+  trashopen: 'M4.500 6.500l.500 7.500h6l.500-7.500zM3 5l9.500-3M6.200 4L5.700 2.500l3.300-1.050.5 1.500',
 };
 export function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
