@@ -44,6 +44,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Chats of other computers, full control | `server/peers.py`, `far` and `useDevice` in `devices.js`, `receive` in `sessions.py` |
 | Steps folded into one line, the message kept at the top | `fold`, `tally`, `pin` in `chat.js` |
 | Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js` |
+| The "thinking" line while nothing else shows that the model is at work | `wait` in `chat.js`; what a provider announces itself is drawn by `write` |
 | Messages waiting for the turn to end | `next`, `push`, `send`, `enqueue` in `sessions.py`, `drawQueue` in `chat.js` |
 | Claude's questions, the review before they are sent | `web/js/question.js` |
 | Who answers in a chat (Claude, ChatGPT, Gemini), its accounts, default models | `server/providers.py`, `web/js/providers.js`; `turn_to`, `move`, `configure` in `sessions.py` |

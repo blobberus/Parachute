@@ -121,7 +121,19 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
   /** A tool with no result by the end of a turn was interrupted: its spinner must not run on. */
   const settle = () => tools.forEach(t => { if (!t.done || (t.state === 'running' && !row().agents)) { t.done = {}; const s = t.d.querySelector('.st'); s.textContent = '–'; s.className = 'st'; const run = t.d.closest('.run'); if (run) tally(run); } });
+  // A line at the end whenever the model is at work and nothing else on screen says so: before its first word, after a step, and for
+  // models that do not show their thoughts. It waits a moment after a message, which is mostly the last one of the turn.
+  const waiting = h('div.msg.livebar', h('span.spin'), 'thinking'); let calm = 0, calmed = 0;
+  function wait() {
+    clearTimeout(calmed); const rest = calm - performance.now();
+    if (away || !/^(starting|working)$/.test(row().status) || (live && (live.kind !== 'text' || live.el.hasChildNodes())) || [...tools.values()].some(t => !t.done && !t.ev.parent)) return waiting.remove();
+    if (rest > 0) { calmed = setTimeout(wait, rest); return waiting.remove(); }
+    if (list.lastElementChild !== waiting) { list.append(waiting); bottom(); }
+  }
   function add(ev) {
+    waiting.remove(); calm = ev.t === 'text' ? performance.now() + 600 : 0; place(ev); wait();
+  }
+  function place(ev) {
     const n = node(ev);
     if (ev.t === 'user' && live) { live.el.before(n); bottom(); return; }        // typed ahead: the reply being written goes on
     if (ev.t !== 'done' && ev.t !== 'agent' && !ev.parent) dropLive(); if (n) fold(list, n); bottom();
@@ -130,10 +142,11 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const dropLive = () => { live?.el.remove(); live = null; };
 
   // Streaming text is re-rendered at most every 60ms, and only the message being written.
-  function stream(m) {
+  function stream(m) { write(m); wait(); }
+  function write(m) {
     if (m.start) { dropLive(); live = { kind: m.start, text: '', el: m.start === 'text' ? h('article.msg.md.live') : h('div.msg.livebar', h('span.spin'), m.start === 'thinking' ? 'thinking' : m.start === 'compacting' ? 'compacting the conversation' : 'preparing ' + (m.name || 'a tool')) }; list.append(live.el); bottom(); if (!m.d) return; }
     if (!live) return; live.text += m.d;
-    if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; md(live.el, live.text, { live: true, cwd: row().cwd, paths: true }); bottom(); }, 60);
+    if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; md(live.el, live.text, { live: true, cwd: row().cwd, paths: true }); wait(); bottom(); }, 60);
   }
 
 
@@ -326,15 +339,15 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     if (d.row.status === 'idle') settle();
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
     if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
-    L.retitle(tab.id, d.row.title); draw(); bottom();
+    L.retitle(tab.id, d.row.title); wait(); draw(); bottom();
   }
   const offs = [on('session', m => { if (m.sid === sid) { list.querySelector('.hint')?.remove(); msgs.push(m.ev); add(m.ev); } }), on('leave', o => { if (el.getClientRects().length && msgs.length) o[sid] = msgs.slice(-400); }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
-    on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); draw(); }),
+    on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); wait(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); wait(); draw(); }),
     on('catalog', draw), on('settings', draw), on('context', m => { if (m.sid === sid) tick(); }), every(20000, tick), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
     on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
   reload(seenChat(sid)).catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
-  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => { grow(); bottom(); }, find: finding.open, close() { dead = true; finding.gone(); offs.forEach(f => f()); } };
+  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => { grow(); bottom(); }, find: finding.open, close() { dead = true; clearTimeout(calmed); finding.gone(); offs.forEach(f => f()); } };
 } });
 L.register('chat', kind(false)); L.register('far', kind(true));
 
