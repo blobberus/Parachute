@@ -37,6 +37,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Window, start and stop | `desktop.py` |
 | Title bar colours | `TitleBar` in `desktop.py`, `titleBar` in `theme.js` |
 | Installer, the ZIP to share | `Install Parachute.cmd`, `install.ps1`, `tools/package.py` |
+| Settings, Updates: the check on GitHub, updating this copy or sending an agent | `server/update.py`, `web/js/update.js` |
 | Update log for other copies | `.update`, checked by `tests/test_update.py` |
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
@@ -239,7 +240,7 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, a chat going from Claude to ChatGPT and back with its history (real accounts), the provider, model and account menus, held messages and going on elsewhere at a simulated limit, a device switching accounts, cache state, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, updating a clone from Settings (from a stand-in repository), a chat going from Claude to ChatGPT and back with its history (real accounts), the provider, model and account menus, held messages and going on elsewhere at a simulated limit, a device switching accounts, cache state, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
 
 Not yet tried for real:
 

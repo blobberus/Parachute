@@ -8,6 +8,7 @@ import { FX, PATTERNS, COLORS, INKS, FONTS, BORDERS, tile, pattern, parse, pick,
 import { openFile, useAccount } from './chat.js';
 import { ready, nameOf, modelsOf, logins, laneName, planName, usual, mayInstall } from './providers.js';
 import { EFFORTS } from './slash.js';
+import { updates } from './update.js';
 
 const page = (el, title, sub) => { const b = h('div.page'); el.append(b); return b; };
 /** How much of a limit's window has passed, 0-100: what would be used by now at an even pace. Null when unknown. */
@@ -169,7 +170,7 @@ L.register('settings', { icon: 'gear', open(tab, el) {
           a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: `Its sign-in goes to the Recycle Bin. Chats that use it go on with ${list[0].name}.`, ok: 'Remove', bad: true })) { await api(`logins/${p}/${a.id}`, undefined, 'DELETE'); check(true); } } }].filter(Boolean)))); }),
       h('div.row', info.single ? null : h('button', { disabled: !have, onclick: guard(async () => { await addLogin(p); state = null; draw(); }) }, 'Add an account'), h('button', { onclick: () => { state = null; draw(); check(true); } }, 'Check again')));
   }
-  const pages = { chats: ['Chats', chats], look: ['Look', look], accounts: ['Accounts', accounts], devices: ['Devices', () => { if (dev) dev.show(); else dev = devicesPage(devBox); return [devBox]; }] };
+  const pages = { chats: ['Chats', chats], look: ['Look', look], accounts: ['Accounts', accounts], devices: ['Devices', () => { if (dev) dev.show(); else dev = devicesPage(devBox); return [devBox]; }], updates: ['Updates', () => updates(() => tabn === 'updates' && draw())] };
   function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), S.settings.accounts.length > 1 && ['look', 'chats'].includes(tabn) ? h('p.muted', `These are for ${S.settings.accounts.find(a => a.id === S.settings.account)?.name}. Each account keeps its own look and chat defaults.${tabn === "chats" ? " Closing idle chats, notifications and running in the background are shared." : ""}`) : null, h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); b.scrollTop = 0; } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
   const offs = [on('settings', () => tabn !== 'devices' && draw()), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { if (tabn === t && t === 'devices') return; tabn = t; draw(); })]; draw(); return { show: () => tabn === 'devices' && dev?.show(), close: () => { dev?.close(); offs.forEach(f => f()); refresh(); } };          // a theme under the pointer was only a preview
 } });

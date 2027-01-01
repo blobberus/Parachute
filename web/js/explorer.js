@@ -22,7 +22,7 @@ export async function newChat(o = {}) {
   if (o.account && o.account !== S.settings.account) { await useAccount(o.account); if (o.account !== S.settings.account) return; }
   const cwd = o.cwd || folder || S.settings.recent_folders[0] || await chooseFolder(); if (!cwd) return;
   const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); folded.delete(s.cwd.toLowerCase()); keepFolds(); emit('rows'); closeSide();      // it must not start out of sight
-  return L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here');
+  L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here'); return s;
 }
 export const sideOpen = () => drawer() ? document.body.classList.contains('side-open') : !document.body.classList.contains('side-off');
 /** Shows or hides the sidebar, whether it stands beside the page or lies over it. */

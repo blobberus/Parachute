@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, providers, reach, recall, skills, slides, voice, window
+from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, providers, reach, recall, skills, slides, update, voice, window
 from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
@@ -159,6 +159,16 @@ async def restart(req):
     req.app["again"] = True
     asyncio.get_running_loop().call_later(0.2, req.app["stop"].set)
     return json_out({})
+
+
+@routes.get("/api/update")
+async def update_check(req):
+    return json_out(await update.check())
+
+
+@routes.post("/api/update")
+async def update_install(req):
+    return json_out(await update.install(str((await req.json())["to"])))
 
 
 @routes.get("/api/boot")

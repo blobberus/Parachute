@@ -8,10 +8,14 @@ import { inSight } from './asks.js';
 export const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 // The page is read fresh from the folder, but the server keeps the code it started with. Say so instead of failing oddly.
 let old;
+export async function restart() {
+  if ([...S.sessions.values()].some(s => s.status !== 'idle') && !await dialog({ title: 'Restart now?', text: 'Replies being written stop. The chats themselves are kept.', ok: 'Restart' })) return;
+  await api('restart', {}); old?.remove(); toast('Restarting');
+}
 on('stale', () => {
   if (old?.isConnected) return; const can = 'stale' in S && S.stale === true;
   $('#toasts').append(old = h('div.toast.ask', icon('reload'), h('span', can ? 'Parachute was updated. Restart it to use the new version.' : 'Parachute was updated. Close it on your computer and open it again.'),
-    can ? h('button.link', { onclick: guard(async () => { if ([...S.sessions.values()].some(s => s.status !== 'idle') && !await dialog({ title: 'Restart now?', text: 'Replies being written stop. The chats themselves are kept.', ok: 'Restart' })) return; await api('restart', {}); old.remove(); toast('Restarting'); }) }, 'Restart') : null, h('button.ib', { 'aria-label': 'Hide', onclick: () => old.remove() }, icon('x'))));
+    can ? h('button.link', { onclick: guard(restart) }, 'Restart') : null, h('button.ib', { 'aria-label': 'Hide', onclick: () => old.remove() }, icon('x'))));
 });
 /** Loads the page again on another computer, or on this one ('') and one of its chats. */
 export async function goTo(id, chat, keep = true) {

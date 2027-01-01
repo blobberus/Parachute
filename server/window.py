@@ -41,7 +41,7 @@ TOOL = {
         "line": {"type": "integer"},
         "message": {"type": "string", "description": "notify: one short sentence"},
         "place": {"type": "string", "enum": list(PLACES)},
-        "page": {"type": "string", "enum": ["look", "chats", "accounts", "devices"], "description": "settings"},
+        "page": {"type": "string", "enum": ["look", "chats", "accounts", "devices", "updates"], "description": "settings"},
         "query": {"type": "string", "description": "search"},
         "theme": {"type": "string", "description": "look: theme id, such as tokyo-night"},
         "pattern": {"type": "string", "enum": PATTERNS, "description": "look: background"},
