@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 89. The agent map shows things only while they move (2026-12-31)
+The shapes no longer rest on the links: one is seen only on its way from one agent to another. Press a link to see what should pass between the two, each way, and how
+often it has. Pressing an agent or the chat lists what comes in and what goes out. Reload the page. Until Parachute is restarted, a checker is said to owe a finished
+result instead of a review.
+- Files: `web/js/agents.js`, `server/agents.py`, `web/css/app.css`, `tests/test_agents.py`
+- Check: `function flows` in `web/js/agents.js`; `a["gives"]` in `server/agents.py`
+- Commits: `c60d732`
+
 ### 88. Ctrl+D shows the next computer at once (2026-12-31)
 A computer seen before in this window is drawn in the first frame, chat and all, and then brought up to date; there is no blank screen in between. Going from
 one other computer to the next no longer passes through this one. The list of a computer that only shows its chats is there at once too. A message still on its
