@@ -151,6 +151,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Words of a reply go only to pages that show the chat (`watch`). Hidden pages watch nothing.
 - `Notifier.tell` decides whether to notify: never for a chat on screen in a focused window, except when Claude was asked to ping. The page calls itself focused only while someone uses it: after two minutes without mouse or keys it says it is not, so a window left in front does not keep the phone silent.
 - The phone link is HTTP on port 8831. Once the tailnet has certificates, `secure` in `phone.py` adds HTTPS on 8832 when the Devices page is opened, and new links use that. 8831 is never changed: devices connected earlier hold that address, and `connect` in `peers.py` falls back to it.
+- Push is sent with Windows' own certificate check (`truststore`): Python's knows only the roots this PC has used, and Apple's is often not among them. A push that fails is a `push to` line in `server.log`.
 - Push needs HTTPS. Without it a phone still shows pop-ups in the open page, and what came or ended while it was away when it is looked at again (`late`, `ended`).
 - A message sent while Claude works waits in `Manager.queue` (table `queue`) and starts a turn of its own; `now=True` writes it to the CLI at once, which reads it after the running command. The queue rests after a stop, an error or a restart. Code that must not wait passes `now=True`.
 - Use `every()` from `util.js` for a repeating job in the page, not `setInterval`: it rests while hidden.

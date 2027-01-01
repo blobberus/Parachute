@@ -83,6 +83,19 @@ def test_push_goes_out_only_to_the_accounts_phones(m, chat, monkeypatch):
     assert sent == [(["p"], "one")]
 
 
+def test_a_push_that_fails_is_logged_without_the_address(m, monkeypatch, capsys):
+    subs = [{"hash": h, "push": json.dumps({"endpoint": "https://web.push.apple.com/private"})} for h in "abc"]
+
+    async def one(http, device, sub, msg):
+        if device == "a":
+            raise OSError("no certificate")
+        return {"b": 403, "c": 201}[device]
+    monkeypatch.setattr(m.notifier, "one", one)
+    asyncio.run(m.notifier.push(subs, {}))
+    out = capsys.readouterr().out
+    assert out.count("push to web.push.apple.com") == 2 and "no certificate" in out and "403" in out and "private" not in out
+
+
 def test_a_ping_the_user_asked_for_always_comes(m, chat):
     c = m.hub.add("w")
     c.watch, c.focus = {chat.id}, True

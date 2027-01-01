@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import re
+import ssl
 import time
 from urllib.parse import urlsplit
 
@@ -119,8 +120,16 @@ class Notifier:
         return len(subs)
 
     async def push(self, subs, msg):
-        async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar(), timeout=aiohttp.ClientTimeout(total=15)) as http:
-            await asyncio.gather(*(self.one(http, s["hash"], json.loads(s["push"]), msg) for s in subs), return_exceptions=True)
+        # Windows fetches a root certificate only when its own check first needs it. Python's check reads what is there
+        # already, and so refused Apple on a PC that had never met Apple's root.
+        import truststore
+        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)),
+                                         cookie_jar=aiohttp.DummyCookieJar(), timeout=aiohttp.ClientTimeout(total=15)) as http:
+            got = await asyncio.gather(*(self.one(http, s["hash"], json.loads(s["push"]), msg) for s in subs), return_exceptions=True)
+        for s, r in zip(subs, got):
+            if isinstance(r, Exception) or r >= 300:             # the address is not logged: it is the phone's own
+                print(f"push to {urlsplit(json.loads(s['push'])['endpoint']).netloc}: {r if isinstance(r, int) else repr(r)}", flush=True)
+        return got
 
     async def one(self, http, device, sub, msg):
         body = seal(json.dumps(msg, ensure_ascii=False).encode(), sub["keys"]["p256dh"], sub["keys"]["auth"])
