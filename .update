@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 98. Devices: a Remove button, HTTPS links for computers (2027-01-01)
+Every device and computer in Settings, Devices has a "Remove" button. "Copy address" moved to Phones and browsers, as an address alone connects no computer; pasting one now says so in red and
+empties the field. "Let a computer look at this one" gives an HTTPS link where there is one. Removing a computer no longer closes the tabs on screen. Restart Parachute.
+- Files: `web/js/devices.js`, `web/js/layout.js`, `server/peers.py`, `server/app.py`, `tests/test_devices.py`
+- Check: `class Unreachable` in `server/peers.py`; `'Remove')` in `web/js/devices.js`
+- Commits: `39abf43` `d7dcdc0`
+
 ### 97. An unpaired computer can connect again (2027-01-01)
 A computer that the other one had unpaired was told to connect again, and then refused as "already connected". Pasting a new link now renews its entry. "Connecting" stays on
 screen until there is an answer, and the reason for a failure is red. Restart Parachute on the computer where the link is pasted.
