@@ -71,6 +71,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 144. Alpha 0.10: Escape leaves the message box (2027-01-02)
+Pressing Escape in the message box takes the keyboard out of it and keeps what was typed. An open list of suggestions closes first. Then
+Space and the other keys work, and `i` goes back into the box. Reload the page.
+- Files: `web/js/chat.js`, `web/js/help.js`, `tests/test_run_panel.py`
+- Check: `Leave the message box` in `web/js/help.js`
+- Commit: `9c69a8d`
+
 ### 143. Alpha 0.9: Setups, reasoning effort and guess ahead for local models (2027-01-02)
 Settings, Local models, Edit keeps named **setups**: all settings of a model under one name, such as one for quick answers and one for hard
 problems, and one press changes between them. Models made for it also get **Reasoning effort** (low, medium, high) and **Guess ahead**, the
