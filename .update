@@ -78,7 +78,7 @@ number 131. From here on each feature is a version, Alpha 0.1, 0.2 and so on, an
 Close Parachute and open it again when active sessions are finished.
 - Files: `desktop.py`, `server/app.py`, `server/gitops.py`, `server/limits.py`, `server/made.py`, `server/update.py`, `web/js/update.js`, `tests/test_speed.py`, `tests/test_update.py`, `tests/test_updates.py`, `CLAUDE.md`
 - Check: `create_connection` in `desktop.py`; `def newest` in `server/update.py`
-- Commits: `5a2b9dc` `b670afc` `3ddf389` `9fcfb20` `7fcdab8` `6c9960f`
+- Commits: `5a2b9dc` `b670afc` `3ddf389` `9fcfb20` `7fcdab8` `6c9960f` `ab7bd9e`
 
 ### 134. The model folder opens in the default file manager (2027-01-02)
 The link in Settings, Local models opens the folder in the file manager Windows is set to use instead of always File Explorer.
