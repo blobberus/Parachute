@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 114. Red teams and swarms (2027-01-01)
+`/redteam` and a question: two agents argue it from opposite sides, each working towards its own proof, and a jury of fresh agents rules on every claim. `/swarm` and a task: two or more agents each build it in a private copy of the folder, Parachute runs the checks of the plan, others review and compare, and **Use this one** puts a version in the folder, uncommitted, or **Keep as a branch** keeps it. Without a text both open a form. An overseer writes the plan, which you can change, along with who takes part, before you press Start. A monitor watches for agents that go in circles and for what you told it to watch, and the run pauses at its token budget. Claude may ask whether to use one; **Suggest red teams and swarms** under Chats in the settings turns that off. Not in chats without a folder or projects with folder limits. Restart Parachute after updating.
+- Files: `CLAUDE.md`, `README.md`, `server/acp.py`, `server/app.py`, `server/ask.py`, `server/bridge.py`, `server/briefs.py`, `server/codex.py`, `server/config.py`, `server/copies.py`, `server/db.py`, `server/peers.py`, `server/providers.py`, `server/runs.py`, `server/sessions.py`, `server/window.py`, `tests/fake_provider.py`, `tests/test_reach.py`, `tests/test_runs.py`, `web/css/app.css`, `web/index.html`, `web/js/agents.js`, `web/js/chat.js`, `web/js/main.js`, `web/js/panels.js`, `web/js/remote.js`, `web/js/runs.js`, `web/js/slash.js`, `web/js/store.js`, `web/js/util.js`
+- Check: `def suggest` in `server/runs.py`; `redteam:` in `web/js/slash.js`
+- Commits: `b6588bf` to `a9ac472`
+
 ### 113. Only wide things scroll sideways on a phone (2027-01-01)
 On a phone or tablet, pages, menus and lists move up and down only. A table, code, a diff, a formula or a row of buttons that is wider than the screen is pulled sideways by itself. Before, Markdown files, notebooks, Git, the form that sends agents and the shortcuts page moved as a whole. Reload the page; no restart is needed.
 - Files: `web/css/app.css`, `web/js/util.js`, `web/js/help.js`, `web/js/panels.js`, `web/js/chat.js`, `CLAUDE.md`
