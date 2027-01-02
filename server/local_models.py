@@ -53,7 +53,7 @@ def _header(path, size, modified):
         if magic != b"GGUF" or version not in (2, 3) or not 0 < tensors <= 200000 or fields > 50000:
             raise ValueError
         sizes = (1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8)
-        meta, thinks = {}, False
+        meta, thinks, effort = {}, False, False
         for _ in range(fields):
             length, = read("Q")
             if length > 65535:
@@ -79,7 +79,7 @@ def _header(path, size, modified):
                         if name == b"general.architecture":
                             meta["arch"] = text.decode("utf-8", "replace")
                         else:
-                            thinks = b"think" in text
+                            thinks, effort = b"think" in text, b"reasoning_effort" in text
                     else:
                         skip(length)
             elif count <= 1024:
@@ -102,10 +102,10 @@ def _header(path, size, modified):
         if not params or f.tell() >= size:
             raise ValueError
         label = f"{params / 1e9:.3g}B" if params >= 1e9 else f"{params / 1e6:.3g}M"
-        return _shape(label, size, size - f.tell(), meta, thinks, sorted(places))
+        return _shape(label, size, size - f.tell(), meta, thinks, effort, sorted(places))
 
 
-def _shape(label, size, data, meta, thinks, places):
+def _shape(label, size, data, meta, thinks, effort, places):
     """What local_tuning needs to know of a model. A tensor ends where the next one begins."""
     def of(key, other=0):
         v = meta.get(f"{meta.get('arch')}.{key}", other)
@@ -128,7 +128,8 @@ def _shape(label, size, data, meta, thinks, places):
     pair = (whole(of("attention.key_length")) or one) + (whole(of("attention.value_length")) or one)
     looks = sum(whole(k) for k in kvs) if isinstance(kvs, tuple) else (whole(kvs) or heads) * -(-layers // (whole(of("full_attention_interval")) or 1))
     return SimpleNamespace(label=label, size=size, layers=layers, experts=whole(of("expert_count")), context=whole(of("context_length")),
-                           blocks=blocks, moe=moe, output=output or words, kv=2 * pair * looks, thinks=thinks, meta=meta)
+                           blocks=blocks, moe=moe, output=output or words, kv=2 * pair * looks, thinks=thinks, effort=effort,
+                           ahead=whole(of("nextn_predict_layers")), meta=meta)
 
 
 def _budget():
@@ -251,16 +252,18 @@ def reason(model_id):
 
 
 def tune(model_id, wanted=None):
-    """The settings of a model as Settings draws them, after the changes in `wanted`."""
+    """The settings of a model as Settings draws them, after the changes in `wanted`, or {"setup": [what to do, name]}."""
     key, setup, problem = _lookup(model_id, 2)
     if not setup:
         raise ValueError(problem)
     if wanted:
         with _changing:
-            saved[model_id] = tuning.change(setup.groups, saved.get(model_id) or {}, wanted)
+            now = saved.get(model_id) or {}
+            saved[model_id] = tuning.setups(setup.groups, now, wanted["setup"]) if "setup" in wanted else tuning.change(setup.groups, now, wanted)
         setup = _Setup(model_id, setup.info)
     worker, p = _worker, setup.plan
     return dict(id=model_id, name=key[0].stem, parameters=setup.info.label, groups=setup.groups, values=setup.mine,
+                setups={n: tuning.changed(setup.groups, v) for n, v in setup.saved.get("setups", {}).items()},
                 reason=_check(key, setup), reload=bool(worker and worker.alive() and worker.key == key and not _same(worker, key, setup)),
                 plan=dict(p, of=setup.info.layers, moe=bool(setup.info.experts), ram_free=max(0, int(setup.ram)), gpu_free=setup.free or 0,
                           card=setup.card[1] if setup.card else ""))

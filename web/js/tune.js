@@ -1,5 +1,5 @@
 // The settings of one local model. What there is to set, its limits and its explanation come from server/local_tuning.py.
-import { api, guard, h, ib, put } from './util.js';
+import { api, dialog, guard, h, ib, put } from './util.js';
 import { refreshLocal } from './local.js';
 
 const gb = n => (n / 2 ** 30).toFixed(1);
@@ -64,7 +64,13 @@ export function tuner(id, back) {
   const body = h('div.tunebody', h('p.muted', 'Reading the model…')), el = h('div.tuner', h('button.link', { onclick: back }, '‹ Local models'), body);
   let rows = [], state, last = Promise.resolve();
   const memory = h('section.troom', { 'aria-live': 'polite' }), reset = h('button', { onclick: () => set(Object.fromEntries(Object.keys(state.values).map(k => [k, null]))) }, 'Reset all');
-  const show = d => { state = d; rows.forEach(r => r.show(d)); put(memory, ...room(d)); reset.hidden = !Object.keys(d.values).length; };
+  const show = d => { state = d; rows.forEach(r => r.show(d)); put(memory, ...room(d)); put(sets, ...drawSets(d)); reset.hidden = !Object.keys(d.values).length; };
+  // Named sets of settings, such as one for quick answers and one for hard problems.
+  const sets = h('div.row.wrap.tsets'), sorted = o => JSON.stringify(Object.entries(o).sort());
+  const keep = guard(async () => { const r = await dialog({ title: 'Save this setup', text: 'Keeps all settings of this model as they are now, so that one press brings them back. A name you already use is replaced.', fields: [{ name: 'n', label: 'Name', placeholder: 'Hard problems' }], ok: 'Save' }); if (r?.n.trim()) await set({ setup: ['save', r.n] }); });
+  const drawSets = d => { const names = Object.keys(d.setups || {}), on = names.find(n => sorted(d.setups[n]) === sorted(d.values));
+    return d.setups ? [h('b', 'Setups'), names.length ? h('div.seg', names.map(n => h('button', { class: n === on ? 'on' : '', 'aria-pressed': String(n === on), onclick: () => set({ setup: ['use', n] }) }, n))) : h('span.muted', 'Keep several sets of settings, say one for quick answers and one for hard problems.'),
+      h('span.grow'), on && h('button', { onclick: () => set({ setup: ['remove', on] }) }, `Remove ${on}`), !on && h('button', { onclick: keep }, 'Save this setup')] : []; };
   // One after the other, so that an answer never shows an older state than the one before it.
   const set = o => last = last.then(async () => {
     try { show(await api('local-models/' + encodeURIComponent(id), o, 'PATCH')); } catch (e) { show(state); throw e; }
@@ -74,7 +80,7 @@ export function tuner(id, back) {
     const d = await api('local-models/' + encodeURIComponent(id)).catch(e => { put(body, h('p.err', e.message)); throw e; });
     const group = g => { const rs = g.items.map(i => row(i, set)); rows.push(...rs); return rs.map(r => r.el); }, [first, ...others] = d.groups;
     put(body, h('div.row', h('h2.grow', d.name), h('span.num.muted', d.parameters), reset),
-      h('p.muted', 'Changes are saved as you make them and count for this model only. Press a name to read what it does.'), memory,
+      h('p.muted', 'Changes are saved as you make them and count for this model only. Press a name to read what it does.'), sets, memory,
       h('section', h('h2', first.name), ...group(first)),
       ...others.map(g => h('details.more.tgroup', { open: g.items.some(i => i.key in d.values) }, h('summary', g.name), g.about && h('p.muted', g.about), ...group(g))));
     show(d);

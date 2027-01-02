@@ -65,6 +65,15 @@ def test_edit_a_model(app, page):
         assert "local_tuning" not in app("GET", "/api/boot")["settings"]
         assert "error" in app("PATCH", "/api/settings", {"local_tuning": {}})
         assert g.evaluate("() => { const p = document.querySelector('.page:has(.tuner)'); return p.scrollWidth <= p.clientWidth; }")
+        g.get_by_role("button", name="Save this setup").click()
+        g.locator("dialog input").fill("Long")
+        g.locator("dialog").get_by_role("button", name="Save").click()
+        g.locator(".tsets .on", has_text="Long").wait_for()
+        g.locator("[data-key=max_tokens] .tctl .ib").click()
+        g.locator(".tsets button:not(.on)", has_text="Long").click()                       # changed since, so it can be brought back
+        g.locator("[data-key=max_tokens].mine").wait_for()
+        g.get_by_role("button", name="Remove Long").click()
+        g.get_by_text("Keep several sets of settings").wait_for()
         g.get_by_role("button", name="Local models").last.click()
         g.get_by_text("2 settings changed").wait_for()
         g.get_by_role("button", name="Edit toy").click()

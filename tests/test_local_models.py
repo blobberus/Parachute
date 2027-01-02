@@ -137,7 +137,7 @@ def gguf(path, meta, tensors):
 
 
 META = {"general.architecture": "toy", "toy.block_count": 4, "toy.context_length": 32768, "toy.embedding_length": 64, "toy.attention.head_count": 4,
-        "toy.attention.head_count_kv": 2, "general.sampling.temp": .6, "tokenizer.chat_template": "{{ enable_thinking }}"}
+        "toy.attention.head_count_kv": 2, "general.sampling.temp": .6, "tokenizer.chat_template": "{{ enable_thinking }} {{ reasoning_effort }}", "toy.nextn_predict_layers": 1}
 GIB = local.GIB
 
 
@@ -209,8 +209,38 @@ def test_command_line_and_request(toy):
     assert pairs["--chat-template"] == "chatml" and pairs["--batch-size"] == "4096" and pairs["--rope-freq-scale"] == "0.5"
 
 
+def test_effort_and_guessing_ahead(toy):
+    setup = lambda: next(local._files())[1]
+    plain = setup().plan["ram"]
+    local.tune(toy, {"effort": "low", "ahead": 2})
+    s = setup()
+    args = tuning.arguments(s.values, s.plan, None)
+    assert args[args.index("--spec-type"):][:4] == ["--spec-type", "draft-mtp", "--spec-draft-n-max", "2"] and s.plan["ram"] == plain + tuning.DRAFT
+    assert tuning.request(s.values, s.mine)["chat_template_kwargs"] == {"reasoning_effort": "low"}
+    local.tune(toy, {"thinking": "off"})                                        # nothing to put effort into
+    s = setup()
+    assert tuning.request(s.values, s.mine)["chat_template_kwargs"] == {"enable_thinking": False}
+    s.info = SimpleNamespace(**{**vars(s.info), "effort": False, "ahead": 0})    # a model without them is not offered them
+    assert not {"effort", "ahead"} & {i["key"] for g in tuning.sheet(s.info, 8, True) for i in g["items"]}
+
+
+def test_named_setups(toy):
+    local.tune(toy, {"temperature": 1, "effort": "high"})
+    hard = local.tune(toy, {"setup": ["save", " Hard "]})
+    assert hard["setups"] == {"Hard": {"temperature": 1, "effort": "high"}} and hard["values"] == hard["setups"]["Hard"]
+    quick = local.tune(toy, {"temperature": .7, "effort": None, "thinking": "off"})
+    assert list(quick["setups"]) == ["Hard"] and local.tune(toy, {"setup": ["save", "Quick"]})["values"] == {"temperature": .7, "thinking": "off"}
+    assert local.tune(toy, {"setup": ["use", "Hard"]})["values"] == {"temperature": 1, "effort": "high"}        # nothing of the other stays behind
+    assert local.catalog()[0]["changed"] == 2
+    for bad in ("Hard", ["save", ""], ["use", "Gone"], ["erase", "Hard"], ["save", "x" * 41], ["use", ["Hard"]]):
+        with pytest.raises(ValueError):
+            local.tune(toy, {"setup": bad})
+    local.tune(toy, {"setup": ["remove", "Hard"]})
+    assert list(local.tune(toy, {"setup": ["remove", "Quick"]})["setups"]) == [] and local.saved[toy] == {"temperature": 1, "effort": "high"}
+
+
 def test_plan_shares_a_model_between_card_and_memory():
-    info = SimpleNamespace(size=10 * GIB, layers=10, experts=0, blocks=[GIB] * 10, moe=[0] * 10, output=0, kv=1 << 15, context=131072, thinks=False, meta={})
+    info = SimpleNamespace(size=10 * GIB, layers=10, experts=0, blocks=[GIB] * 10, moe=[0] * 10, output=0, kv=1 << 15, context=131072, thinks=False, effort=False, ahead=0, meta={})
     plan = lambda free, **v: tuning.plan(info, {**tuning.settle(tuning.sheet(info, 8, True), v)}, free)
     assert plan(None)["layers"] == 0 and plan(0)["layers"] == 0 and plan(0)["gpu"] == 0
     assert plan(20 * GIB)["layers"] == 10

@@ -9,6 +9,7 @@ CONTEXT, BATCH = 4096, 512
 COMPUTE = GIB                              # the graphics card's own working space, measured at 0.6 GB for a 9B model
 SPARE = GIB // 2                           # graphics memory that "Automatic" leaves to other programs
 KV = {"f16": 1, "q8_0": .54, "q4_0": .29}  # size of the conversation memory beside 16 bit
+DRAFT = GIB // 2                          # what guessing ahead adds, measured at 0.35 GB for a 9B model
 NO_GPU = "Needs graphics card support. Add it on the Local models page."
 # Sampling a maker recommends inside the model file, which llama.cpp then uses by itself.
 ADVISED = {"temperature": "temp", "top_k": "top_k", "top_p": "top_p", "min_p": "min_p", "repeat_penalty": "penalty_repeat",
@@ -48,7 +49,10 @@ def sheet(info, cpus, gpu):
                more="Raise it for ideas and stories, to about 1.0 to 1.3.", less="Lower it for facts and code, to about 0.1 to 0.4.", aka="Temperature"),
             _pick("thinking", "Thinking", "Whether it reasons before it answers.", "Models made for it can work a problem out first. That helps with hard questions and takes longer. Other models ignore this.", "auto",
                   [("auto", "As the model likes", "Follows the model’s own habit."), ("on", "On", "Thinks before every reply."), ("off", "Off", "Answers at once.")],
-                  aka="Enable Thinking", off="" if info.thinks else "This model has no thinking mode.")]),
+                  aka="Enable Thinking", off="" if info.thinks else "This model has no thinking mode."),
+            info.effort and _pick("effort", "Reasoning effort", "How hard it thinks before it answers.", "Only counts while it thinks.", "",
+                  [("", "As the model likes", "Follows the model’s own habit."), ("low", "Low", "Short thinking, for everyday use."), ("medium", "Medium", "In between."),
+                   ("high", "High", "Thorough and slow, for hard problems. Give it room in Longest reply.")], aka="Reasoning Effort")]),
         dict(name="Speed and memory", about="Where the model runs and how much room it takes.", items=[
             _n("gpu_layers", "Layers on the graphics card", "More layers there means faster replies.",
                f"A model is a stack of layers. This one has {layers}. Each can sit in graphics memory, which is fast, or in ordinary memory, which is slower. Automatic fits as many as the free graphics memory holds.",
@@ -64,6 +68,9 @@ def sheet(info, cpus, gpu):
                   load=True, aka="K Cache and V Cache Quantization Type"),
             _pick("flash", "Flash Attention", "A faster way to do the same work.", "Gives the same answers with less memory and time on most models.", "auto",
                   [("auto", "Automatic", "On where the model supports it."), ("on", "On", "Always."), ("off", "Off", "Only if replies come out garbled.")], load=True, aka="Flash Attention"),
+            info.ahead and _n("ahead", "Guess ahead", "Writes faster by guessing the next words and checking them.",
+               "This model comes with a small helper that guesses the next few words. Right guesses save time and wrong ones are thrown away, so the wording does not suffer. It takes about half a GB more memory.", 1, 8, 1, None, auto="Off", load=True, unit="words",
+               more="Raise it for text that repeats itself, such as code. Start with 2.", less="Lower it when replies get slower: too many wrong guesses cost more than they save.", aka="Speculative Decoding (MTP)"),
             _n("threads", "Processor threads", "How much of the processor it may use.", f"This computer has {cpus}. Half of them is usually fastest, because two threads share one core.", 1, cpus, 1, max(1, cpus // 2), load=True,
                more="Raise it if the model runs on the processor and replies are slow, then compare.", less="Lower it when other programs stutter while it answers.", aka="CPU Thread Pool Size"),
             _n("batch", "Reading batch", "How much of your message it reads at a time.", "Only changes how soon a reply begins, not its content.", 32, 4096, 32, BATCH, log=True, unit="tokens", load=True,
@@ -139,6 +146,30 @@ def change(groups, saved, wanted):
     return out
 
 
+def setups(groups, saved, wanted):
+    """`saved` after one of its named setups was kept, used or removed: sets of settings to change between."""
+    if not (isinstance(wanted, list) and len(wanted) == 2 and all(isinstance(x, str) for x in wanted)):
+        raise ValueError("Name a setup.")
+    what, name = wanted[0], wanted[1].strip()
+    kept = dict(saved.get("setups", {}))
+    if what == "save":
+        if not 0 < len(name) <= 40:
+            raise ValueError("Give the setup a name of up to 40 letters.")
+        if name not in kept and len(kept) >= 12:
+            raise ValueError("A model keeps up to 12 setups. Remove one first.")
+        kept[name] = changed(groups, saved)
+    elif name not in kept:
+        raise ValueError("That setup is gone.")
+    elif what == "use":
+        return {**kept[name], "setups": kept}
+    elif what == "remove":
+        del kept[name]
+    else:
+        raise ValueError("Setups can be saved, used or removed.")
+    out = {k: v for k, v in saved.items() if k != "setups"}
+    return {**out, "setups": kept} if kept else out
+
+
 def settle(groups, saved):
     """Every setting with the value that counts."""
     return {**{i["key"]: i["default"] for g in groups for i in g["items"]}, **changed(groups, saved)}
@@ -153,7 +184,7 @@ def plan(info, v, free):
     """Where the model goes and what it takes, in bytes. `free` is graphics memory, None without a card.
     The allowance for ordinary memory is generous on purpose: a computer that runs out of it takes every other program along."""
     notes = lambda ctx: info.kv * ctx
-    wide = max(0, v["batch"] - BATCH) * (512 << 10)
+    wide = max(0, v["batch"] - BATCH) * (512 << 10) + (DRAFT if v.get("ahead") else 0)
     kv = notes(v["context"]) * KV[v["cache_type"]]
     top = info.layers
 
@@ -197,6 +228,8 @@ def arguments(v, p, device):
             args += ["--n-cpu-moe", p["experts"]]
         if not v["offload_kv"]:
             args += ["--no-kv-offload"]
+    if v.get("ahead"):
+        args += ["--spec-type", "draft-mtp", "--spec-draft-n-max", v["ahead"]]
     for key, flag in (("template", "--chat-template"), ("rope_base", "--rope-freq-base"), ("rope_scale", "--rope-freq-scale")):
         if v[key]:
             args += [flag, v[key]]
@@ -208,8 +241,11 @@ def request(v, mine):
     out = {k: mine[k] for k in SAMPLING if k in mine}
     if v["max_tokens"] > 0:
         out["max_tokens"] = v["max_tokens"]
-    if v["thinking"] != "auto":
-        out["chat_template_kwargs"] = {"enable_thinking": v["thinking"] == "on"}
+    told = {} if v["thinking"] == "auto" else {"enable_thinking": v["thinking"] == "on"}
+    if v.get("effort") and v["thinking"] != "off":
+        told["reasoning_effort"] = v["effort"]
+    if told:
+        out["chat_template_kwargs"] = told
     if v["thinking"] == "off":
         out["thinking_budget_tokens"] = 0
     elif v["think_limit"]:
