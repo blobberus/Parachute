@@ -86,6 +86,20 @@ def seed(passage, source, thread):
     return "\n\n".join(out)
 
 
+def choice_question(text):
+    """Text-only replies can end with a question and a short list of choices."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    options = []
+    while lines and len(options) < 6:
+        match = re.fullmatch(r"(?:[-*+]|[1-6A-Fa-f][.)])\s+(.{1,200})", lines[-1])
+        if not match:
+            break
+        options.append({"label": match[1], "description": ""})
+        lines.pop()
+    if len(options) >= 2 and lines and lines[-1].rstrip("*_").endswith(("?", "\uff1f")) and text.count("```") % 2 == 0:
+        return {"question": lines[-1], "options": options[::-1]}
+
+
 class Session:
     def __init__(self, mgr, row):
         self.m, self.id = mgr, row["id"]
@@ -527,8 +541,13 @@ class Session:
                 self.m.db.update(self.id, fallback="")
             self.m.tell(self.id, "done", "Reached a usage limit and goes on with the next account." if move else f"Reached a usage limit. Continues by itself at {clock(row['limit_until'])}." if row["autocontinue"]
                         else "Stopped: a usage limit was reached.")
-        elif not self.turn and not self.halted and not on:
+        elif (not self.turn and not self.halted and not move and not m.get("is_error") and not self.perms
+              and row.get("provider") in ("gemini", "local") and not row.get("run") and (question := choice_question(self.said))):
+            self.put_up({"rid": uuid.uuid4().hex, "tool": "AskUserQuestion", "input": {"questions": [question]},
+                         "agent": "", "agent_name": "", "description": "", "reason": "", "suggestions": [], "later": True})
+        elif not self.turn and not self.halted and not on and not self.perms:
             self.m.tell(self.id, "done", flat(m.get("result") if m.get("is_error") else self.said) or "Done.")
+        self.said = ""
         self.halted = False
         self.m.push_session(self.id)
         if move:
@@ -810,7 +829,7 @@ class Session:
         if not p:
             return
         if p.get("later"):
-            if self.proc and self.proc.returncode is None:
+            if self.ran_on.startswith("chatgpt:") and self.proc and self.proc.returncode is None:
                 self.respond(rid, {"behavior": "allow" if allow else "deny", "message": message})
             self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
             self.settle()
@@ -818,7 +837,8 @@ class Session:
                 got = (updated or {}).get("answers") or {}
                 reply = "\n\n".join(f"{q['question']}\n→ {got[q['question']]}" for q in p["input"].get("questions") or [] if got.get(q["question"]))
                 if reply:
-                    asyncio.ensure_future(self.send(reply, now=True, answered=True))
+                    local = self.row["model"] if self.ran_on == "local:" else None
+                    asyncio.ensure_future(self.send(reply, now=True, answered=True, expected_local=local))
             return
         if allow:
             resp = {"behavior": "allow", "updatedInput": updated or p["input"]}

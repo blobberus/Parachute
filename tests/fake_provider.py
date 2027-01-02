@@ -217,11 +217,12 @@ def prompt_(i, p):
         r = ask("session/request_permission", {"sessionId": s, "toolCall": call, "options": [{"optionId": "y", "name": "Yes", "kind": "allow_once"}, {"optionId": "n", "name": "No", "kind": "reject_once"}]})
         note(decision=r["outcome"].get("optionId"))
         say(sessionUpdate="tool_call_update", toolCallId="t1", status="completed", content=[{"type": "content", "content": {"type": "text", "text": "hi"}}])
-    for part in ("gemini heard: ", text.splitlines()[-1]):
+    for part in (("Which one?\n", "1. Red\n2. Blue") if text.endswith("CHOICES") else ("gemini heard: ", text.splitlines()[-1])):
         say(sessionUpdate="agent_message_chunk", content={"type": "text", "text": part})
     say(sessionUpdate="usage_update", used=50, size=1000)
     out({"jsonrpc": "2.0", "id": i, "result": {"stopReason": "end_turn", "usage": {"inputTokens": 40, "outputTokens": 10, "totalTokens": 50}}})
 
 
+sys.stdin.reconfigure(encoding="utf-8")
 for line in sys.stdin:
     {"claude": claude, "chatgpt": chatgpt, "gemini": gemini}[who](json.loads(line))

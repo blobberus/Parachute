@@ -568,3 +568,32 @@ def test_chatgpt_async_questions_during_and_after_a_turn(m):
         await s.configure(provider="claude")
         assert not s.perms and s.status == "idle" and s.row["provider"] == "claude"
     run(m, go)
+
+
+@pytest.mark.parametrize("provider", ["local", "gemini"])
+def test_text_choices(m, monkeypatch, provider):
+    from server import local_models
+
+    async def generate(model, messages):
+        yield {"text": "Which one?\n- Red\n- Blue" if messages[-1]["content"] == "CHOICES" else "Thanks"}
+
+    monkeypatch.setattr(local_models, "generate", generate)
+    monkeypatch.setattr(local_models, "reason", lambda model: "")
+    m.db.set("models", {"local": {"model": "local:first"}})
+
+    async def go():
+        s = m.get(m.create(m.work, provider=provider)["id"])
+        await s.send("CHOICES")
+        await until(lambda: s.perms)
+        rid, card = next(iter(s.perms.items()))
+        assert [o["label"] for o in card["input"]["questions"][0]["options"]] == ["Red", "Blue"]
+        s.answer(rid, True, updated={"answers": {"Which one?": "Blue"}})
+        await until(lambda: s.status == "idle" and len(texts(s)) == 2)
+        assert any(e["text"] == "Which one?\n\u2192 Blue" for e in m.db.events(s.id, limit=20) if e["t"] == "user")
+        assert not s.perms
+    run(m, go)
+
+
+def test_ordinary_text_does_not_prompt():
+    for text in ("Steps:\n1. Open\n2. Close", "Ready?", "```\nExample?\n- A\n- B", "Why?\n- One"):
+        assert not sessions.choice_question(text)
