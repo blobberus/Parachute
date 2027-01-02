@@ -508,7 +508,7 @@ async def delete_session(req):
 async def agent_map(req):
     m, sid = req.app["mgr"], req.match_info["id"]
     s = m.get(sid)
-    evs = m.db.events(sid, limit=20000, kinds=("user", "tool", "done", "agent"))
+    evs = await off(m.db.events, sid, 0, 20000, ("user", "tool", "done", "agent"))        # the replies of other chats stream on
     return json_out({"turns": agents.graph(evs, {x for a in s.agents.values() for x in (a["id"], a["task"])}), "live": list(s.agents.values()),
                      "asking": [p["agent"] for p in s.perms.values() if p["agent"]]})
 
