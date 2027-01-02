@@ -71,6 +71,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 137. Alpha 0.3: The minimized usage box shows the shortest window (2027-01-02)
+Minimized, the usage box in the sidebar shows the plan limit with the shortest window, which is the 5-hour one for Claude, instead of the
+one used the most. Reload the page to use it.
+- Files: `web/js/providers.js`, `web/js/explorer.js`, `tests/test_run_panel.py`
+- Check: `the shortest window` in `web/js/providers.js`
+- Commit: `80d8268`
+
 ### 136. Alpha 0.2: A No folder button in the folder picker (2027-01-02)
 Ctrl+Shift+N, New chat in another folder, has a **No folder** button beside **Use this folder**. It replaces the small
 "Continue without a folder" among the recent folders, which was easy to miss. Reload the page to use it.
