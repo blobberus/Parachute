@@ -244,7 +244,7 @@ def test_a_changed_plan_is_kept_and_a_cancelled_one_comes_back(app, page):
     b.get_by_label("Question", exact=True).fill("Is it REALLY enough?")
     app.stop()                                                                                                               # the link is lost and comes back: what was typed stays
     app.start()
-    g.wait_for_function("!document.querySelector('.runbox textarea') || document.querySelector('.runbox textarea').value.includes('REALLY')")
+    sync.expect(b.get_by_label("Question", exact=True)).to_have_value("Is it REALLY enough?")
     time.sleep(1.2)
     assert b.get_by_label("Question", exact=True).input_value() == "Is it REALLY enough?"
     press(b, "Save changes")

@@ -627,7 +627,7 @@ async def context(req):
 @routes.post("/api/ask")
 async def quick(req):
     b, m = await req.json(), req.app["mgr"]
-    kind = b.get("kind", "explain")
+    kind = "orchestrator" if b.get("orchestrator") else b.get("kind", "explain")
     if kind not in ask.SYSTEM or kind in ("clean", "monitor"):
         raise ValueError("Unknown kind")
     res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
@@ -636,10 +636,23 @@ async def quick(req):
     async def out(**o):
         await res.write((json.dumps(o, ensure_ascii=False) + "\n").encode())
     try:
+        s = None
         if b.get("side"):                       # answered with the conversation's own context
             mine(req.app, b["side"])
             s = m.get(b["side"])
-            q = f"About this passage:\n\n{b['text'][:20000]}\n\n{b['question']}" if b.get("text") else b["question"]
+        if kind == "orchestrator":
+            if not s or not (s.row["started"] or (s.proc and s.proc.returncode is None and not s.stopping)):
+                raise ValueError("The orchestrator has not started yet.")
+            if s.row["provider"] == "local" or s.ran_on == "local:":
+                raise ValueError("Local models do not support side questions. Your question stayed on this device.")
+        if s:
+            hist = "\n\n".join(f"Earlier question: {h['q']}\nYour answer: {h['a']}" for h in (b.get("history") or [])[-6:]
+                               if isinstance(h, dict) and h.get("q") and h.get("a"))
+            if kind == "orchestrator":
+                q = (f"{ask.SYSTEM['orchestrator']}\n\n<live_agent_state>\n{str(b.get('text') or '')[:24000]}\n</live_agent_state>\n\n"
+                     + (f"{hist}\n\n" if hist else "") + f"Question: {b['question']}")
+            else:
+                q = f"About this passage:\n\n{b['text'][:20000]}\n\n{b['question']}" if b.get("text") else b["question"]
             await out(d=await s.side(q))
         else:
             account = b.get("account") or m.account

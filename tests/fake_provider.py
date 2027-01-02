@@ -64,6 +64,12 @@ def claude(m):
 
 def claude_(m):
     if m["type"] == "control_request":
+        r = m.get("request") or {}
+        if r.get("subtype") == "side_question":
+            q = r.get("question", "")
+            note(side_question=q)
+            return out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {
+                "response": scripted(q) or "side heard: " + (q.splitlines()[-1] if q else "")}}})
         out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {
             "models": [{"value": "opus", "displayName": "Opus", "description": "", "supportedEffortLevels": ["low", "high"]}], "commands": [], "agents": [],
             "rate_limits": {"limits": [{"group": "session", "kind": "x", "percent": 41, "resets_at": None}]}}}})
