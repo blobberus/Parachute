@@ -71,6 +71,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 139. Alpha 0.5: Icons in the + menu (2027-01-02)
+Each entry of the **+** menu in the message box has its own icon on the left: a camera, a picture, a picture with a clock (last photo
+taken), a screen, a page, a folder and an @. Any menu entry can have one: `icon` in `menu`. Reload the page to use it.
+- Files: `web/js/util.js`, `web/js/pictures.js`, `web/js/chat.js`, `web/css/app.css`, `tests/test_run_panel.py`
+- Check: `icon: 'camera'` in `web/js/pictures.js`; `i.icon && icon(i.icon)` in `web/js/util.js`
+- Commit: `b2e84bb`
+
 ### 138. Alpha 0.4: /commands, and /redteam and /swarm near the top of the / menu (2027-01-02)
 `/commands` lists every command Parachute answers itself. Press one to type it in the chat. `/redteam` and `/swarm` were below the part of
 the `/` menu that a phone shows without scrolling, and now come third and fourth. A command that does not work in the chat, such as
