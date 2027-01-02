@@ -157,7 +157,7 @@ export function render() {
     a.prepend(h('section.pane', { class: o === active ? 'on' : '', style: st, onpointerdown: () => activate(o), data: { id: o.id } },
       h('div.tabs', { role: 'tablist' }, !x && !y && ib('side', 'Show the sidebar (Ctrl+B)', () => emit('sidebar'), 'showside'), h('div.tabrow', many.map(t => tabEl(t, o))),
         h('div.tabacts', !mobile.matches && ib('splitr', 'Split right (Space v)', () => { active = o; splitActive('row'); }),
-          !mobile.matches && ib('splitd', 'Split down (Space s)', () => { active = o; splitActive('col'); }),
+          !mobile.matches && ib('splitd', 'Split down (Space S)', () => { active = o; splitActive('col'); }),
           ib('plus', 'New (Space n)', e => { active = o; emit('newmenu', e.currentTarget); }),
           !mobile.matches && !alone && ib('x', 'Close this window and its tabs (Ctrl+Shift+W)', () => emit('closepane', o.id), 'shut')))));
     const t = o.tabs.find(t => t.id === o.cur); if (!t) continue;
