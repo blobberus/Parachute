@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 127. Answer model questions in chat (2027-01-02)
+ChatGPT's asynchronous questions stay clickable while work continues and after it finishes. Gemini and local
+replies ending in a question followed by two to six short list choices also offer a card. Pick an option or
+type your own answer. Claude keeps its native questions. Restart after active sessions finish.
+- Files: `CLAUDE.md`, `server/app.py`, `server/bridge.py`, `server/codex.py`, `server/providers.py`, `server/sessions.py`, `tests/fake_provider.py`, `tests/test_providers.py`
+- Check: `async_questions` in `server/codex.py`; `choice_question` in `server/sessions.py`
+- Commits: `dd8b743` `2717a0a`
+
 ### 126. Agent roles, message summaries and orchestrator questions (2027-01-02)
 Select an agent to see its function and current work, or a link to read short message summaries. Ask orchestrator
 opens a side question about the current map in chats, red teams and swarms. Local models lack side questions.
