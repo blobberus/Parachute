@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 118. A red team is a graph, and opens from its chat (2027-01-01)
+The card of a red team or swarm in the chat is now a small live map with its state; a click opens the window. A red team reads from the top down: the overseer, the two sides facing each other, the claims of each below it, the jury, the verdict. Each claim shows whether it was disputed or conceded and how the jury ruled, and a click shows its evidence. The plan shows the same map with **Start** right below it, and a click on someone there goes to their settings. `/redteam` or `/swarm` alone returns to the one under way; **New red team** in its menu makes another. Reload the window after updating; no restart is needed.
+- Files: `web/js/runs.js`, `web/js/chat.js`, `web/js/slash.js`, `web/css/app.css`, `tests/test_runs.py`, `README.md`, `CLAUDE.md`
+- Check: `function drawRed` in `web/js/runs.js`
+- Commits: `b45583a`
+
 ### 117. Claude can take over a chat that another provider began (2027-01-01)
 A chat made for Claude but switched to ChatGPT or Gemini before its first answer could not go back: each message ended in "No conversation found with session ID". Now Claude is given the recorded conversation and goes on from there. This also repairs chats already stuck that way, and chats whose transcript was deleted. Restart Parachute after updating.
 - Files: `server/sessions.py`, `tests/test_providers.py`, `tests/test_runs.py`, `CLAUDE.md`
