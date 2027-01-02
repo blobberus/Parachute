@@ -71,6 +71,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 141. Alpha 0.7: Escape no longer stops a chat (2027-01-02)
+Pressing Escape in the message box leaves the reply running. It still closes menus, cards, suggestions and search. To stop a reply, press
+the Stop button, which the Send button becomes while the message box is empty. Reload the page.
+- Files: `web/js/chat.js`, `web/js/help.js`, `web/js/ask.js`, `tests/test_run_panel.py`
+- Check: `It never stops Claude` in `web/js/help.js`
+- Commit: `88f1a3a`
+
 ### 140. Alpha 0.6: Settings for each local model, and graphics card support (2027-01-02)
 Settings, Local models has an **Edit** button beside each model. It opens what LM Studio offers for tuning: instructions, context length, longest
 reply, temperature, thinking, layers on the graphics card, chat memory, processor threads, sampling, stop words, chat format and more. Press a
