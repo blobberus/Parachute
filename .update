@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 108. No "Delete several" in a chat's menu (2027-01-01)
+The menu of a chat ends with Delete. Picking several chats starts from the bin at the top of the sidebar or with Space X, as before. Reload the page; no restart is needed.
+- Files: `web/js/chat.js`, `web/js/clean.js`
+- Check: `export function pickChats()` in `web/js/clean.js`
+- Commits: `95527e9`
+
 ### 107. The usage box shows the account in use (2027-01-01)
 The box in the sidebar and `/usage` show only the account of the chat in view. While chats of two or more providers are at work at once, the other accounts at work get a line each.
 The Usage page still shows all of them. Reload the page; no restart is needed.
