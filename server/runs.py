@@ -734,6 +734,8 @@ class Runs:
             raise ValueError("A run is a redteam or a swarm.")
         if row["run"]:
             raise ValueError("This chat is part of a run already.")
+        if row["provider"] == "local":
+            raise ValueError("Local models support text chat only.")
         if projects.is_plain(row["cwd"]):
             raise ValueError("A chat without a folder has nothing for the agents to read or change. Start one in a folder.")
         if projects.restricted(row["cwd"]):

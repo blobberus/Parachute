@@ -17,7 +17,7 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, providers, reach, recall, skills, slides, update, voice, window
+from . import agents, ask, bootstrap, files, gitops, history, images, limits, local_models, local_setup, made, notify, office, peers, phone, projects, providers, reach, recall, skills, slides, update, voice, window
 from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PLAIN, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
@@ -478,6 +478,12 @@ async def session_files(req):
 async def edit_session(req):
     m, sid, b = req.app["mgr"], req.match_info["id"], await req.json()
     s = m.get(sid)
+    if b.get("provider", s.row["provider"]) == "local" or str(b.get("model", "")).startswith("local:"):
+        if b.get("go"):
+            raise ValueError("Send a message to load a local model.")
+    if (s.row["provider"] == "local" or b.get("provider") == "local") and {"provider", "model"} & b.keys():
+        if s.status != "idle" or s.agents:
+            raise ValueError("Wait for this reply to finish before switching local models.")
     if "title" in b:
         m.db.update(sid, title=b["title"].strip()[:120] or "Untitled")
     if "pinned" in b:
@@ -495,6 +501,8 @@ async def edit_session(req):
         await s.stop()
     if "fallback" in b:
         to = {k: str(v) for k, v in (b["fallback"] or {}).items() if k in ("provider", "login", "account", "model", "effort")}
+        if to.get("provider") == "local" or to.get("model", "").startswith("local:"):
+            raise ValueError("Local models need a message to start.")
         m.db.update(sid, fallback=json.dumps(to) if to else "")
     live = {k: b[k] for k in ("provider", "login", "model", "effort", "mode", "account", "lean") if k in b}
     if "mode" in live and live["mode"] not in MODES:
@@ -540,6 +548,8 @@ async def agent_act(req):
             raise ValueError("That agent has already finished.")
         await s.control("stop_task", task_id=b["stop"])
         return json_out({})
+    if s.row["provider"] == "local":
+        raise ValueError("Local models support text chat only.")
     text = agents.deploy(b["jobs"], bool(b.get("team")))
     if s.row["title"] == "New session":
         s.m.db.update(s.id, title="Agents: " + " ".join(next(j["task"] for j in b["jobs"] if j["task"].strip()).split())[:50])
@@ -994,6 +1004,37 @@ async def skill_action(req):
 
 
 # ---- usage ------------------------------------------------------------------
+def local_desktop(req):
+    return req.remote in ("127.0.0.1", "::1") and not away(req) and req["device"]["role"] != "view"
+
+
+@routes.get("/api/local-models")
+async def local_catalog(req):
+    db = req.app["db"]
+    account = db.get("account")
+    models = await off(local_models.catalog)
+    totals = db.local_usage(account)
+    for model in models:
+        model["tokens"] = totals.get(model["id"], 0)
+    return json_out({"models": models, "loaded": next((m["id"] for m in models if m.get("loaded")), ""),
+                     "desktop": local_desktop(req), "engine": local_setup.ready()})
+
+
+@routes.post("/api/local-models/{action}")
+async def manage_local(req):
+    if not local_desktop(req):
+        raise PermissionError("Manage local models on the host computer.")
+    action = req.match_info["action"]
+    if action == "folder":
+        local_models.MODELS.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["explorer.exe", str(local_models.MODELS)])
+    elif action == "install":
+        await off(local_setup.install)
+    else:
+        raise web.HTTPNotFound()
+    return json_out({})
+
+
 @routes.get("/api/usage")
 async def usage(req):
     db = req.app["db"]
@@ -1203,7 +1244,11 @@ async def live(req):
                 mine(a, b["sid"])
                 s = a["mgr"].get(b["sid"])
                 if b["do"] == "send":
-                    asyncio.ensure_future(s.send(b.get("text", ""), b.get("images") or (), b.get("refs") or (), now=bool(b.get("now"))))
+                    expected = s.row["model"] if s.row["provider"] == "local" else None
+                    if b.get("local_model") != expected:
+                        raise ValueError("The model changed. Check the selected model and send again.")
+                    asyncio.ensure_future(s.send(b.get("text", ""), b.get("images") or (), b.get("refs") or (), now=bool(b.get("now")),
+                                                      expected_local=expected))
                 elif b["do"] == "interrupt":
                     asyncio.ensure_future(s.interrupt())
                 elif b["do"] == "answer":
@@ -1291,6 +1336,7 @@ def make_app():
         app["terms"].close()
         await app["peers"].close()
         await m.close()
+        await local_models.shutdown()
     app.cleanup_ctx.append(life)
     app.on_shutdown.append(hang_up)
     return app

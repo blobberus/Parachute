@@ -189,6 +189,8 @@ class Session:
 
     def missed(self, row):
         """What the provider that answers now has to be told first, or ""."""
+        if row["provider"] == "local":
+            return ""  # LocalChat rebuilds the dialogue on every request.
         k = providers.lane(row)
         here = self.lanes(row).get(k)
         if here is None:
@@ -473,7 +475,7 @@ class Session:
         for b in m["message"]["content"]:
             if b["type"] == "text" and not parent:
                 self.said = b["text"]
-                self.record(t="text", text=b["text"])
+                self.record(t="text", text=b["text"], **({"local": True} if self.ran_on == "local:" else {}))
             elif b["type"] == "thinking" and b.get("thinking") and not parent:
                 self.record(t="think", text=b["thinking"])
             elif b["type"] == "tool_use":
@@ -497,7 +499,8 @@ class Session:
         row = self.row
         if self.squeezed:
             self.compacted(usage)
-        self.m.db.add_turn(self.id, (self.ran_as or row["account"]) if self.ran_on == "claude" else self.ran_on, "chat", usage, (row.get("effort") or "", self.calls, len(self.agent_calls)))
+        owner = row["account"] if self.ran_on == "local:" else (self.ran_as or row["account"]) if self.ran_on == "claude" else self.ran_on
+        self.m.db.add_turn(self.id, owner, "chat", usage, (row.get("effort") or "", self.calls, len(self.agent_calls)))
         win = max([u.get("contextWindow") or 0 for u in usage.values()] or [0])
         self.m.db.update(self.id, updated=time.time(), **({"window": win} if win else {}))
         self.live, self.out_live, self.opened, self.notes = {}, 0, 0, 0
@@ -513,7 +516,7 @@ class Session:
         move, self.then = (None, self.then) if self.turn else (self.then, None)
         on = not self.turn and not self.halted and not move and not m.get("is_error") and self.next()
         self.settle()
-        if m.get("is_error") and self.limited(m):
+        if m.get("is_error") and self.ran_on != "local:" and self.limited(m):
             self.m.db.update(self.id, limit_until=self.limit or time.time() + RECHECK)
             self.hold()
             row = self.row
@@ -697,13 +700,31 @@ class Session:
             if x := self.m.unqueue(self.id, i):
                 await self.send(x["text"], x["images"], x["refs"], now=True)
 
-    async def send(self, text, images=(), refs=(), auto=False, by="", now=False, fresh=False):
+    async def send(self, text, images=(), refs=(), auto=False, by="", now=False, fresh=False, expected_local=...):
         """Send a prompt. While Claude works it waits for the turn to end, unless `now`: then it joins the turn.
         `fresh` marks one from the queue that starts a turn of its own."""
         text = text.strip()
         if not text and not images and not refs:
             return
         row, held = self.row, False
+        if expected_local is not ... and expected_local != (row["model"] if row["provider"] == "local" else None):
+            self.record(t="notice", level="error", text="The model changed. Check the selected model and send again.")
+            return
+        if row["provider"] == "local" and not fresh:
+            if by or auto:
+                self.record(t="notice", text="Send a message to start the local model.")
+                return
+            from . import local_models
+            reason = "Local models currently accept text only." if images else await asyncio.to_thread(local_models.reason, row["model"])
+            current = self.row
+            if not current:
+                return
+            if any(current[k] != row[k] for k in ("account", "provider", "model")):
+                reason = "The chat changed during the memory check. Please send again."
+            if reason:
+                self.record(t="notice", level="error", text=reason)
+                return
+            now = False  # Local inference cannot steer a turn already in progress.
         if row["limit_until"] > time.time() and not self.busy and not now:
             if to := self.m.wish(text, row):                 # the one it is said to cannot read it, so it is done here
                 try:
@@ -738,7 +759,8 @@ class Session:
             self.m.db.update(self.id, title=titled(text) or "New session")
         self.m.db.update(self.id, updated=time.time(), limit_until=0)
         self.limit, self.sent = None, None
-        seq = self.record(t="user", **({"by": by} if by else {}), text=text, images=names, ahead=not fresh and self.status in ("working", "waiting"),
+        seq = self.record(t="user", **({"by": by} if by else {}), **({"local": True} if row["provider"] == "local" else {}),
+                    text=text, images=names, ahead=not fresh and self.status in ("working", "waiting"),
                     refs=[{"label": str(r.get("label", ""))[:80], "text": str(r.get("text", ""))[:300]} for r in refs])
         full = "\n\n".join([*(f"<reference from=\"{str(r.get('label', ''))[:80]}\">\n{str(r.get('text', ''))[:40000]}\n</reference>"
                               for r in refs), text or "See the image."])
@@ -751,6 +773,8 @@ class Session:
         self.m.push_session(self.id)
         try:
             await self.start()
+            if (lane == "local:" or self.ran_on == "local:") and (self.ran_on != lane or self.row["model"] != row["model"]):
+                raise ValueError("The model changed. Check the selected model and send again.")
             content = full if not images else [
                 *({"type": "image", "source": {"type": "base64", "media_type": i["type"], "data": i["data"]}}
                   for i in images), {"type": "text", "text": full}]
@@ -822,7 +846,7 @@ class Session:
         if runs and (turned or moved and limited):     # the next message starts the other one, and waits for this to end
             self.stopping = True
             asyncio.ensure_future(self.stop())
-        if "limit_until" in f and self.status == "idle" and (row["autocontinue"] and self.cut() or self.m.queue.get(self.id)):
+        if "limit_until" in f and f.get("provider", row["provider"]) != "local" and self.status == "idle" and (row["autocontinue"] and self.cut() or self.m.queue.get(self.id)):
             self.go_on() if row["autocontinue"] else self.next()
         if not runs or self.stopping:
             return
@@ -842,9 +866,15 @@ class Session:
         p = f.get("provider") or row["provider"]
         if p not in providers.NAMES:
             raise ValueError("Unknown provider")
-        if p == "claude":
+        if p == "local" and row["run"]:
+            raise ValueError("Local models support text chat only.")
+        if "model" in f and f["model"] and (providers.of(f["model"]) == "local") != (p == "local"):
+            raise ValueError("Select the model with its provider.")
+        if "local" in (p, row["provider"]) and (p != row["provider"] or f.get("model", row["model"]) != row["model"]) and not self.quiet:
+            raise ValueError("Finish this reply and any queued messages before switching local models.")
+        if p in ("claude", "local"):
             f.pop("login", None)
-            if row["provider"] == "claude":
+            if row["provider"] == p:
                 f.pop("provider", None)
                 return ""
             f["login"] = ""
@@ -865,13 +895,21 @@ class Session:
         was = all_.get(old, {})
         all_[old] = {**was, "model": row["model"], "effort": row["effort"], "was": {k: row[k] for k in CONTEXT}, **({} if "seq" in was or was.get("new") else {"seq": seq})}
         here = all_.setdefault(new, {"new": 1} if new == "claude" else {"seq": 0})
+        # A highlight opened locally may still have its first prompt waiting.
+        if old == "local:" and row["seed"]:
+            all_[old]["seed"], f["seed"] = row["seed"], ""
+        if new == "local:" and "seed" in here:
+            f["seed"] = here.pop("seed")
         same = p == row["provider"] and {"model": row["model"], "effort": row["effort"]}       # another login of the same provider
         model, effort = self.m.providers.default(p, row["account"])
         f.setdefault("model", (same or here).get("model") or model)
         f.setdefault("effort", (same or here).get("effort") or effort)
         f.update(here.get("was") or dict.fromkeys(CONTEXT, 0) | {"cache_ttl": saving.HOUR, "cache_model": ""})
         f["lanes"] = json.dumps(all_)
+        if p == "local":
+            return "Now using a local model. Local turns stay out of subscription handoffs."
         return f"Now with {providers.NAMES[p]}{f' ({name})' if p != 'claude' and len(self.m.providers.logins(p)) > 1 else ''}, {self.m.providers.called(p, f['model'])}." + (
+            " Local messages are excluded from this handoff." if row["provider"] == "local" else
             " It is given this conversation with your next message." if row["started"] else "") + (
             " ChatGPT answers without access to project files." if p == "chatgpt" and projects.restricted(row["cwd"]) else "")
 
@@ -1068,21 +1106,24 @@ class Manager:
         g = lambda k: self.db.get(k, account)
         here = {} if o.get("provider") or o.get("model") else projects.start(cwd)          # a project's exception from the settings
         p = o.get("provider") or (providers.of(o["model"]) if o.get("model") else here.get("provider") or g("provider"))
-        if p not in providers.NAMES or p != "claude" and not self.providers.known.get(p, {}).get("ready"):
+        if p not in providers.NAMES or p not in ("claude", "local") and not self.providers.known.get(p, {}).get("ready"):
             p, here = "claude", {}
         if p == "gemini" and projects.is_plain(cwd) and not o.get("provider") and not o.get("model"):       # the usual choice, but it cannot run there
             p = "claude"
         login = o.get("login") or here.get("login") or ""
-        if p == "claude" or all(x["id"] != login for x in self.providers.logins(p)):
-            login = "" if p == "claude" else self.providers.usual(p, account)
+        if p in ("claude", "local") or all(x["id"] != login for x in self.providers.logins(p)):
+            login = "" if p in ("claude", "local") else self.providers.usual(p, account)
         model, effort = self.providers.default(p, account)
+        model = o.get("model") or here.get("model") or model
+        if model and (providers.of(model) == "local") != (p == "local"):
+            raise ValueError("Select the model with its provider.")
         mode = o.get("mode") or g("mode")
         if projects.is_plain(cwd) and mode in ("plan", "acceptEdits"):       # nothing to plan or edit there, and no tool to end a plan with
             mode = "manual"
         lanes = {} if p == "claude" else {f"{p}:{login}": {"on": 1}, "claude": {"new": 1}}
         self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,autocontinue,created,updated,started,provider,login,lanes,reach) "
                     "values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
-                    o.get("model") or here.get("model") or model, o.get("effort") or here.get("effort") or effort, mode,
+                    model, o.get("effort") or here.get("effort") or effort, mode,
                     int(o.get("lean", g("lean"))), int(o.get("autocontinue", g("autocontinue"))), now, now, started, p, login, json.dumps(lanes),
                     o["reach"] if o.get("reach") in reach.MODES else "off" if "reach" in o else g("reach"))
         if o.get("run"):
@@ -1118,7 +1159,7 @@ class Manager:
         if sid == "new":
             g, keep = self.db.get, False
             p = g("provider")
-            p = p if p == "claude" or self.providers.known.get(p, {}).get("ready") else "claude"
+            p = p if p in ("claude", "local") or self.providers.known.get(p, {}).get("ready") else "claude"
             model, effort = self.providers.default(p, self.account)
             src = {"title": source or "a file", "cwd": cwd, "account": self.account, "provider": p, "login": "", "model": model, "effort": effort, **{k: g(k) for k in ("mode", "lean", "autocontinue", "reach")}}
         else:
@@ -1148,10 +1189,11 @@ class Manager:
         self.db.add_event(new, {"t": "notice", "text": note})
         if passage:
             ref = [{"label": source[:80] or "highlight", "text": passage[:300]}]
+            private = {"local": True} if src["provider"] == "local" else {}
             for n, x in enumerate(thread or [{"q": "", "a": ""}]):
-                self.db.add_event(new, {"t": "user", "text": x["q"], "images": [], "refs": ref if not n else []})
+                self.db.add_event(new, {"t": "user", "text": x["q"], "images": [], "refs": ref if not n else [], **private})
                 if x["a"]:
-                    self.db.add_event(new, {"t": "text", "text": x["a"]})
+                    self.db.add_event(new, {"t": "text", "text": x["a"], **private})
         self.push_session(new)
         return self.view(new)
 
@@ -1324,7 +1366,7 @@ class Manager:
 
     def summaries_due(self):
         now = time.time()
-        rows = self.db.all("select * from sessions where archived=0 and run='' and started=1 and context>=? and cached>?", saving.BIG, now - saving.LATEST)
+        rows = self.db.all("select * from sessions where archived=0 and run='' and provider!='local' and started=1 and context>=? and cached>?", saving.BIG, now - saving.LATEST)
         return [r["id"] for r in rows if saving.due(r, now) and self.db.get("summaries", r["account"]) and self.get(r["id"]).quiet]
 
     async def summarise(self):

@@ -26,6 +26,7 @@ def _step(e, done, most):
 
 def lines(events, most=STEP):
     """The conversation as paragraphs, oldest first."""
+    events = [e for e in events if not e.get("local")]  # also covers partial history and copied chats
     dones = {e["id"]: e for e in events if e["t"] == "done"}
     gone = {e["of"] for e in events if e["t"] == "unsent"}
     steps = [e["id"] for e in events if e["t"] == "tool" and not e.get("parent")]

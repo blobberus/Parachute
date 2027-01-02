@@ -191,6 +191,10 @@ class Store:
                      u.get("cacheReadInputTokens", 0), u.get("cacheCreationInputTokens", 0),
                      u.get("costUSD", 0))
 
+    def local_usage(self, account):
+        return {r["model"]: r["tokens"] for r in self.all(
+            "select model, sum(output) tokens from turns where account=? and model like 'local:%' group by model", account)}
+
     def add_rebuild(self, sid, account, model, cause, tokens):
         self.run("insert into rebuilds values(?,?,?,?,?,?)", sid, time.time(), account, model, cause, tokens)
 

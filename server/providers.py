@@ -1,4 +1,4 @@
-"""Who can answer in a chat: Claude, ChatGPT or Gemini, each through its maker's own program and sign-in.
+"""Who can answer in a chat: local models and subscriptions through each maker's own program and sign-in.
 
 Claude's accounts are Parachute's accounts, with their own chats and settings (`accounts`). The sign-ins of the other two are a
 plain list (`logins`) that every account may use. A chat has a provider and, unless that is Claude, a login.
@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 from . import acp, codex, projects, window
+from .local_chat import LocalChat
 from .config import ACCOUNTS, NAMES, NO_WINDOW, SKILL_PLUGIN, child_env
 
 INSTALL = {"chatgpt": "irm https://chatgpt.com/codex/install.ps1 | iex", "gemini": "irm https://antigravity.google/cli/install.ps1 | iex"}
@@ -27,6 +28,8 @@ def lane(row):
 def of(model):
     """The provider of a model named without one."""
     m = str(model or "").lower()
+    if m.startswith("local:"):
+        return "local"
     return "chatgpt" if re.match(r"gpt|codex|o\d", m) else "gemini" if m.startswith("gemini") else "claude"
 
 
@@ -141,7 +144,7 @@ class Providers:
     def view(self):
         """For the page: names, models, and whether anyone was ever signed in."""
         return {p: {"name": n, "models": self.known.get(p, {}).get("models", []), "ready": p == "claude" or bool(self.known.get(p, {}).get("ready")),
-                    "single": p in SINGLE, "installed": p == "claude" or bool(find(p)), "install": INSTALL.get(p, "")} for p, n in NAMES.items()}
+                    "single": p in SINGLE, "installed": p == "claude" or bool(find(p)), "install": INSTALL.get(p, "")} for p, n in NAMES.items() if p != "local"}
 
     async def limits(self, p, lid, fresh=False):
         """As `Limits` gives them. A running chat of that login answers without a process of its own."""
@@ -169,6 +172,8 @@ class Providers:
         if p == "claude":
             return self.m.db.get("model", account), self.m.db.get("effort", account)
         mine, all_ = (self.m.db.get("models", account) or {}).get(p) or {}, self.known.get(p, {}).get("models") or []
+        if p == "local":
+            return mine.get("model") or "", ""
         m = next((x for x in all_ if x["value"] == mine.get("model")), None) or next((x for x in all_ if x.get("default")), None) or (all_ or [{}])[0]
         model = m.get("value") or mine.get("model") or ""
         return model, mine.get("effort") or ("medium" if "medium" in m.get("supportedEffortLevels", ()) else m.get("effort") or "")
@@ -187,6 +192,8 @@ class Providers:
     async def spawn(self, s, row):
         """The bridge that stands in for `claude` in this chat."""
         p, cwd = row["provider"], row["cwd"]
+        if p == "local":
+            return LocalChat(s, row)
         if projects.restricted(cwd):
             if p != "chatgpt":
                 raise ValueError("This project limits which folders may be used. Switch to Claude for project files or ChatGPT for conversation only.")

@@ -49,7 +49,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | The "thinking" line while nothing else shows that the model is at work | `wait` in `chat.js`; what a provider announces itself is drawn by `write` |
 | Messages waiting for the turn to end | `next`, `push`, `send`, `enqueue` in `sessions.py`, `drawQueue` in `chat.js` |
 | Claude's questions, the review before they are sent | `web/js/question.js` |
-| Who answers in a chat (Claude, ChatGPT, Gemini), its accounts, default models | `server/providers.py`, `web/js/providers.js`; `turn_to`, `move`, `configure` in `sessions.py` |
+| Who answers in a chat (Claude, ChatGPT, Gemini, local GGUF), its accounts, default models | `server/providers.py`, `web/js/providers.js`; `turn_to`, `move`, `configure` in `sessions.py` |
 | Another provider's program made to look like `claude` | `server/bridge.py` (what both share), `server/codex.py` (ChatGPT), `server/acp.py` (Gemini) |
 | A provider's colour and mark, its box on the Usage page | `.p-claude` and the lines beside it in `app.css`, the icons of the same names in `util.js`, `lane` in `panels.js` |
 | What a provider is told of a chat it was not in | `server/recall.py`, `missed` in `sessions.py` |
@@ -264,6 +264,8 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 - Slide pictures come from PowerPoint in a separate process. Without it the outline is shown.
 
 ## Status
+
+Local text chats on Windows x64 use the optional llama.cpp CPU engine in DATA/llama and single-file GGUF models in DATA/models. See server/local_models.py for memory checks and server/local_chat.py for conversation handling. Model selection only reads headers. Local turns stay out of automatic subscription handoffs. Engine startup and simulated streaming have been tested separately. Real GGUF generation is still unverified.
 
 Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, chats without a folder, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, updating a clone from Settings (from a stand-in repository), a chat going from Claude to ChatGPT and back with its history (real accounts), the provider, model and account menus, held messages and going on elsewhere at a simulated limit, a device switching accounts, cache state, a red team and a swarm with Claude, ChatGPT and Gemini mixed (real models, a small task), Claude offering one, a version put in the folder and kept as a branch, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
 

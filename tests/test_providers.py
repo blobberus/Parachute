@@ -84,6 +84,84 @@ def sent(m, who=None):
     return [x["text"] for x in m.log() if "text" in x and who in (None, x["who"])]
 
 
+def test_local_default_switch_stream_history_and_account_totals(m, monkeypatch):
+    from server import local_models
+    seen = []
+
+    async def generate(model, messages):
+        seen.append((model, messages))
+        yield {"progress": .5}
+        yield {"progress": 1}
+        yield {"text": "A"}
+        yield {"text": " reply"}
+        yield {"tokens": 2}
+
+    monkeypatch.setattr(local_models, "generate", generate)
+    monkeypatch.setattr(local_models, "reason", lambda model: "")
+    m.db.set("provider", "local")
+    m.db.set("models", {"local": {"model": "local:first"}})
+
+    async def go():
+        s = m.get(m.create(m.work)["id"])
+        c = m.hub.add("desktop")
+        c.watch.add(s.id)
+        assert s.row["provider"] == "local" and s.row["model"] == "local:first"
+        await s.configure(provider="claude")
+        await s.configure(provider="local")
+        await s.wake()
+        assert not seen and not m.began
+        await say(s, "first")
+        events = [json.loads(c.q.get_nowait()) for _ in range(c.q.qsize())]
+        assert [e["progress"] for e in events if e["ch"] == "local_progress"] == [.5, 1]
+        assert [e["d"] for e in events if "d" in e and e["ch"] == "live"] == ["A", " reply"]
+        await s.configure(provider="local", model="local:second")
+        await say(s, "second")
+        assert seen[-1] == ("local:second", [{"role": "user", "content": "first"}, {"role": "assistant", "content": "A reply"},
+                                             {"role": "user", "content": "second"}])
+        other = m.get(m.create(m.work, "two", model="local:first")["id"])
+        await say(other, "private")
+        assert seen[-1][1] == [{"role": "user", "content": "private"}]
+        assert m.db.local_usage("main") == {"local:first": 2, "local:second": 2}
+        assert m.db.local_usage("two") == {"local:first": 2}
+        assert not m.log() and not m.began
+        await s.configure(provider="claude")
+        assert s.row["provider"] == "claude" and not s.row["model"].startswith("local:")
+        await s.send("stale private prompt", expected_local="local:second")
+        assert not m.began
+        await say(s, "public question")
+        assert sent(m, "claude") == ["public question"]
+    run(m, go)
+
+
+def test_local_blocks_low_memory_and_cancels_without_subscription_fallback(m, monkeypatch):
+    from server import local_models
+    closed = []
+
+    async def generate(model, messages):
+        try:
+            yield {"text": "Partial"}
+            await asyncio.sleep(60)
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(local_models, "generate", generate)
+    monkeypatch.setattr(local_models, "reason", lambda model: "Not enough RAM.")
+
+    async def go():
+        s = m.get(m.create(m.work, model="local:one")["id"])
+        await s.send("blocked")
+        assert texts(s, "notice") == ["Not enough RAM."] and not texts(s, "user") and not s.proc
+        monkeypatch.setattr(local_models, "reason", lambda model: "")
+        await s.send("go")
+        await until(lambda: s.live.get("text") == "Partial")
+        with pytest.raises(ValueError):
+            await s.configure(provider="claude")
+        await s.interrupt()
+        await until(lambda: s.status == "idle")
+        assert closed and texts(s) == ["Partial"] and not m.began
+    run(m, go)
+
+
 def test_a_chat_goes_round_all_providers_and_each_hears_what_it_missed(m):
     async def go():
         s = m.get(m.create(m.work)["id"])

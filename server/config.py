@@ -22,7 +22,7 @@ LAUNCH_KEY = DATA / "launch.key"           # lets the desktop shell mint a login
 PORT = int(os.environ.get("PARACHUTE_PORT", "8830"))
 NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW
 
-NAMES = {"claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini"}      # who can answer in a chat, see providers.py
+NAMES = {"claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini", "local": "Local"}      # who can answer in a chat, see providers.py
 
 DEFAULTS = {
     "theme": "iridium-night",
