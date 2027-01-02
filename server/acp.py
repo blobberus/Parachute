@@ -8,6 +8,7 @@ import asyncio
 import json
 import re
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -20,6 +21,7 @@ CLIENT = {"protocolVersion": 1, "clientInfo": {"name": "parachute", "title": "Pa
           "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}
 MODES = {"manual": "default", "acceptEdits": "accept-edits", "plan": "plan", "auto": "auto"}
 LIMIT = re.compile(r"quota|usage limit|rate.?limit|resource.?exhausted|\b429\b", re.I)
+SPENT = re.compile(r"(?:^|\n)[ \t]*\u26a0\ufe0f?[^\n]*\b(?:quota|limit) reached\b[^\n]*\s*\Z", re.I)     # 1.6.7 ends a reply with this line, and reports no error
 EFFORTS = {"none": "none", "low": "low", "medium": "medium", "high": "high", "extra": "xhigh", "xhigh": "xhigh", "extra high": "xhigh", "max": "max"}
 
 
@@ -122,6 +124,12 @@ def count(u, *names):
     return next((k[n] for n in names if isinstance(k.get(n), (int, float))), 0)
 
 
+def lifts(s):
+    """When a limit ends, from "Resets in 4h11m30s", or 0."""
+    m = re.search(r"resets in ((?:\d+[dhms]\s*)+)", s, re.I)
+    return time.time() + sum(int(n) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[u] for n, u in re.findall(r"(\d+)([dhms])", m[1].lower())) if m else 0
+
+
 class Gemini(Bridge):
     name = NAME
 
@@ -214,7 +222,10 @@ class Gemini(Bridge):
                 {"type": "text", "text": text}, *({"type": "image", "mimeType": p["media_type"], "data": p["data"]} for p in pics)]}, timeout=None)
         except (RuntimeError, ConnectionError) as e:
             self.flush()
-            return self.finish(error=str(e), limited=0 if LIMIT.search(str(e)) else None)
+            return self.finish(error=str(e), limited=lifts(str(e)) if LIMIT.search(str(e)) else None)
+        spent = SPENT.search(self.saying) if self.kind == "text" else None
+        if spent:                               # told as the error it is, so that the chat waits or goes on elsewhere
+            self.saying = self.saying[:spent.start()]
         self.flush()
         meta = r.get("_meta") or {}
         u = r.get("usage") or (meta.get("antigravity") or {}).get("turnUsage") or meta.get("turnUsage") or {}
@@ -222,7 +233,7 @@ class Gemini(Bridge):
         self.spent(self.model or "gemini", count(u, "inputtokens", "prompttokencount") - read, read, 0,
                    count(u, "outputtokens", "candidatestokencount") + count(u, "thinkingtokens", "thoughttokens", "thoughtstokencount"), self.last.get("window", 0))
         why = {"refusal": "Gemini declined to answer this.", "max_tokens": "The reply reached the length limit."}.get(r.get("stopReason"), "")
-        self.finish(error=why)
+        self.finish(error=spent[0].strip() if spent else why, limited=lifts(spent[0]) if spent else None)
 
     async def steer(self, text, pics):
         """The protocol has no way to add to a turn, so it follows as the next one."""

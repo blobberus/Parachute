@@ -210,7 +210,12 @@ def prompt_(i, p):
     note(text=text)
     say = lambda **u: out({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": s, "update": u}})
     if full():
-        return out({"jsonrpc": "2.0", "id": i, "error": {"code": -32603, "message": "Quota exceeded (429)"}})
+        notice = open(log + ".gemini.full", encoding="utf-8").read()
+        if not notice:
+            return out({"jsonrpc": "2.0", "id": i, "error": {"code": -32603, "message": "Quota exceeded (429)"}})
+        for part in ["half of it"] * ("HALF" in text) + [notice]:          # as 1.6.7 does: an ordinary reply, and no error
+            say(sessionUpdate="agent_message_chunk", content={"type": "text", "text": part})
+        return out({"jsonrpc": "2.0", "id": i, "result": {"stopReason": "end_turn"}})
     if "RUN" in text.splitlines()[-1]:
         call = {"toolCallId": "t1", "title": "echo hi", "kind": "execute", "rawInput": {"command": "echo hi"}, "status": "pending"}
         say(sessionUpdate="tool_call", **call)

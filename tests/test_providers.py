@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from server import codex, projects, providers, recall, sessions, window
+from server import acp, codex, projects, providers, recall, sessions, window
 from server.bridge import command, edit
 from server.db import Store
 from server.hub import Hub
@@ -346,6 +346,38 @@ def test_at_a_limit_the_words_switch_the_chat(m):
         assert "USER: hello" in sent(m, "chatgpt")[0]
         assert any(t.endswith("do the work") for t in sent(m, "chatgpt"))
     run(m, go)
+
+
+QUOTA = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h11m30s.\n"
+
+
+@pytest.mark.parametrize("text", ["build it", "build HALF"])
+def test_a_quota_gemini_only_writes_about_is_a_limit(m, text):
+    async def go():
+        s = m.get(m.create(m.work, provider="gemini")["id"])
+        m.full("gemini")
+        Path(str(Path(m.work).parent / "log") + ".gemini.full").write_text(QUOTA, "utf-8")
+        await say(s, text)
+        assert abs(m.view(s.id)["limit_until"] - time.time() - (4 * 3600 + 11 * 60 + 30)) < 30
+        assert "quota reached" in next(e for e in m.db.events(s.id, limit=99) if e["t"] == "result")["text"]
+        assert texts(s) == (["half of it"] if "HALF" in text else [])
+        assert [x["text"] for x in m.view(s.id)["queue"]] == ([] if "HALF" in text else [text])
+        m.db.update(s.id, limit_until=0, fallback=json.dumps({"provider": "chatgpt", "login": "main"}))
+        if "HALF" in text:
+            await s.send(text)
+        else:
+            s.next()
+        await until(lambda: sent(m, "chatgpt") and s.status == "idle")
+        assert m.view(s.id)["provider"] == "chatgpt" and not m.view(s.id)["queue"] and not m.view(s.id)["limit_until"]
+        assert sent(m, "chatgpt")[-1].endswith(sessions.CONTINUE if "HALF" in text else text)
+    run(m, go)
+
+
+def test_a_reply_about_a_quota_is_no_limit():
+    for s in ("It says \"\u26a0 Individual quota reached.\" and stops.", QUOTA + "That is the text to look for.", "The quota was reached.", "> " + QUOTA.strip()):
+        assert not acp.SPENT.search(s), s
+    assert acp.SPENT.search("Done so far." + QUOTA) and acp.SPENT.search("\u26a0\ufe0f Model quota reached.")
+    assert acp.lifts("Resets in 2d3h.") - time.time() > 2 * 86400 and acp.lifts("Quota exceeded (429)") == 0
 
 
 @pytest.mark.parametrize("text,to", [
