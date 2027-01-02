@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 111. ChatGPT in projects with folder limits (2027-01-01)
+ChatGPT can continue the conversation in a restricted project using the empty working folder and no local file tools. Claude keeps the permitted folders. Restart Parachute after updating.
+- Files: `server/projects.py`, `server/providers.py`, `server/sessions.py`, `server/window.py`, `web/js/projects.js`, `tests/test_providers.py`, `CLAUDE.md`
+- Check: `def restricted` in `server/projects.py`
+- Commits: `524eac5`
+
 ### 110. Chats without a folder (2027-01-01)
 A new chat can do without a folder: **New chat without a folder** in the New menu, **Chat without a folder** on the start screen, `Space N`, or **Continue without a folder** in the folder picker. It is an ordinary chat with the web and what is attached to it, and can run, see or change nothing else on the computer. These chats have a group of their own in the sidebar. Claude and ChatGPT answer in them, Gemini does not: nothing keeps it from files. Restart Parachute after updating.
 - Files: `server/projects.py`, `server/config.py`, `server/sessions.py`, `server/codex.py`, `server/providers.py`, `server/window.py`, `server/peers.py`, `server/app.py`, `web/js/explorer.js`, `web/js/chat.js`, `web/js/slash.js`, `web/js/providers.js`, `web/js/main.js`, `web/js/palette.js`, `web/js/keys.js`, `web/js/devices.js`, `web/js/util.js`, `tests/test_plain.py`
