@@ -14,10 +14,9 @@ let active = false, going = false, last = '', shown = [];
 
 export const picking = () => active;
 export const pickBar = h('div.pickbar', { hidden: true });
-/** `first`: the chat this was opened from, already picked. */
-export function pickChats(first) {
+export function pickChats() {
   if (S.device) return toast('This computer only looks at those chats. Go back to your own to delete some.');
-  if (!active) ids.clear(); active = true; last = ''; if (first) ids.add(first);
+  if (!active) ids.clear(); active = true; last = '';
   document.body.classList.remove('show-files'); if (!sideOpen()) toggleSide(true); emit('picking');
 }
 export function stopPicking() { if (!active || going) return; active = false; ids.clear(); emit('picking'); }

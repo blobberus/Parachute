@@ -419,8 +419,7 @@ export function chatMenu(s) {
     { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: s.title }], ok: 'Rename' }); if (x) await api('sessions/' + s.id, { title: x.t }, 'PATCH'); } },
     ...S.settings.accounts.filter(a => a.id !== s.account).slice(0, 4).map(a => ({ label: 'Move to ' + a.name, run: () => switchAccount(s.id, a) })),
     { label: 'Archive', hint: 'hide, keep the record', run: async () => { const t = tab(); if (t) await L.close(t.id); await api('sessions/' + s.id, { archived: true }, 'PATCH'); } },
-    { label: 'Delete', hint: touch.matches ? '' : 'Ctrl: without asking', bad: true, ctrl: () => gone(s), run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. The transcript its program keeps stays until it expires.', ok: 'Delete', bad: true })) await gone(s); } },
-    { label: 'Delete several', hint: 'pick them in the sidebar', bad: true, run: () => emit('pickchats', s.id) }].filter(Boolean);
+    { label: 'Delete', hint: touch.matches ? '' : 'Ctrl: without asking', bad: true, ctrl: () => gone(s), run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. The transcript its program keeps stays until it expires.', ok: 'Delete', bad: true })) await gone(s); } }].filter(Boolean);
 }
 /** A fresh chat with a handoff written from this one, for `model` if it is not to be the same. */
 export async function handoff(sid, model) {
