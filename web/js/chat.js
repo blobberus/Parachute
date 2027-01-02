@@ -348,7 +348,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     if (d.row.status === 'idle') settle();
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
     if (d.row.cleared && !d.events.some(e => e.t === 'user')) list.append(h('p.msg.hint.recover', 'Chat cleared. ', h('button.link', { onclick: guard(() => clearing(row(), 'recover')) }, 'Undo'), ' or /recover, until your next message.'));
-    else if (!d.events.length) list.append(h('p.msg.hint', row().cwd));
+    else if (!d.events.length) list.append(h('p.msg.hint', row().plain ? 'An ordinary chat. It sees what you attach and nothing else on this computer.' : row().cwd));
     L.retitle(tab.id, d.row.title); wait(); draw(); bottom();
   }
   const offs = [on('session', m => { if (m.sid === sid) { if (swapped(m.ev)) { stick = true; return guard(reload)(); } list.querySelector(m.ev.t === 'user' ? '.hint' : '.hint:not(.recover)')?.remove(); msgs.push(m.ev); add(m.ev); } }), on('leave', o => { if (el.getClientRects().length && msgs.length) o[sid] = msgs.slice(-400); }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
