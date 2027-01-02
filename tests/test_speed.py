@@ -2,13 +2,16 @@
 import asyncio
 import gzip
 import re
+import socket
 import time
 from types import SimpleNamespace
 
+import pytest
 from aiohttp import ClientSession, web
 from aiohttp.test_utils import make_mocked_request
 
 from server import app as A
+from server.db import Store
 from server.limits import Limits
 
 
@@ -48,6 +51,29 @@ def test_a_running_chat_answers_for_the_limits():
     assert lim.seen["main"]["limits"] == now[:1]                 # an empty answer leaves what still holds
     chat.proc.returncode = 0
     assert lim._chat("main") is None
+
+
+def test_the_point_of_compaction_is_asked_once(monkeypatch):
+    from server import limits
+    asked = []
+
+    async def ask(claude, d, *what, flags=()):
+        asked.append(flags)
+        return {"get_context_usage": {"isAutoCompactEnabled": True, "autoCompactThreshold": 967000}}
+    monkeypatch.setattr(limits, "ask", ask)
+    lim = Limits(SimpleNamespace(account="main", account_dir=lambda a: "", claude="", db=Store(":memory:")))      # the real one: it takes no account
+    assert [asyncio.run(lim.compact_at()) for _ in range(2)] == [967000] * 2 and asked == [("--model", "claude-opus-5-5")]
+
+
+def test_a_server_that_is_not_there_is_noticed_at_once(monkeypatch):
+    desktop = pytest.importorskip("desktop")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setattr(desktop, "PORT", port)
+    monkeypatch.setattr(desktop, "URL", f"http://127.0.0.1:{port}")
+    t = time.time()
+    assert desktop.alive() is None and time.time() - t < .8                # Windows alone would try for a second
 
 
 def test_an_ended_window_starts_from_nothing_and_a_slow_plan_holds_up_no_other(monkeypatch):

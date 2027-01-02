@@ -5,6 +5,7 @@ Run with the installed Python:  pythonw desktop.py     (install.ps1 makes a Star
 import ctypes
 import json
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -34,6 +35,8 @@ def say(text, flags=win32con.MB_ICONERROR):
 
 def alive():
     try:
+        # Windows tries a closed port again and again until the time is up. An open one answers at once, however busy the server is.
+        socket.create_connection(("127.0.0.1", PORT), .25).close()
         with urllib.request.urlopen(URL + "/api/health", timeout=1) as r:
             d = json.load(r)
             return d if d.get("parachute") is True else None
@@ -65,7 +68,7 @@ def start_server():
             return
         if p.poll() is not None:
             break
-        time.sleep(0.1)
+        time.sleep(0.02)
     raise RuntimeError(f"The Parachute server did not start.\n\n{LOG.read_text('utf-8', 'replace')[-900:]}")
 
 
