@@ -4,7 +4,7 @@ import { dialog, guard, toast } from './util.js';
 import { S, on } from './store.js';
 import * as L from './layout.js';
 import { palette, KEYS } from './palette.js';
-import { newChat, chooseFolder, setFolder, folder, toggleSide } from './explorer.js';
+import { newChat, elsewhere, chooseFolder, setFolder, folder, toggleSide } from './explorer.js';
 import { openPage } from './panels.js';
 import { newTerm } from './term.js';
 import { nextAccount, currentSession } from './chat.js';
@@ -28,7 +28,6 @@ export async function closePane(id) {
 }
 on('sidebar', () => toggleSide(true));
 on('closepane', id => guard(closePane)(id));
-const elsewhere = async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } };
 const seek = () => L.viewOf(L.activeTab()?.id)?.find, findHere = () => seek() ? seek()() : toast('Open a chat first.');
 const toChat = () => onHighlight('chat') || toast('Highlight some text first.');
 /** Ctrl+S goes to the next account, but on a file it keeps its old meaning: unsaved changes are saved, a picture or document is downloaded. */

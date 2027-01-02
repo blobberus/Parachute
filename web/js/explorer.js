@@ -20,21 +20,24 @@ on('folder', p => { setFolder(p); });
 
 export async function newChat(o = {}) {
   if (o.account && o.account !== S.settings.account) { await useAccount(o.account); if (o.account !== S.settings.account) return; }
-  const cwd = o.cwd || folder || S.settings.recent_folders[0] || await chooseFolder(); if (!cwd) return;
+  const cwd = o.cwd || folder || S.settings.recent_folders[0] || await chatFolder(); if (!cwd) return;
   const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); folded.delete(s.cwd.toLowerCase()); keepFolds(); emit('rows'); closeSide();      // it must not start out of sight
   L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here'); return s;
 }
 /** An ordinary chat, which sees nothing of this computer. An older server does not know it yet. */
 export const plainChat = o => S.plain ? newChat({ ...o, cwd: S.plain }) : toast('Parachute was updated. Restart it to use this.');
+/** A new chat where the user says, which may be nowhere. */
+export const elsewhere = async () => { const c = await chatFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } };
 export const sideOpen = () => drawer() ? document.body.classList.contains('side-open') : !document.body.classList.contains('side-off');
 /** Shows or hides the sidebar, whether it stands beside the page or lies over it. */
 export function toggleSide(on = !sideOpen()) { document.body.classList.toggle(drawer() ? 'side-open' : 'side-off', drawer() ? on : !on); if (!drawer()) localStorage.setItem('side-off', on ? '' : '1'); emit('side'); }
 document.body.classList.toggle('side-off', localStorage.getItem('side-off') === '1');
 export const closeSide = () => { if (document.body.classList.contains('side-open')) { document.body.classList.remove('side-open'); emit('side'); } };
 
-/** A folder browser that works the same on the desktop and the phone. With `files`, it picks a file instead. */
+/** A folder browser that works the same on the desktop and the phone. With `files`, it picks a file instead; with `none`, going without a folder is a choice too. */
 export const chooseFile = start => chooseFolder(start, true);
-export function chooseFolder(start, files = false) {
+export const chatFolder = () => chooseFolder('', false, true);
+export function chooseFolder(start, files = false, none = false) {
   return new Promise(res => {
     let at = start || folder || S.home, picked = null;
     const list = h('div.flist'), path = h('input', { type: 'text', 'aria-label': 'Folder', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); files ? go(path.value) : use(path.value); } } });
@@ -79,7 +82,7 @@ export function chooseFolder(start, files = false) {
     const use = guard(async p => { await busy?.catch(() => {}); if (p && p !== at) await load(p); picked = at; d.close(); });
     const ok = h('button.primary', { onclick: () => use() }, 'Use this folder');
     const d = h('dialog.wide', h('h2', files ? 'Choose a file' : 'Choose a folder'), S.settings.recent_folders.length ? h('div.row.wrap', S.settings.recent_folders.slice(0, 6).map(f => h('button.chip', { title: f, onclick: () => { if (files) return go(f); picked = f; d.close(); } }, base(f)))) : null, path, find, list,
-      h('div.row', files ? '' : h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('small.muted.grow', touch.matches ? '' : '↑↓ choose, → open, ← back up'), h('button', { onclick: () => d.close() }, 'Cancel'), files ? '' : ok));
+      h('div.row', files ? '' : h('button', { onclick: guard(async () => { const r = await dialog({ title: 'New folder', fields: [{ name: 'n', label: 'Name' }], ok: 'Create' }); if (r?.n) { const x = await api('fs', { op: 'mkdir', path: join(at, r.n) }); go(x.path); } }) }, 'New folder'), h('small.muted.grow', touch.matches ? '' : '↑↓ choose, → open, ← back up'), none && S.plain ? h('button', { title: 'An ordinary chat: it sees no files of this computer, only what you attach', onclick: () => { picked = S.plain; d.close(); } }, 'No folder') : '', h('button', { onclick: () => d.close() }, 'Cancel'), files ? '' : ok));
     d.addEventListener('keydown', arrows, true);
     d.onkeydown = e => { if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) find.focus(); };   // type anywhere to search
     d.onclose = () => { d.remove(); res(picked); }; document.body.append(d); d.showModal(); go(at);
@@ -88,7 +91,7 @@ export function chooseFolder(start, files = false) {
 
 export function newMenu(at) {
   const cwd = folder || S.home;
-  menu(at, [{ label: 'New chat', hint: 'n', run: () => newChat() }, { label: 'New chat without a folder', hint: 'sees no files', run: () => plainChat() }, { label: 'New chat in another folder', run: async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } } }, S.settings.accounts.length > 1 && { head: 'New chat as' }, ...(S.settings.accounts.length > 1 ? S.settings.accounts.map(a => ({ label: a.name, run: () => newChat({ account: a.id }) })) : []), null,
+  menu(at, [{ label: 'New chat', hint: 'n', run: () => newChat() }, { label: 'New chat without a folder', hint: 'sees no files', run: () => plainChat() }, { label: 'New chat in another folder', run: elsewhere }, S.settings.accounts.length > 1 && { head: 'New chat as' }, ...(S.settings.accounts.length > 1 ? S.settings.accounts.map(a => ({ label: a.name, run: () => newChat({ account: a.id }) })) : []), null,
     { label: 'Terminal', hint: 't', run: () => newTerm(cwd, 'here') }, { label: 'Claude Code in a terminal', run: () => newTerm(cwd, 'here', 'claude') }, { label: 'Git and GitHub', hint: 'g', run: () => openGit(cwd, 'here') }, { label: 'Web page', hint: 'w', run: () => newWeb() }, { label: 'New project', run: () => createProject() }, null, { label: 'Continue an earlier conversation', hint: 'from the terminal', run: past }].filter(x => x !== false));
 }
 export async function past() {
