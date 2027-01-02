@@ -67,7 +67,10 @@ if (/iPhone|iPad/.test(navigator.userAgent) || iPad) {
 // Some versions shrink innerHeight along with it, so the tallest height seen at this width is what counts as the whole screen.
 const vv = window.visualViewport, tall = {};
 function fit() {
-  if (!touch.matches || vv.scale > 1.01) return; const app = $('#app'), w = Math.round(vv.width), a = document.activeElement;
+  // Ignore transient keyboard measurements too small for the tab bar, composer and status row.
+  // Collapsing the grid would leave the previous chat view drawn over the status row.
+  if (!touch.matches || vv.scale > 1.01 || vv.height < 140 || !vv.width) return;
+  const app = $('#app'), w = Math.round(vv.width), a = document.activeElement;
   const full = tall[w] = Math.max(tall[w] || 0, vv.height, innerHeight, document.documentElement.clientHeight), up = full - vv.height > 120 && !!a?.matches('input, textarea, select, [contenteditable]');
   document.body.classList.toggle('typing', up); app.style.height = up ? vv.height + 'px' : ''; app.style.bottom = up ? 'auto' : ''; app.style.top = up ? vv.offsetTop + 'px' : '';
   if (up && (scrollY || vv.offsetTop)) scrollTo(0, 0);
