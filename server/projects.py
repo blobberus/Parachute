@@ -21,6 +21,9 @@ from .config import PLAIN
 HOME = Path(os.environ.get("PARACHUTE_PROJECTS") or Path.home() / "Documents" / "Parachute Projects")
 META = ".parachute.json"
 WRITES = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
+PLAIN_RULES = ("This is an ordinary chat, without a folder. You cannot run commands or see, search or change files on the user's computer; the working folder is "
+               "empty and means nothing to the user, so do not mention it. You can read the files the user attaches here. If something needs their files, say "
+               "that they can attach them, or start a chat in a folder.")
 LIMITED = "Read|Edit|MultiEdit|Write|NotebookEdit|Glob|Grep|LSP|Bash|PowerShell|Monitor"
 
 
@@ -125,6 +128,8 @@ def add_file(path, name, data):
 
 def session_args(cwd, rules=""):
     """Launch flags for a chat: `rules` for every chat, and what its project adds. One flag, as the CLI takes only the last."""
+    if is_plain(cwd):
+        rules = "\n\n".join(x for x in (rules, PLAIN_RULES) if x)
     if not is_project(cwd) or Path(cwd).parent != HOME:
         return ["--append-system-prompt", rules] if rules else []
     v, a, say = view(cwd), [], []

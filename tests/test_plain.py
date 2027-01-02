@@ -46,3 +46,9 @@ def test_it_reads_only_what_is_attached_or_its_own(m, tmp_path):
     for tool in ("Bash", "PowerShell", "Write", "Edit", "Glob", "Grep", "mcp__files__read", "mcp__plugin_x_y__run"):
         assert no(tool, file_path=str(up / "notes.txt"), command="dir", pattern="*") == "deny", tool
     assert not no("mcp__claude_ai_Gmail__search", q="x") and not no("mcp__parachute__window", open="usage")
+
+
+def test_it_is_told_that_it_has_no_folder(tmp_path):
+    assert projects.session_args(PLAIN) == ["--append-system-prompt", projects.PLAIN_RULES]
+    assert projects.session_args(PLAIN, "Be brief.")[1].startswith("Be brief.\n\nThis is an ordinary chat")
+    assert projects.session_args(str(tmp_path), "Be brief.") == ["--append-system-prompt", "Be brief."]
