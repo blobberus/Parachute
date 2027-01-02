@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 113. Only wide things scroll sideways on a phone (2027-01-01)
+On a phone or tablet, pages, menus and lists move up and down only. A table, code, a diff, a formula or a row of buttons that is wider than the screen is pulled sideways by itself. Before, Markdown files, notebooks, Git, the form that sends agents and the shortcuts page moved as a whole. Reload the page; no restart is needed.
+- Files: `web/css/app.css`, `web/js/util.js`, `web/js/help.js`, `web/js/panels.js`, `web/js/chat.js`, `CLAUDE.md`
+- Check: `export const figures` in `web/js/util.js`
+- Commits: `5dbf5d8`
+
 ### 112. Usage limit circles in the sidebar (2027-01-01)
 A solid red circle marks a chat at its usage limit. A dotted red ring means it will continue automatically. The mark clears at reset. Reload the interface and restart paired servers to see the marks for remote chats.
 - Files: `web/js/explorer.js`, `web/css/app.css`, `server/peers.py`
