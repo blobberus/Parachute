@@ -70,6 +70,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 132. Open the model folder from a link in Settings (2027-01-02)
+Settings, Local models shows the path of the GGUF folder as a link that opens it in File Explorer, in place of the "Open folder"
+button. Only the host computer is told the path. Reload the page to use it. Until the server restarts the link reads "the model folder".
+- Files: `server/app.py`, `web/js/panels.js`, `tests/test_local_settings.py`
+- Check: `'the model folder'` in `web/js/panels.js`
+- Commit: `cd42f94`
+
 ### 131. One history for all accounts, usage by plan and by day (2027-01-02)
 All accounts of a provider share one list of chats, past conversations, tabs, look and settings. Those of Main are kept; the
 ones other accounts had stay in the database, unused. Ctrl+S, `/account` and the account button change whose plan answers in the
