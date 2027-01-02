@@ -1254,6 +1254,7 @@ class Manager:
         if not row.pop("summary") or row["summary_for"] != row["called"]:
             row["summary_at"] = 0                                    # none, or the chat went on since
         row["agents"] = len(s.agents) if s else 0
+        row["plain"] = projects.is_plain(row["cwd"])
         row["totals"] = totals
         row["queue"] = [{"id": x["id"], "text": x["text"][:2000], "images": len(x["images"]), "refs": len(x["refs"])}
                         for x in self.queue.get(row["id"], ())]

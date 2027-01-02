@@ -17,7 +17,7 @@ from urllib.parse import quote, urlsplit
 from aiohttp import WSMsgType, web
 
 from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, providers, reach, recall, skills, slides, update, voice, window
-from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
+from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, PLAIN, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
 from .phone import WINDOW
@@ -177,7 +177,7 @@ async def boot(req):
     m = a["mgr"]
     return json_out({"settings": a["db"].settings(), "sessions": m.views(), "themes": themes(),
                      "projects": await off(projects.listing), "catalog": m.catalog, "terms": a["terms"].view(),
-                     "peers": a["peers"].listing(), "home": str(Path.home()), "vscode": bool(vscode()), "modes": MODES,
+                     "peers": a["peers"].listing(), "home": str(Path.home()), "plain": str(PLAIN), "vscode": bool(vscode()), "modes": MODES,
                      "providers": m.providers.view(),
                      "visit": [{"id": x["id"], "name": x["name"]} for x in a["db"].get("accounts")] if WHO.get() and may_visit(req) else [], "stale": stale(), "page": page_version()})
 

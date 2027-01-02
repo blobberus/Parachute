@@ -88,3 +88,10 @@ def test_gemini_does_not_run_in_it(m, tmp_path):
     s = m.get(m.create(PLAIN, provider="gemini")["id"])
     with pytest.raises(ValueError, match="without a folder"):
         asyncio.run(m.providers.spawn(s, s.row))
+
+
+def test_pages_know_where_it_runs_and_which_chats_are_such(api, tmp_path):
+    plain = api("GET", "/api/boot").json["plain"]
+    assert plain == PLAIN
+    a, b = (api("POST", "/api/sessions", {"cwd": str(x)}).json for x in (plain, tmp_path))
+    assert a["plain"] is True and b["plain"] is False
