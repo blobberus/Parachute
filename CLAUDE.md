@@ -96,6 +96,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Downloading files, what a chat made | `server/made.py`, `save_url` and `MAX_SAVE` in `server/files.py`, `web/js/files.js` |
 | Download buttons in a chat: the row of files under a reply, the arrow on a picture | `maker` in `files.js`, `pics` in `chat.js`, `keep` in `rich.js`; Ctrl+S is `turn` in `keys.js` and `grab` in `viewer.js` |
 | Picking chats in the sidebar to delete them: what can be picked, what picking several at once leaves out | `web/js/clean.js` (`busy`, `kept`), drawn by `drawChats` in `explorer.js` |
+| Chats without a folder: what they are given, what they may read, where they are offered | `is_plain`, `plain_limit` and `PLAIN_RULES` in `server/projects.py`, `PLAIN_TOOLS` in `config.py`, `plain` in `codex.py`; `plainChat`, `elsewhere` and `chatFolder` in `explorer.js`, `tests/test_plain.py` |
 | Pins | `pinned` in `sessions`, the `pinned_projects` setting, `drawChats` in `explorer.js` |
 | Importing earlier conversations | `server/history.py` |
 | Skills and the picked list | `server/skills.py`, `server/catalog.json`, `web/js/panels.js` |
@@ -142,6 +143,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - A message that a limit refused before anything answered it gets an `unsent` event and goes to the front of the queue, where it can be edited. While `limit_until` lies ahead, new messages join it there. "Switch to ChatGPT and go on", typed then, is carried out by `wish`, as nobody can read it.
 - Usage of another provider is booked to its lane in `turns.account`, without a price.
 - A project with folder limits runs only with Claude: nothing else enforces them.
+- A chat without a folder runs in `DATA/plain`, which stays empty; being there is all that marks it (`is_plain`, `plain` in its row). Claude gets `PLAIN_TOOLS`, and a hook lets `Read` open only uploads and the chat's own long results, and keeps MCP tools other than claude.ai connectors out. Codex starts with its shell, viewer, plugins and each MCP server off, in a read-only sandbox, and whatever it still asks for is declined. Gemini has no such switches, so it is refused there.
 - Quick asks, summaries and dictation tidying always use Claude.
 - Accounts are separate `CLAUDE_CONFIG_DIR` folders. Changing a chat's account resumes the same transcript with `--allow-account-switch`.
 - One account is in use (`kv.account`), and a chat belongs to one account (`sessions.account`). `Manager.use` changes only what is on show; nothing is stopped. The page knows every chat, so a hidden one can ask for an answer, but lists `myChats()`. Tabs are kept per account in `layout.js` (`use`, `away`), with their views alive. Moving a chat by hand restarts its process on the new account at its next message. Usage is booked to `ran_as`, the account that really answered.
@@ -204,6 +206,7 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 ## Traps
 
 - YouTube often answers yt-dlp with "confirm you're not a bot": 4 of 5 spaced requests on one PC. `reach.py` says so and stops. Do not add cookies or a sign-in to get past it.
+- Codex ignores `-c mcp_servers={}`: a server stays off only when it is named (`mcp_servers.x.enabled=false`). Newer models get their tools inside one called `exec`, in the `additional_tools` of the request, so an empty `tools` there does not mean it has none.
 - Codex takes `dynamicTools` only when a thread starts, so a ChatGPT chat begun without web reach does not get it later.
 - `agy models` lists a model once for each effort (`x-high`), a chat takes `x` and the effort apart and ignores a name it does not know. `grouped` in `acp.py` makes one of them.
 - With `workspace-write`, Codex still asked for every edit on a PC without its Windows sandbox set up. `codex.py` answers for edits in the chat's folders itself under "accept edits", but not for `.git`, `.claude` and the like, and not for deletions.
@@ -241,13 +244,14 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, updating a clone from Settings (from a stand-in repository), a chat going from Claude to ChatGPT and back with its history (real accounts), the provider, model and account menus, held messages and going on elsewhere at a simulated limit, a device switching accounts, cache state, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, chats without a folder, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, updating a clone from Settings (from a stand-in repository), a chat going from Claude to ChatGPT and back with its history (real accounts), the provider, model and account menus, held messages and going on elsewhere at a simulated limit, a device switching accounts, cache state, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
 
 Not yet tried for real:
 
 - [ ] A summary after a real 50 idle minutes (the wait was simulated, the rest was real)
 - [ ] A reply from Gemini: sign-in, models, efforts, limits and plan were real, a message and its answer were tested against a stand-in
 - [ ] Web reach with ChatGPT or Gemini (with Claude it was real)
+- [ ] A reply in a chat without a folder from a real model (Claude's program was real and its answers were made up; for ChatGPT only the tools it is offered were checked)
 - [ ] A second ChatGPT account, and a real usage limit of any provider
 - [ ] Adding a second account and moving a chat to it
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
