@@ -549,6 +549,34 @@ def test_usage_by_plan_and_by_day(app, page):
         c.close()
 
 
+def test_ctrl_d_leaves_out_a_computer_that_has_unpaired_this_one(app, page):
+    """Both are this app under its two names. One holds a key that no longer works, the other may look."""
+    import hashlib
+    import sqlite3
+    c, sid = sqlite3.connect(app.data / "parachute.db", isolation_level=None), app.chat()
+    c.execute("insert into devices(hash,name,created,seen,role,account) values(?,'Looks',0,0,'view','main')", (hashlib.sha256(b"looks").hexdigest(),))
+    c.execute("insert into peers values('aaaaaaaa','Gone PC',?,'dead','main',1)", (f"http://127.0.0.1:{app.port}",))
+    try:
+        g = page(sid)
+        on = lambda name: g.wait_for_function("n => document.querySelector('.dev')?.innerText.includes(n)", arg=name)
+        on("Home Base")
+        g.keyboard.press("Control+d")                                                              # the only one there is: the page to connect it again
+        g.locator(".toast", has_text="Gone PC has unpaired this computer").wait_for()
+        g.get_by_text("it has unpaired this one").wait_for()
+        on("Home Base")
+        c.execute("insert into peers values('bbbbbbbb','Laptop',?,'looks','main',2)", (f"http://localhost:{app.port}",))
+        g.reload()
+        on("Home Base")
+        for name in ("Laptop", "Home Base", "Laptop"):
+            g.keyboard.press("Control+d")
+            on(name)
+        assert g.locator(".farhead ~ .err").count() == 0
+    finally:
+        c.execute("delete from peers")
+        c.execute("delete from devices where name='Looks'")
+        c.close()
+
+
 def test_accounts_share_their_chats(app, page):
     c = two_accounts(app)
     try:

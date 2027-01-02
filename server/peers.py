@@ -31,6 +31,11 @@ class Unreachable(RuntimeError):
     pass
 
 
+class Unpaired(RuntimeError):
+    def __init__(self):
+        super().__init__("That computer has unpaired this one. Connect it again.")
+
+
 # ---- being looked at --------------------------------------------------------
 def own(req, sid):
     """The manager, if it has this chat."""
@@ -123,11 +128,28 @@ async def image(req):
 # ---- looking at others ------------------------------------------------------
 class Peers:
     def __init__(self, db):
-        self.db, self.http = db, None
+        self.db, self.http, self.instead = db, None, {}
 
     def listing(self):
+        """Each computer once. It may have several entries, from when every account connected it for itself."""
+        once = {URL(p["url"]).host: p for p in self.db.all("select * from peers order by added")}
         return [{"id": p["id"], "name": p["name"], "url": p["url"], "added": p["added"]} for p in
-                self.db.all("select * from peers order by name")]
+                sorted(once.values(), key=lambda p: p["name"])]
+
+    def same(self, host):
+        """All entries of one computer."""
+        return [p for p in self.db.all("select * from peers") if URL(p["url"]).host == host]
+
+    def spare(self, token):
+        """The key of another entry of the same computer, once it refuses this one. Its entries then share that key."""
+        if token in self.instead:                # asked with the old key while another request found this out
+            return self.instead[token]
+        p = self.db.one("select * from peers where token=?", token)
+        new = p and next((x["token"] for x in self.same(URL(p["url"]).host) if x["token"] != token), None)
+        if new:
+            self.instead[token] = new
+            self.db.run("update peers set token=? where token=?", new, token)
+        return new
 
     def one(self, pid):
         p = self.db.one("select * from peers where id=?", pid)
@@ -147,7 +169,7 @@ class Peers:
             async with self.http.request(method, url + path, allow_redirects=False,
                                          timeout=aiohttp.ClientTimeout(total=timeout, connect=6), **kw) as r:
                 if r.status == 401:
-                    raise RuntimeError("That computer has unpaired this one. Connect it again.")
+                    raise Unpaired
                 if r.status != 200:
                     try:
                         why = (await r.json()).get("error")
@@ -160,6 +182,10 @@ class Peers:
                             f.write(chunk)
                     return None
                 return r.content_type, await r.read()
+        except Unpaired:
+            if not (new := token and self.spare(token)):
+                raise
+            return await self.ask(url, path, new, timeout, method, to, **kw)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             raise Unreachable("That computer cannot be reached. It may be asleep, or Parachute is closed there.") from e
 
@@ -187,25 +213,30 @@ class Peers:
             _, body = await self.ask(url := plain, "/api/peer/pair", **pair)
         got = json.loads(body)
         if was:                                  # connected again, as it may have unpaired this one: same entry, new key
-            old = self.one(was["id"])["token"]
-            self.db.run("update peers set token=?, url=? where id=?", got["token"], url, was["id"])
-            try:
-                await self.ask(url, "/api/peer/leave", old, 6, "POST")
-            except RuntimeError:
-                pass
+            olds = self.same(URL(url).host)
+            for p in olds:
+                self.db.run("update peers set token=?, url=? where id=?", got["token"], url, p["id"])
+            await self.leave(url, olds)
             return was["id"]
         pid = uuid.uuid4().hex[:8]
         self.db.run("insert into peers values(?,?,?,?,?,strftime('%s','now'))", pid, str(got["name"])[:60], url,
                     got["token"], self.db.get("account"))
         return pid
 
+    async def leave(self, url, entries):
+        """Gives keys back, so its list of devices does not keep dead ones."""
+        for token in {p["token"] for p in entries}:
+            try:
+                await self.ask(url, "/api/peer/leave", token, 6, "POST")
+            except RuntimeError:
+                pass
+
     async def drop(self, pid):
         p = self.one(pid)
-        try:                                     # so its list of devices does not keep a dead one
-            await self.ask(p["url"], "/api/peer/leave", p["token"], 6, "POST")
-        except RuntimeError:
-            pass
-        self.db.run("delete from peers where id=?", pid)
+        olds = self.same(URL(p["url"]).host)
+        for x in olds:
+            self.db.run("delete from peers where id=?", x["id"])
+        await self.leave(p["url"], olds)
 
     async def close(self):
         if self.http:
@@ -222,7 +253,10 @@ async def look(req):
     """Passes a read on. Only these exist, so nothing here can change the other computer."""
     ps = req.app["peers"]
     p = ps.one(req.match_info["peer"])
-    kind, body = await ps.ask(p["url"], "/api/peer/" + req.match_info["what"], p["token"], HOLD + 15, params=req.query)
+    try:
+        kind, body = await ps.ask(p["url"], "/api/peer/" + req.match_info["what"], p["token"], HOLD + 15, params=req.query)
+    except Unpaired as e:
+        return web.json_response({"error": str(e)}, status=410)
     return web.Response(body=body, content_type=kind, headers={"Cache-Control": "private, max-age=31536000, immutable"}
                         if req.match_info["what"].startswith("image") else {"Cache-Control": "no-store"})
 
@@ -236,7 +270,7 @@ async def their_role(req):
     try:
         return web.json_response(json.loads((await ps.ask(p["url"], "/api/peer/role", p["token"], 8))[1]))
     except RuntimeError as e:
-        return web.json_response({"control": False, "why": str(e)})
+        return web.json_response({"control": False, "why": str(e), "unpaired": isinstance(e, Unpaired)})
 
 
 KEEP = ("Content-Type", "Content-Disposition", "Content-Range", "Accept-Ranges", "Cache-Control", "Content-Security-Policy",
@@ -253,8 +287,10 @@ async def relay(req, p, start, token):
         async with req.app["peers"].session().request(
                 req.method, url.with_query(req.rel_url.query), data=req.content if req.path.endswith("/api/upload") else await req.read() or None, headers=send, allow_redirects=False,
                 timeout=aiohttp.ClientTimeout(total=None, connect=6)) as r:
-            if r.status == 401 and token:            # 401 would tell the page that it is signed out here
-                return web.json_response({"error": "That computer has unpaired this one. Connect it again."}, status=400)
+            if r.status == 401 and token:
+                if (new := req.app["peers"].spare(token)) and not req.path.endswith("/api/upload"):
+                    return await relay(req, p, start, new)
+                return web.json_response({"error": str(Unpaired())}, status=410)       # 401 would tell the page that it is signed out here
             out = web.StreamResponse(status=r.status, headers={k: r.headers[k] for k in KEEP if k in r.headers})
             if r.status in (200, 206) and r.content_length is not None and "Content-Encoding" not in r.headers:
                 out.content_length = r.content_length        # shows how far a download is, and that a broken one is broken

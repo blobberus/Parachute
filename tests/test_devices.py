@@ -253,6 +253,31 @@ def test_look_and_copy(api, code, here, tmp_path, monkeypatch):
     assert here.peers.listing() == []
 
 
+def test_a_computer_connected_by_two_accounts_is_listed_once_and_keeps_the_key_that_works(anon, api, code, here):
+    pair = lambda: anon("POST", "/api/peer/pair", {"code": code(role="view"), "name": "Twin"}).json["token"]
+    good, dead = pair(), "gone" * 8
+    url, add = f"http://127.0.0.1:{PORT}", lambda pid, token, at: here.db.run("insert into peers values(?,'PC',?,?,?,?)", pid, url, token, pid, at)
+    add("aaaaaaaa", good, 1)
+    add("bbbbbbbb", dead, 2)
+    assert [p["id"] for p in here.peers.listing()] == ["bbbbbbbb"]
+
+    async def go():
+        app = web.Application()
+        app["peers"], app["relays"] = here.peers, set()
+        req = lambda pid: SimpleNamespace(app=app, match_info={"peer": pid, "what": "news"}, query={})
+        both = await asyncio.gather(*(peers.their_role(req("bbbbbbbb")) for _ in range(2)))          # asked at the same time with the dead key
+        assert ["why" in json.loads(r.body) for r in both] == [False, False]
+        assert (await peers.look(req("bbbbbbbb"))).status == 200
+        assert {p["token"] for p in here.db.all("select token from peers")} == {good}
+        await here.peers.ask(url, "/api/peer/leave", good, method="POST")
+        assert (await peers.look(req("bbbbbbbb"))).status == 410                                     # no other key is left
+        assert json.loads((await peers.their_role(req("bbbbbbbb"))).body)["unpaired"]
+        await here.peers.drop("bbbbbbbb")
+        await here.peers.close()
+    asyncio.run(go())
+    assert here.db.all("select * from peers") == []
+
+
 def test_every_device_sees_the_chats_of_all_accounts(tmp_path):
     db = Store(tmp_path / "t.db")
     db.set("accounts", [{"id": "main", "name": "Main", "dir": str(tmp_path)}, {"id": "two", "name": "Two", "dir": str(tmp_path)}])

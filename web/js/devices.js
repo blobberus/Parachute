@@ -19,18 +19,23 @@ export const farEvents = (sid, before) => api(path(`chats/${sid}/events?` + q({ 
 
 // ---- switching ---------------------------------------------------------------
 const roles = JSON.parse(localStorage.roles || '{}');                     // what each allowed when last asked, for the menu
+const unpaired = new Set(JSON.parse(localStorage.unpaired || '[]'));       // those that no longer let this one in: Ctrl+D leaves them out
+const pairing = (id, ok) => { if (unpaired.has(id) !== ok) return; ok ? unpaired.delete(id) : unpaired.add(id); localStorage.unpaired = JSON.stringify([...unpaired]); };
 const learn = (id, control) => { roles[id] = control; if (!control) forgetSeen(id); localStorage.roles = JSON.stringify(roles); };
-export const roleOf = async id => { const r = await home(`peers/${id}/role`); if (!r.why) learn(id, r.control); return r; };      // `why`: it did not answer
+export const roleOf = async id => { const r = await home(`peers/${id}/role`); if (!r.why) { learn(id, r.control); pairing(id, true); } else if (r.unpaired) pairing(id, false); return r; };      // `why`: it did not answer
 /** Whether a computer can be used in full. Its first screen is the question, so a yes needs no second one. */
 async function opens(id) {
   if (seenOf(id)) return true;
-  const got = await fetchSeen(id).catch(() => 0); if (got === 200 || got === 403) learn(id, got === 200); return got === 200;
+  const got = await fetchSeen(id).catch(() => 0); if (got === 200 || got === 403) { learn(id, got === 200); pairing(id, true); } else if (got === 410) pairing(id, false);
+  return got === 200;
 }
 const rowsOf = new Map();                                              // the lists of computers that only show their chats, for the way back
-export async function useDevice(id = '') {
+/** Shows another computer, or this one (''). With `pass` one that has unpaired this one is not shown, and the answer is false. */
+export async function useDevice(id = '', pass = false) {
   if (id === (remote || S.device) || (id && !S.peers.some(p => p.id === id))) return;
   const go = () => { if (going) sessionStorage.say = going; return goTo(id); };
   if (!id && remote || id && roles[id] !== false && await opens(id)) return go();
+  if (pass && unpaired.has(id)) return false;
   if (remote) { sessionStorage.next = id; return goHome(); }
   if (S.device) rowsOf.set(S.device, far.rows);
   S.device = id; far.rows = rowsOf.get(id) || new Map(); far.state = id ? 'loading' : '';
@@ -46,7 +51,7 @@ const onlyLooks = async () => {
 let asked = 0;
 on('lost', () => { if (Date.now() - asked < 5000) return; asked = Date.now(); onlyLooks(); });
 /** The other computer did not give its first screen. */
-export async function refused(e) { if (e.status === 403 && await onlyLooks()) return; sessionStorage.say = e.message; await goTo('', '', false); }
+export async function refused(e) { if (e.status === 410) pairing(remote, false); if (e.status === 403 && await onlyLooks()) return; sessionStorage.say = e.message; await goTo('', '', false); }
 /** After the page has loaded: what was left to do when it changed computers. */
 export function arrive() {
   const { say, next } = sessionStorage; delete sessionStorage.say; delete sessionStorage.next;
@@ -60,15 +65,20 @@ export const copyHome = guard(async s => {
 });
 export function deviceMenu(at) {
   if (!S.peers.length) return openPage('devices');
-  menu(at, [{ head: 'Show the chats of' }, { label: HOME, hint: 'this computer', on: !S.device && !remote, run: () => useDevice() }, ...S.peers.map(p => ({ label: p.name, hint: p.id in roles ? roles[p.id] ? 'full control' : 'view only' : '', on: p.id === (remote || S.device), run: () => useDevice(p.id) })), null, { label: 'Manage devices', run: () => openPage('devices') }]);
+  menu(at, [{ head: 'Show the chats of' }, { label: HOME, hint: 'this computer', on: !S.device && !remote, run: () => useDevice() }, ...S.peers.map(p => ({ label: p.name, hint: unpaired.has(p.id) ? 'unpaired' : p.id in roles ? roles[p.id] ? 'full control' : 'view only' : '', on: p.id === (remote || S.device), run: () => useDevice(p.id) })), null, { label: 'Manage devices', run: () => openPage('devices') }]);
 }
-/** The next computer in the list, then back to this one (Ctrl+D). */
+/** The next computer in the list, then back to this one (Ctrl+D). Those that have unpaired this one are left out. */
 let going = '';                                                         // said on arrival, as the page may load again
 export async function nextDevice() {
   if (!S.peers.length) return openPage('devices'); if (going) return;
-  const all = ['', ...S.peers.map(p => p.id)], id = all[(all.indexOf(remote || S.device || '') + 1) % all.length];
-  toast(going = 'Now on ' + (S.peers.find(p => p.id === id)?.name || HOME));
-  try { await useDevice(id); } finally { going = ''; }
+  const all = ['', ...S.peers.map(p => p.id)], at = all.indexOf(remote || S.device || ''), name = id => S.peers.find(p => p.id === id)?.name || HOME;
+  try {
+    for (const id of [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0))].filter(id => !unpaired.has(id))) {
+      toast(going = 'Now on ' + name(id)); if (await useDevice(id, true) !== false) return;
+      toast(`${name(id)} has unpaired this computer. Connect it again in Settings, Devices.`);
+    }
+  } finally { going = ''; }
+  openPage('devices');                                                   // none is left to go to
 }
 export const deviceSwitch = () => h('button.dev', { class: S.device || remote ? 'far' : '', title: remote ? `Working on ${deviceName()}, with full control. Click to switch.` : S.device ? `Looking at ${deviceName()}. Click to switch.` : 'On this computer. Click to look at another device (Space d), or press Ctrl+D for the next one.', 'aria-label': `Device: ${deviceName()}. Switch`, 'aria-haspopup': 'menu', onclick: e => deviceMenu(e.currentTarget) }, icon('screen'), h('span', deviceName()));
 
@@ -84,7 +94,7 @@ export function follow() {
       try {
         const watch = [...far.views].map(([sid, v]) => `${sid}:${v.seq()}`).join(',');
         const r = await fetch(`/api/peers/${at}/news?` + q({ ver, watch }), { signal }), d = await r.json(); if (my !== run) return;
-        if (!r.ok) throw new Error(d.error);
+        if (r.ok || r.status === 410) pairing(at, r.ok); if (!r.ok) throw new Error(d.error);
         if (d.all) far.rows = new Map(); ver = d.ver; far.control = d.control;
         for (const c of d.chats) far.rows.set(c.id, c); for (const id of d.gone) { far.rows.delete(id); far.views.get(id)?.gone(); }
         for (const [sid, evs] of Object.entries(d.events)) far.views.get(sid)?.add(evs);
@@ -109,7 +119,7 @@ export function farList(close) {
   const row = s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, oncontextmenu: e => { e.preventDefault(); menu(e, farMenu(s)); } },
     h('button', { title: s.title, onclick: () => { close(); openFar(s); } }, mark(s), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'asks there' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, farMenu(s))));
   return [h('div.farhead', h('b', deviceName()), h('small.muted', 'View only. Right-click a chat to copy it to yours.'), far.control ? h('button.link', { onclick: () => { const id = S.device; useDevice(); delete roles[id]; useDevice(id); } }, 'It allows full control. Use it') : null, h('button.link', { onclick: () => useDevice() }, `Back to ${HOME}`)),
-    far.state && far.state !== 'loading' ? h('p.err', far.state) : null, far.state === 'loading' && !all.length ? h('p.muted', h('span.spin'), ' Connecting') : null,
+    far.state && far.state !== 'loading' ? h('p.err', far.state) : null, far.state && unpaired.has(S.device) ? h('button.link', { onclick: () => openPage('devices') }, 'Open Devices') : null, far.state === 'loading' && !all.length ? h('p.muted', h('span.spin'), ' Connecting') : null,
     ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => group(S.device + '/' + k, k ? folderOf(list[0]) : 'Pinned', list, () => list.slice(0, 30).map(row), { title: k && list[0].cwd })), !all.length && !far.state ? h('p.muted', 'No chats there.') : null];
 }
 /** Brings a chat's whole history here as a new chat. The original stays as it is. */
@@ -149,7 +159,7 @@ export function devicesPage(b) {
       const wait = h('div.toast', { role: 'status' }, h('span.spin'), ' Connecting. This can take 20 seconds.'); document.getElementById('toasts').append(wait);
       try { ({ id } = await act({ op: 'connect', link: value = r.l })); } catch (e) { text = h('b.err', { role: 'alert' }, 'Not connected. ' + e.message); if (!/\/connect#/.test(value)) value = ''; } finally { wait.remove(); }
     } 
-    toast('Connected'); S.peers = d.peers; emit('peers'); useDevice(id);
+    toast('Connected'); pairing(id, true); S.peers = d.peers; emit('peers'); useDevice(id);
   });
   function draw() {
     const l = d?.link, on = l?.on, mine = (d?.devices || []).filter(x => x.account), here = (d?.devices || []).filter(x => !x.account);
@@ -164,7 +174,7 @@ export function devicesPage(b) {
         h('section', h('h2', 'Phones and browsers'), mine.filter(x => x.role !== 'view').map(device), !mine.some(x => x.role !== 'view') ? h('p.muted', 'None yet. A paired phone or iPad can prompt Claude, approve requests and read files.') : null,
           h('div.row.wrap', h('button.primary', { disabled: !on, onclick: pairPhone }, 'Connect a phone or iPad'), on ? h('button', { title: 'For a phone or browser that is already connected. It lets nobody new in.', onclick: () => copy(l.url) }, 'Copy address') : null), !on && l.available ? h('p.muted', 'Turn on the switch above first.') : null,
           shown ? h('div.pairing', h('div.qr', h('img', { src: 'data:image/svg+xml,' + encodeURIComponent(shown.qr), alt: 'Pairing code' })), h('div', h('p', 'Scan it with the camera of the phone or iPad. Tailscale has to be on there.'), h('p.muted', 'It works once, for 5 minutes. In Safari, choose Share, then Add to Home Screen, and Parachute opens like an app.'), /^http:/.test(shown.url) ? h('p.muted', 'This link has no HTTPS: no notifications or microphone on the phone.') : null, h('button', { onclick: () => copy(shown.url) }, 'Copy the link instead'))) : null),
-        h('section', h('h2', 'Other computers'), S.peers.map(p => { const x = d.peers.find(y => y.id === p.id) || p; return row('screen', x.name, x.online ? `online${their[p.id] ? their[p.id].control ? ', full control' : ', view only' : ''}` : 'offline or asleep', h('button', { onclick: () => useDevice(p.id) }, their[p.id]?.control ? 'Use it' : 'View chats'),
+        h('section', h('h2', 'Other computers'), S.peers.map(p => { const x = d.peers.find(y => y.id === p.id) || p; return row('screen', x.name, unpaired.has(p.id) ? 'it has unpaired this one. Connect it again' : x.online ? `online${their[p.id] ? their[p.id].control ? ', full control' : ', view only' : ''}` : 'offline or asleep', h('button', { onclick: () => useDevice(p.id) }, their[p.id]?.control ? 'Use it' : 'View chats'),
             h('button', { onclick: guard(async () => { if (await dialog({ title: `Remove ${x.name}?`, text: 'Its chats are no longer shown here. Chats you copied stay.', ok: 'Remove', bad: true })) { if (S.device === x.id) useDevice(); await act({ op: 'peer_drop', id: x.id }); S.peers = d.peers; emit('peers'); } }) }, 'Remove'), more([{ label: 'Rename', run: () => name(x.name, async n => { await act({ op: 'peer_rename', id: x.id, name: n }); S.peers = d.peers; emit('peers'); }) }])); }),
           !S.peers.length ? h('p.muted', 'A computer that also runs Parachute can be added. You see its chats and can copy one here to continue it. If it gives full control, you can also continue them there.') : null,
           h('div.field', h('div', h('b', 'What other computers may do here'), h('p.muted', 'View only: read chats and copy them. Full control: use this computer as if they were it. It takes effect at once.')), h('div.seg', [[false, 'View only'], [true, 'Full control']].map(([v, n]) => h('button', { class: !!S.settings.peer_control === v ? 'on' : '', 'aria-pressed': String(!!S.settings.peer_control === v), onclick: () => !!S.settings.peer_control !== v && control(v) }, n)))),
