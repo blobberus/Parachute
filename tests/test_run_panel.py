@@ -667,6 +667,24 @@ def test_agent_map_shows_function_working_on_short_summaries_and_asks_orchestrat
     rask.locator(".md", has_text="RUN-ORCHESTRATOR").wait_for()
 
 
+def test_escape_leaves_a_working_chat_alone_and_the_stop_button_ends_it(app, page):
+    sid = app.chat()
+    app.say(("slowly", "FINISHED", 60))
+    g = page(sid)
+    box, stop = g.locator(".composer textarea"), g.locator(".send[aria-label=Stop]")
+    g.evaluate("() => { const send = WebSocket.prototype.send; window.sent = []; WebSocket.prototype.send = function (x) { window.sent.push(String(x)); return send.call(this, x); }; }")
+    box.fill("slowly")
+    box.press("Enter")
+    stop.wait_for()
+    for _ in range(3):
+        box.press("Escape")
+    g.wait_for_timeout(700)
+    assert stop.is_visible() and not [x for x in g.evaluate("window.sent") if "interrupt" in x]
+    stop.click()
+    stop.wait_for(state="detached")
+    assert [x for x in g.evaluate("window.sent") if "interrupt" in x]
+
+
 def test_slash_menu_and_the_list_of_commands(app, page):
     sid = app.chat()
     g = page(sid, phone=True)

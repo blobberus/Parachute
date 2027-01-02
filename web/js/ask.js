@@ -115,7 +115,7 @@ function check() {
 }
 document.addEventListener('pointerup', e => { if (!touch.matches && !e.target.closest('.askbar,.askcard')) setTimeout(check, 10); });
 document.addEventListener('selectionchange', () => { clearTimeout(timer); timer = setTimeout(() => { if (touch.matches || getSelection().isCollapsed) check(); }, 350); });
-// Escape closes the card before the chat under it sees the key, where it would stop Claude. Menus, dialogs and dictation come first.
+// Escape closes the card before anything under it sees the key. Menus, dialogs and dictation come first.
 addEventListener('keydown', e => {
   if (e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open], .menu, .rec, .guide, .view:not([hidden]) .suggest:not([hidden])')) return;
   const c = [...cards.values()].find(x => x.contains(e.target)) || front(); if (!c || c.hidden) return;

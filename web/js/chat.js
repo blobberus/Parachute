@@ -320,7 +320,6 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       if (e.key === 'Escape') { sug.hidden = true; if (/^\/\w+ /.test(input.value) && slash(input.value, ctx)) ctx.done(); e.stopPropagation(); return; }
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !(touch.matches && mobile.matches)) { e.preventDefault(); submit(); }
-    else if (e.key === 'Escape' && row().status !== 'idle') wsSend({ do: 'interrupt', sid });
     else if (e.key === 'ArrowUp' && !input.value && row().queue?.length) { e.preventDefault(); takeBack(row().queue.at(-1).id); }
     else if (e.key === 'ArrowUp' && (!input.value || hist >= 0)) { const u = [...list.querySelectorAll('.user .ut')].reverse(); if (u[hist + 1]) { e.preventDefault(); input.value = u[++hist].textContent; grow(); } }
     else if (e.key === 'ArrowDown' && hist >= 0) { const u = [...list.querySelectorAll('.user .ut')].reverse(); e.preventDefault(); input.value = --hist < 0 ? '' : u[hist].textContent; grow(); }
