@@ -29,12 +29,11 @@ halt = threading.Event()
 calls = {}
 
 
-def call(tool, args):
-    """Uses one of Parachute's own tools, as Claude does, and waits for its answer."""
+def request(**r):
+    """Asks Parachute something and waits for its answer."""
     i = f"call-{len(calls)}"
     calls[i] = threading.Event()
-    out({"type": "control_request", "request_id": i, "request": {"subtype": "mcp_message", "server_name": "parachute", "message": {
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}}})
+    out({"type": "control_request", "request_id": i, "request": r})
     calls[i].wait(60)
 
 
@@ -80,10 +79,13 @@ def claude_(m):
         said = scripted(text)
         if said == "FAIL" or halt.is_set():
             return out({"type": "result", "is_error": True, "result": "It broke", "modelUsage": {}})
-        if said and said.startswith("CALL "):                       # CALL tool {its input}, then what it says
+        if said and said.startswith("CALL "):                       # CALL tool {its input}, then what it says: one of Parachute's own tools, or Bash, for which the user is asked
             _, tool, rest = said.split(" ", 2)
             args, end = json.JSONDecoder().raw_decode(rest)
-            call(tool, args)
+            if tool == "Bash":
+                request(subtype="can_use_tool", tool_name=tool, input=args)
+            else:
+                request(subtype="mcp_message", server_name="parachute", message={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}})
             said = rest[end:].strip()
         out({"type": "assistant", "message": {"id": "m", "model": "haiku", "content": [{"type": "text", "text": said or "claude heard: " + text[-40:]}], "usage": {"input_tokens": 1, "output_tokens": 1}}})
         out({"type": "result", "is_error": False, "result": "ok", "modelUsage": {"haiku": {"inputTokens": 1, "outputTokens": 1, "costUSD": 0.01}}})
