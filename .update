@@ -70,6 +70,15 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 133. Ctrl+D leaves out a computer that has unpaired this one (2027-01-02)
+Since accounts share their devices (131), a computer that two accounts had each connected was listed twice, and Ctrl+D could stop on
+the entry whose key no longer worked: an empty page with "That computer has unpaired this one". Each computer is now listed once and uses
+whichever key still works. One that has really unpaired this one is skipped and marked in Settings, Devices until it is connected
+again. Restart when active sessions are finished, on the computer where Ctrl+D is pressed.
+- Files: `server/peers.py`, `web/js/devices.js`, `tests/test_devices.py`, `tests/test_run_panel.py`, `CLAUDE.md`
+- Check: `def spare` in `server/peers.py`; `const pairing` in `web/js/devices.js`
+- Commit: `5ddd2b4`
+
 ### 132. Open the model folder from a link in Settings (2027-01-02)
 Settings, Local models shows the path of the GGUF folder as a link that opens it in File Explorer, in place of the "Open folder"
 button. Only the host computer is told the path. Reload the page to use it. Until the server restarts the link reads "the model folder".

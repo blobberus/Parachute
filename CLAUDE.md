@@ -43,7 +43,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
 | Settings, Devices: pairing, links, the Tailscale switch | `devicesPage` in `web/js/devices.js`, `server/phone.py` |
-| Chats of other computers, full control | `server/peers.py`, `far` and `useDevice` in `devices.js`, `receive` in `sessions.py` |
+| Chats of other computers, full control | `server/peers.py`, `far` and `useDevice` in `devices.js`, `receive` in `sessions.py`; several entries of one computer: `listing`, `spare`; one that has unpaired this one: `pairing` in `devices.js` |
 | Steps folded into one line, the message kept at the top | `fold`, `tally`, `pin` in `chat.js` |
 | Notifications, phone push | `server/notify.py`, `web/js/notify.js`, `web/sw.js`; whether someone is looking is `looking`, `look` and `stir` in `store.js` and `in_view` in `desktop.py`, the offer to turn push on is `offerPush` |
 | The "thinking" line while nothing else shows that the model is at work | `wait` in `chat.js`; what a provider announces itself is drawn by `write` |
