@@ -656,3 +656,15 @@ def test_agent_map_shows_function_working_on_short_summaries_and_asks_orchestrat
     rask = done.locator(".aask")
     rask.get_by_role("button", name="Ask").click()
     rask.locator(".md", has_text="RUN-ORCHESTRATOR").wait_for()
+
+
+@pytest.mark.parametrize("phone", [False, True])
+def test_the_folder_picker_has_a_button_for_no_folder(app, page, phone):
+    g = page(app.chat(), phone=phone)
+    g.keyboard.press("Control+Shift+N")
+    b = g.locator("dialog[open]").get_by_role("button", name="No folder", exact=True)
+    b.wait_for()
+    assert g.evaluate("() => { const d = document.querySelector('dialog[open]'); return d.scrollWidth <= d.clientWidth; }")
+    with g.expect_response(lambda r: r.url.endswith("/api/sessions") and r.request.method == "POST") as r:
+        b.click()
+    assert r.value.json()["plain"]
