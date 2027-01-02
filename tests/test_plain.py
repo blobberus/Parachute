@@ -5,7 +5,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from server import codex, config, projects, sessions, window
+from server import codex, config, peers, projects, sessions, window
 from server.db import Store
 from server.hub import Hub
 
@@ -112,3 +112,9 @@ def test_it_opens_no_chat_in_a_folder(m):
     assert told[-1]["row"]["plain"] is True
     window.call(s, {"open": "terminal"})
     assert told[-1]["path"] == str(Path.home())
+
+
+def test_a_copy_from_another_computer_has_no_folder_here_either(tmp_path):
+    far = {"cwd": r"D:\elsewhere\plain", "plain": True}
+    assert peers.folder(far) == config.PLAIN and peers.folder(far, str(tmp_path)) == tmp_path
+    assert peers.folder({"cwd": str(tmp_path)}) == tmp_path              # an older copy does not say

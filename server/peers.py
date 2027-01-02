@@ -15,13 +15,13 @@ from aiohttp import web
 from yarl import URL
 
 from . import files, images, made
-from .config import FORKS
+from .config import FORKS, PLAIN
 from .db import WHO
 from .phone import SERVE_PORT
 
 routes = web.RouteTableDef()
 ROW = ("id", "title", "cwd", "model", "effort", "created", "updated", "status", "agents", "context", "window",
-       "totals", "pinned", "started")
+       "totals", "pinned", "started", "plain")
 HOLD = 25                                        # seconds a question for news stays open
 HOST = re.compile(r"(https?://(?:[a-z0-9-]+\.)+ts\.net(?::\d+)?)(?:/connect#([\w-]{20,60}))?/?", re.I)     # only a tailnet
 LINK = "On the other computer, open Settings, Devices, press “Let a computer look at this one” and paste the link it shows."
@@ -316,6 +316,11 @@ async def live(req):
     return here
 
 
+def folder(row, chosen=""):
+    """Where a copied chat goes on. One without a folder has none here either, whatever its place is called over there."""
+    return PLAIN if row.get("plain") and not chosen else files.norm(chosen or row["cwd"])
+
+
 @routes.post("/api/peers/{peer}/copy")
 async def copy(req):
     """Brings a chat's history here as a new chat of the account in use. The original is not touched."""
@@ -324,7 +329,7 @@ async def copy(req):
     p, sid = ps.one(req.match_info["peer"]), str(uuid.UUID(b["sid"]))
     _, body = await ps.ask(p["url"], f"/api/peer/chats/{sid}/events", p["token"], 60, params={"all": "1"})
     d = json.loads(body)
-    cwd = files.norm(b.get("cwd") or d["row"]["cwd"])
+    cwd = folder(d["row"], b.get("cwd"))
     if not cwd.is_dir():
         return web.json_response({"folder": d["row"]["cwd"]})          # not on this computer: the window asks for one
     new = str(uuid.uuid4())
