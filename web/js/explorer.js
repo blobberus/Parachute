@@ -168,6 +168,7 @@ function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() =
       { title: 'All projects (Space P)', open: () => { closeSide(); emit('openprojects'); }, add: ib('plus', 'New project', () => { closeSide(); createProject(); }) }),
     ...(all.length ? [...by.values()].map(list => { const cwd = list[0].cwd, p = S.projects.find(p => samePath(p.path, cwd));
       const name = p?.name || folderOf(list[0]);
+      if (list[0].plain) return group(cwd.toLowerCase(), name, list, () => list.slice(0, 12).map(row), { title: 'Chats that see no files of this computer', add: ib('plus', 'New chat without a folder', guard(() => plainChat())) });
       return group(cwd.toLowerCase(), name, list, () => list.slice(0, 12).map(row), { title: cwd, open: () => p ? openProject(p) : setFolder(cwd), add: ib('plus', 'New chat in ' + name, guard(() => newChat({ cwd }))),
         menu: () => p ? projectMenu(p) : [{ label: 'New chat here', run: () => newChat({ cwd }) }, { label: 'Make a project with this folder', run: () => createProject([cwd]) }] }); }) : [h('p.muted', 'No chats yet.')]));
   back();
