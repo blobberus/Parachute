@@ -5,6 +5,7 @@ import { S, emit, loadLimits, saveSetting, todayOf } from './store.js';
 import * as L from './layout.js';
 import { openPage, meter } from './panels.js';
 import { openAgents } from './agents.js';
+import { openForm, startRun } from './runs.js';
 import { parse, pick } from './theme.js';
 import { useAccount, contextView, parallel, handoff } from './chat.js';
 import { switchModel } from './cache.js';
@@ -37,6 +38,8 @@ export const COMMANDS = {
     items: r => [{ label: 'Open the usage page', run: () => openPage('usage') }, { label: 'What fills this chat’s context', run: () => contextView(r.id) }] },
   agents: { ...FOLDER, hint: 'see, send and stop subagents', run: r => openAgents(r.id) },
   agent: { ...FOLDER, hint: 'send one now: /agent then the job', arg: true, run: async (r, text) => { if (text) await api(`sessions/${r.id}/agents`, { jobs: [{ task: text }] }); openAgents(r.id); if (!text) emit('sendagents', r.id); } },
+  redteam: { ...FOLDER, hint: 'two agents argue it, a jury rules', arg: true, run: (r, text) => text ? startRun(r.id, 'redteam', text) : openForm(r.id, 'redteam') },
+  swarm: { ...FOLDER, hint: 'several build it, the best is kept', arg: true, run: (r, text) => text ? startRun(r.id, 'swarm', text) : openForm(r.id, 'swarm') },
   parallel: { hint: 'branch this chat and carry on in both', run: r => parallel(r.id) },
   mode: { hint: 'what Claude may do without asking', items: modes },
   account: { hint: 'its own chats, tabs and settings', items: r => [...(isClaude(r) ? accounts().map(a => ({ label: a.name, on: a.id === S.settings.account, run: () => useAccount(a.id) })) : loginItems(r)), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
