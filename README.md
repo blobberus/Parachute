@@ -1,9 +1,9 @@
 # Parachute
 
 A desktop home for [Claude Code](https://code.claude.com/docs) on Windows, with layouts for the iPhone and iPad.
-Chats, files, slides, a code editor, terminals and Git sit side by side in one window. ChatGPT and Gemini can answer in the same chats.
+Chats, files, slides, a code editor, terminals and Git sit side by side in one window. ChatGPT, Gemini and models that run on your own computer can answer in the same chats.
 
-It drives the `claude` program you already have, so your sign-in, CLAUDE.md files and tools work as they do in the terminal.
+It drives the `claude` program you already have, so your sign-in, CLAUDE.md and AGENTS.md files and tools work as they do in the terminal.
 
 ## Install
 
@@ -14,7 +14,7 @@ PowerPoint is needed for exact slide pictures, and the [GitHub CLI](https://cli.
 2. Double-click **Install Parachute.cmd**. It offers to install anything that is missing.
 3. Parachute opens. Press **Connect your Claude** if you have not used Claude Code on this computer before.
 
-Later, open **Parachute** from the Start Menu. To update, press **Settings, Updates, Check for updates**, or do the same with a newer ZIP. Your chats and settings are kept.
+Later, open **Parachute** from the Start Menu. To update, press **Settings, Updates, Check for updates**, or do the same with a newer ZIP. Your chats and settings are kept. Versions are named Alpha 0.1, 0.2 and so on, and that page shows yours.
 The installer copies the app to `%LOCALAPPDATA%\Programs\Parachute`, so the ZIP and its folder can be deleted afterwards.
 In a Git clone it runs from the clone instead, and `git pull` then the installer updates it.
 Or point an agent at this repository and ask it to follow [.update](.update), which lists every feature and how to update a copy.
@@ -29,15 +29,17 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Pictures.** Paste, take or attach one, circle the part that matters, and send it. On an iPhone or iPad, **Attach last photo taken** adds your newest photo, after making a small Apple Shortcut once.
 - **Dictation.** Speech is turned into text on your computer. The first use downloads a 480 MB model.
 - **Claude, ChatGPT or Gemini.** Each chat has menus for who answers, the model and the effort. `Ctrl+M` goes to the next provider's default model. The conversation goes along, and nothing is read again until you send. Sign in under **Settings, Accounts**: Parachute runs each maker's own program with your plan. A project can have its own choice.
+- **Local models.** Put GGUF files in the folder shown under **Settings, Local models**, and chat with them on your own computer. The engine, llama.cpp, is an optional 27 MB download there, and support for NVIDIA, AMD and Intel graphics cards another 31 MB. **Edit** beside a model opens its settings, each with a description, and keeps named setups. `Ctrl+Shift+M` switches a chat between local and subscription models. Text only, on 64-bit Windows.
 - **At a usage limit.** Messages wait where you can still change them. Continue with another provider or account in one click, by typing "switch to ChatGPT and go on", or set that ahead for a chat.
 - **Parallel chats.** Right-click any chat, or expand a highlight, to carry on in a second chat beside it.
 - **Agents.** Send several to work at once, watch them on a live map, see plans, built work and reviews pass between them, read each report, and stop one.
 - **Red team.** `/redteam` and a question: two agents argue it from opposite sides, each with its own way to prove its point, and a jury of fresh agents rules on every claim. It all happens in the chat where you ask: read and change the plan, start it, follow each agent, pause or stop it, and read the verdict with its evidence. A map shows both sides, their claims, the jury and the ruling on each.
 - **Swarm.** `/swarm` and a task: several agents each build it in a private copy, Parachute runs your checks, others review and compare, and you put the best version in your folder or keep it as a branch. You see and change the plan before either one starts. Claude may offer one when a task calls for it, and asks first.
 - **Quick menus.** `/model`, `/effort`, `/usage`, `/agents` and more, from the keyboard or the mouse. `/commands` lists them all.
-- **Chats without a folder.** An ordinary chat with the web and what you attach. It cannot see, change or run anything on the computer.
+- **Chats without a folder.** An ordinary chat with the web and what you attach. It cannot see, change or run anything on the computer. Gemini is not offered there.
 - **Projects.** Shared instructions, reference files and folders for a set of chats. Make a folder read only, or limit Claude to the linked ones.
 - **Pins.** Keep chats and projects at the top of the sidebar.
+- **Clear and recover.** `/clear` empties a chat. Until your next message, `/recover` brings it all back.
 - **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
 - **Git and GitHub.** Stage, commit, publish, read and open pull requests.
 - **Accounts.** Each keeps its own sign-in and limits, so switching never signs you out. All of them share your chats, tabs, look and settings. `Ctrl+S` in a chat, or the button in the status line, changes whose plan answers there, and new chats start on it.
@@ -53,8 +55,8 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.
 
-`Ctrl+H` shows them all. `Ctrl+N` new chat, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+W` close the whole pane, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
-`Ctrl+F` find in the chat, `Ctrl+Shift+F` search text in files, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `Ctrl+D` next device, `Ctrl+M` next provider, `Ctrl+S` next account of that provider (in the file editor it saves, on a picture or document it downloads), `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
+`Ctrl+H` shows them all. `Ctrl+K` search everything, `Ctrl+N` new chat, `Ctrl+Shift+N` new chat in another folder, `Ctrl+T` empty tab, `Ctrl+W` close tab, `Ctrl+Shift+W` close the whole pane, `Ctrl+Shift+T` reopen it, `Ctrl+Tab` and `Ctrl+1` to `9` move between tabs, `Ctrl+P` find a file,
+`Ctrl+F` find in the chat, `Ctrl+Shift+F` search text in files, `Ctrl+O` open a folder, `Ctrl+B` sidebar, `Ctrl+D` next device, `Ctrl+M` next provider, `Ctrl+Shift+M` local or subscription model, `Ctrl+S` next account of that provider (in the file editor it saves, on a picture or document it downloads), `` Ctrl+` `` terminal, `Ctrl+,` settings, `Ctrl+\` split.
 
 With text highlighted, `Ctrl+B` branches off a question about it, `Ctrl+Shift+B` opens that branch as a chat beside this one, and `Ctrl+E` explains it.
 
@@ -72,8 +74,9 @@ To work on it from here too, choose **Full control** under **What other computer
 
 ## Privacy
 
-Chats, sign-ins, pictures and settings stay in `%LOCALAPPDATA%\Parachute`, outside this folder. The server listens on this computer only.
+Chats, sign-ins, pictures and settings stay in `%LOCALAPPDATA%\Parachute`, outside this folder. The server listens on this computer only. Devices you pair reach it through Tailscale, once you turn that on.
+What you write goes to the provider that answers in that chat. A local model answers on your computer, and its turns are left out when a chat is handed on to a provider automatically.
 
 ## Develop
 
-See [AGENTS.md](AGENTS.md).
+[AGENTS.md](AGENTS.md) has the rules, a map of the code, how things work and how to run the tests. [.update](.update) lists every feature, newest first.
