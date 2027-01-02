@@ -71,6 +71,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 138. Alpha 0.4: /commands, and /redteam and /swarm near the top of the / menu (2027-01-02)
+`/commands` lists every command Parachute answers itself. Press one to type it in the chat. `/redteam` and `/swarm` were below the part of
+the `/` menu that a phone shows without scrolling, and now come third and fourth. A command that does not work in the chat, such as
+`/redteam` in one without a folder, says why when it is typed. Reload the page.
+- Files: `web/js/slash.js`, `web/js/help.js`, `web/js/palette.js`, `tests/test_run_panel.py`, `README.md`, `CLAUDE.md`
+- Check: `commands: {` in `web/js/slash.js`; `on('commands'` in `web/js/help.js`
+- Commit: `5be7d67`
+
 ### 137. Alpha 0.3: The minimized usage box shows the shortest window (2027-01-02)
 Minimized, the usage box in the sidebar shows the plan limit with the shortest window, which is the 5-hour one for Claude, instead of the
 one used the most. Reload the page to use it.
