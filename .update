@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 130. Update and restart only from Settings, with a warning (2027-01-02)
+The notice that asked for a restart whenever new code arrived is gone. **Update** in Settings, Updates first says how many chats
+are working and what a restart interrupts, then updates and restarts by itself. After an update by an agent or a pull, the same
+page offers the restart. Reload the page to use it.
+- Files: `web/js/update.js`, `web/js/notify.js`, `web/js/store.js`, `tests/test_run_panel.py`, `CLAUDE.md`
+- Check: `const warn` in `web/js/update.js`
+- Commit: `929cd91`
+
 ### 129. Estimated cost of ChatGPT and Gemini (2027-01-02)
 Their turns now have a cost on the Usage page, in the sidebar, in the status bar and under a reply, estimated from their tokens at API
 list prices. The prices are read from models.dev once a day, only on a computer that uses one of the two, and earlier turns
