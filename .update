@@ -79,6 +79,14 @@ again. Restart when active sessions are finished, on the computer where Ctrl+D i
 - Check: `def spare` in `server/peers.py`; `const pairing` in `web/js/devices.js`
 - Commit: `5ddd2b4`
 
+### 133. The model folder opens in the default file manager (2027-01-02)
+The link in Settings, Local models opens the folder in the file manager Windows is set to use instead of always File Explorer.
+On any other device the page says that the folder opens, and the engine installs, only on the host computer. Reload the page for
+the text. Restart the server when active work permits for the file manager.
+- Files: `server/app.py`, `web/js/panels.js`, `tests/test_local_models.py`, `tests/test_local_settings.py`
+- Check: `os.startfile, local_models.MODELS` in `server/app.py`; `opens only on the host computer` in `web/js/panels.js`
+- Commit: `5e89995`
+
 ### 132. Open the model folder from a link in Settings (2027-01-02)
 Settings, Local models shows the path of the GGUF folder as a link that opens it in File Explorer, in place of the "Open folder"
 button. Only the host computer is told the path. Reload the page to use it. Until the server restarts the link reads "the model folder".
