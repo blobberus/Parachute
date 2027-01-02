@@ -167,6 +167,15 @@ def test_tablet_keyboard_keeps_chat_above_status(app, page):
         assert composer["y"] + composer["height"] <= status["y"]
 
 
+@pytest.mark.parametrize("phone", [False, True])
+def test_each_way_to_attach_has_its_own_icon(app, page, phone):
+    g = page(app.chat(), phone=phone)
+    g.get_by_role("button", name="Add a picture or file").click()
+    rows = g.locator(".menu button").count()
+    icons = g.locator(".menu button .i path").evaluate_all("all => all.map(p => p.getAttribute('d'))")
+    assert rows >= 4 and len(icons) == len(set(icons)) == rows
+
+
 def test_only_the_updates_page_restarts_and_it_warns_first(app, page):
     sid, calls = app.chat(), []
     g = page(sid)

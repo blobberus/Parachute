@@ -97,6 +97,8 @@ const P = {
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01', up: 'M8 13V3M4 7l4-4 4 4', stop: 'M4.5 4.5h7v7h-7z', ext: 'M9 3h4v4M13 3L7 9M11 9v4H3V5h4',
   search: 'M7 12A5 5 0 107 2a5 5 0 000 10zM11 11l3 3', right: 'M6 3l5 5-5 5', edit: 'M3 13l.500-3L11 2.5 13.5 5 6 12.5zM2 14.5h12', sun: 'M8 11a3 3 0 100-6 3 3 0 000 6zM8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15',
   down: 'M8 2.500v8M4.500 7L8 10.500 11.500 7M3 13.500h10', reload: 'M13 8a5 5 0 11-1.5-3.6M13 2v3h-3', menu: 'M2 4h12M2 8h12M2 12h12', mic: 'M8 10a2 2 0 002-2V4a2 2 0 10-4 0v4a2 2 0 002 2zM4 8a4 4 0 008 0M8 12v2.5',
+  camera: 'M2 5h2.500L6 3h4l1.500 2H14v8H2zM8 11.200a2.300 2.300 0 100-4.600 2.300 2.300 0 000 4.600z', photo: 'M2 3h12v10H2zM5.500 7a1 1 0 100-2 1 1 0 000 2zM2 11l3.500-3 2.500 2 3-3.500 3 3',
+  recent: 'M6 12H2V3h11v2.500M2 9.500l3-2.500 1.500 1.300M11 14.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM11 9.300V11l1.200.800', at: 'M8 10.700a2.700 2.700 0 100-5.400 2.700 2.700 0 000 5.400zM10.700 5.300v3.900a1.650 1.650 0 003.300 0V8a6 6 0 10-2.400 4.800',
   swap: 'M3 5.5h9M9.500 3L12 5.500 9.500 8M13 10.500H4M6.500 8L4 10.500 6.500 13',
   globe: 'M8 14A6 6 0 108 2a6 6 0 000 12zM2 8h12M8 2c2.200 2 2.200 10 0 12M8 2C5.800 4 5.800 12 8 14', left: 'M10 3L5 8l5 5',
   pin: 'M5.5 2h5M6.500 2v4L4 9h8L9.500 6V2M8 9v5',
@@ -196,13 +198,13 @@ export function clearBox(box) {
 // ---- menus and dialogs -------------------------------------------------------
 let openMenu, openAt, shut;                              // the menu, the button it hangs from, and a button that just closed its own
 export function closeMenu() { openMenu?.remove(); openAt?.classList.remove('has-menu'); openMenu = openAt = null; }
-/** items: {label, hint, on, run, bad, ctrl} or null for a gap. `ctrl` runs instead when Ctrl is held. Hangs from an element, or opens at a mouse event; a held finger counts as its row. */
+/** items: {label, icon, hint, on, run, bad, ctrl} or null for a gap. `ctrl` runs instead when Ctrl is held. Hangs from an element, or opens at a mouse event; a held finger counts as its row. */
 export function menu(at, items) {
   const row = touch.matches && at.currentTarget?.offsetHeight < 80 ? at.currentTarget : null, el = at.getBoundingClientRect ? at : row;
   closeMenu(); if (el && el === shut) { shut = null; return; }
   const m = openMenu = h('div.menu', { role: 'menu' }, items.map(i => !i ? h('div.gap') : i.head ? h('div.head', i.head)
     : h('button', { role: 'menuitem', class: (i.on ? 'on ' : '') + (i.bad ? 'bad' : ''), onclick: e => { closeMenu(); guard((e.ctrlKey || e.metaKey) && i.ctrl || i.run)(); } },
-      h('span', i.label), i.hint && h('small', i.hint))));
+      h('span', i.icon && icon(i.icon), i.label), i.hint && h('small', i.hint))));
   document.body.append(m);
   if (el) { openAt = el; el.classList.add('has-menu'); hang(m, el); }
   else {

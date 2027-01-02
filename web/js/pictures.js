@@ -62,9 +62,9 @@ export function attach(at, add, extra = []) {
     for (const f of await pickFile(o)) { let p; try { p = await fromBlob(f); } catch (e) { bad.push(f.name); why = e.message; continue; } if (add(p) === false) break; }
     if (bad.length) throw new Error(`${why} (${bad.join(', ')})`);           // one bad file does not lose the others
   };
-  menu(at, [touch.matches ? { label: 'Take a photo', run: files({ capture: true }) } : { label: 'Take a photo', hint: 'webcam', run: () => live('user', add) },
-    iOS && { label: 'Attach last photo taken', hint: localStorage.lastPhoto ? '' : 'set up once', run: () => localStorage.lastPhoto ? lastPhoto(add) : photoSetup(add) },
-    { label: touch.matches ? 'Photo library' : 'Picture from a file', run: files({}) }, !touch.matches && navigator.mediaDevices?.getDisplayMedia && { label: 'Capture the screen or a window', run: () => live('screen', add) }, ...extra].filter(Boolean));
+  menu(at, [touch.matches ? { icon: 'camera', label: 'Take a photo', run: files({ capture: true }) } : { icon: 'camera', label: 'Take a photo', hint: 'webcam', run: () => live('user', add) },
+    iOS && { icon: 'recent', label: 'Attach last photo taken', hint: localStorage.lastPhoto ? '' : 'set up once', run: () => localStorage.lastPhoto ? lastPhoto(add) : photoSetup(add) },
+    { icon: 'photo', label: touch.matches ? 'Photo library' : 'Picture from a file', run: files({}) }, !touch.matches && navigator.mediaDevices?.getDisplayMedia && { icon: 'screen', label: 'Capture the screen or a window', run: () => live('screen', add) }, ...extra].filter(Boolean));
 }
 async function live(what, add) {
   let s;
