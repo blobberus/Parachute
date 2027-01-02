@@ -70,6 +70,14 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 128. A chat with Gemini goes on after its quota is used up (2027-01-02)
+Google's program writes "Individual quota reached ... Resets in 4h11m30s" as an ordinary reply and reports no error, so
+Parachute did not see a limit. Now the chat shows **Continue with...**, goes on by itself with the provider set under
+**At a usage limit, go on with**, or with autocontinue waits for the time in the notice. Restart when active sessions are finished.
+- Files: `server/acp.py`, `tests/fake_provider.py`, `tests/test_providers.py`, `CLAUDE.md`
+- Check: `SPENT` in `server/acp.py`
+- Commit: `3d42d7a`
+
 ### 127. Answer model questions in chat (2027-01-02)
 ChatGPT's asynchronous questions stay clickable while work continues and after it finishes. Gemini and local
 replies ending in a question followed by two to six short list choices also offer a card. Pick an option or
