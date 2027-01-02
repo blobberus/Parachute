@@ -70,6 +70,15 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 129. Estimated cost of ChatGPT and Gemini (2027-01-02)
+Their turns now have a cost on the Usage page, in the sidebar, in the status bar and under a reply, estimated from their tokens at API
+list prices. The prices are read from models.dev once a day, only on a computer that uses one of the two, and earlier turns
+without a cost are filled in at the next start. Gemini's input was counted as 0 and its thinking twice: new turns are
+right, earlier ones keep those counts. Restart when active sessions are finished.
+- Files: `server/rates.py`, `server/acp.py`, `server/app.py`, `server/bridge.py`, `server/sessions.py`, `web/js/explorer.js`, `web/js/main.js`, `web/js/panels.js`, `tests/fake_provider.py`, `tests/test_providers.py`, `tests/test_rates.py`, `CLAUDE.md`
+- Check: `LISTED` in `server/rates.py`
+- Commits: `437b214` `3a58f8a`
+
 ### 128. A chat with Gemini goes on after its quota is used up (2027-01-02)
 Google's program writes "Individual quota reached ... Resets in 4h11m30s" as an ordinary reply and reports no error, so
 Parachute did not see a limit. Now the chat shows **Continue with...**, goes on by itself with the provider set under
