@@ -71,6 +71,13 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 136. Alpha 0.2: A No folder button in the folder picker (2027-01-02)
+Ctrl+Shift+N, New chat in another folder, has a **No folder** button beside **Use this folder**. It replaces the small
+"Continue without a folder" among the recent folders, which was easy to miss. Reload the page to use it.
+- Files: `web/js/explorer.js`, `tests/test_run_panel.py`
+- Check: `'No folder'), files` in `web/js/explorer.js`
+- Commit: `e873b5e`
+
 ### 135. Alpha 0.1: Faster start and agent map, and versions with names (2027-01-02)
 The app opens about 0.7 s sooner when its server is not running yet. An open agent map no longer holds up other chats, and Git status
 and the list of files a chat made come sooner. Settings, Chats shows again when a chat compacts by itself, which had failed since
