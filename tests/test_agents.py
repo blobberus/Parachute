@@ -1,6 +1,6 @@
 import pytest
 
-from server.agents import deploy, graph, report
+from server.agents import brief, deploy, graph, report
 
 
 def call(id, ts, parent=None, name="Agent", **i):
@@ -89,6 +89,34 @@ def test_a_report_is_final_until_the_agent_is_woken():
 
 def test_report_keeps_plain_text():
     assert report("Just this.") == "Just this."
+
+
+def test_agent_roles_functions_and_sent_summaries():
+    ev = team() + [*said("m3", 10, "p", "tc", "Final: Check login.html accessibility"),
+                   *said("m4", 11, "c", "tp", "Question: Should Enter submit the form?")]
+    (turn,) = graph(ev)
+    roles = {a["name"]: (a["role"], a["job"]) for a in turn["agents"]}
+    assert roles == {"Builder": ("Builder", "Build"), "Planner": ("Planner", "Plan"), "Checker": ("Reviewer", "Check")}
+    summaries = [(x["kind"], x["summary"]) for x in turn["sent"]]
+    assert ("plan", "Write the page") in summaries
+    assert ("build", "Here it is") in summaries
+    assert ("final", "Check login.html accessibility") in summaries
+    assert ("note", "Should Enter submit the form?") in summaries
+    assert all(x["summary"] for x in turn["sent"])
+    assert brief("# Summary\nQuestion: What failed in auth?") == "What failed in auth?"
+
+
+def test_nested_parent_becomes_coordinator_and_explore_becomes_explorer():
+    ev = [{"t": "user", "text": "Look around", "ts": 1},
+          call("a", 2, description="Lead scout", prompt="You are a helper. Map all API routes in server/app.py."),
+          ran("a", "t1", 2),
+          call("b", 3, parent="a", description="Route reader", prompt="Read server/app.py", subagent_type="Explore", model="haiku"),
+          ran("b", "t2", 3, "completed", tools=1, summary="Found 24 routes")]
+    (turn,) = graph(ev, running={"a"})
+    a, b = turn["agents"]
+    assert (a["role"], a["job"]) == ("Coordinator", "Map all API routes in server/app.py.")
+    assert (b["role"], b["job"]) == ("Explorer", "Read server/app.py")
+    assert turn["sent"][-1]["summary"] == "Found 24 routes"
 
 
 def test_deploy_message():

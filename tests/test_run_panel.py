@@ -451,3 +451,60 @@ def test_minimize_usage_box_to_most_relevant_bar(app, page):
     u.get_by_role("button", name="Expand usage").click()
     u.locator(".meter").nth(3).wait_for()
     assert u.locator(".meter").count() == 4
+
+
+def test_agent_map_shows_function_working_on_short_summaries_and_asks_orchestrator(app, page):
+    sid = app.chat("Auth audit")
+    app.say(("hello", "ready", 0), ("Working on: Reading server/phone.py", "ORCHESTRATOR-STATUS: Scout is reading phone.py and Builder asked about lockout.", 0))
+    g = page(sid)
+    g.fill(".composer textarea", "hello")
+    g.locator(".send").click()
+    g.get_by_text("ready").first.wait_for()
+    g.route(f"**/api/sessions/{sid}/agents", lambda route: route.fulfill(json={
+        "turns": [{"prompt": "Audit auth", "ts": 10, "messages": [], "agents": [
+            {"id": "a1", "parent": None, "name": "Scout", "type": "Explore", "role": "Explorer", "model": "haiku",
+             "prompt": "Check cookie checks in server/phone.py", "job": "Check cookie checks in server/phone.py",
+             "gives": "final", "status": "running", "start": 10, "end": None, "steps": [{"id": "s1", "name": "Read", "arg": "server/phone.py", "ok": True}],
+             "report": "", "tokens": 420, "tools": 1, "task": "t1", "background": True},
+            {"id": "a2", "parent": None, "name": "Login builder", "type": "general-purpose", "role": "Builder", "model": "sonnet",
+             "prompt": "Add lockout after 5 bad codes", "job": "Add lockout after 5 bad codes",
+             "gives": "final", "status": "completed", "start": 10, "end": 18, "steps": [{"id": "s2", "name": "Edit", "arg": "server/phone.py", "ok": True}],
+             "report": "Added 5-try lockout.", "tokens": 900, "tools": 1, "task": "t2", "background": True}],
+            "sent": [
+                {"from": None, "to": "a1", "kind": "plan", "ts": 10, "text": "", "summary": "Check cookie checks in server/phone.py"},
+                {"from": "a2", "to": "a1", "kind": "note", "ts": 12, "text": "Question: Should lockout last 15 minutes?", "summary": "Should lockout last 15 minutes?"},
+                {"from": "a2", "to": None, "kind": "final", "ts": 18, "text": "", "summary": "Added 5-try lockout."}]}],
+        "live": [{"task": "t1", "now": "Reading server/phone.py", "tokens": 510, "tools": 2}],
+        "asking": []}))
+    g.locator("button.chip", has_text="agents").click()
+    panel = g.locator(".k-agents")
+    panel.locator(".agent", has_text="Scout").click()
+    detail = panel.locator(".adetail")
+    detail.wait_for()
+    txt = detail.inner_text()
+    assert "Explorer \u2014 Check cookie checks in server/phone.py" in txt
+    assert "Reading server/phone.py" in txt
+    assert "Should lockout last 15 minutes?" in txt
+    assert "a question, an answer or other news" not in txt
+    panel.get_by_role("button", name="Ask orchestrator").click()
+    ask_box = panel.locator(".aask")
+    ask_box.get_by_label("Question for the orchestrator").fill("What is happening?")
+    ask_box.get_by_role("button", name="Ask").click()
+    ask_box.locator(".md", has_text="ORCHESTRATOR-STATUS").wait_for()
+    # Also verify a multi-agent run map's detail window and orchestrator ask
+    app.say(("Working on:", "RUN-ORCHESTRATOR: Enough and Too small finished their arguments.", 0))
+    rid = app.run(sid, "review")
+    g.reload()
+    b = box(g, sid, "review")
+    press(b, "Start investigation")
+    done = box(g, sid, "done", end=True)
+    done.get_by_role("tab", name="Map").click()
+    done.locator(".agent", has_text="Enough").click()
+    rdetail = done.locator(".adetail")
+    rdetail.wait_for()
+    rtxt = rdetail.inner_text()
+    assert "side \u2014 GOAL-A" in rtxt and "Working on" in rtxt
+    done.get_by_role("button", name="Ask orchestrator").click()
+    rask = done.locator(".aask")
+    rask.get_by_role("button", name="Ask").click()
+    rask.locator(".md", has_text="RUN-ORCHESTRATOR").wait_for()

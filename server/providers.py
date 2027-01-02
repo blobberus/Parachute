@@ -203,7 +203,7 @@ class Providers:
         args, plain, env = projects.session_args(cwd, s.rules(row)), projects.is_plain(cwd), self.env(p, row["login"])
         here = s.lanes(row).get(lane(row)) or {}
         roots = [SKILL_PLUGIN / "skills", self.m.config_dir(row["account"]) / "skills", Path(cwd) / ".claude" / "skills"]
-        o = {"argv": [*self.argv(p), *codex.plain(env)] if plain else self.argv(p, bool(row["lean"])), "env": env, "plain": plain, "reads": self.m.runs.reads(row), "cwd": cwd, "model": row["model"], "effort": row["effort"], "mode": row["mode"],
+        o = {"argv": [*self.argv(p), *codex.plain(env)] if plain else self.argv(p, bool(row["lean"])), "env": env, "plain": plain, "reads": self.m.runs.reads(row), "run": bool(row["run"]), "cwd": cwd, "model": row["model"], "effort": row["effort"], "mode": row["mode"],
              "thread": here.get("thread") or "", "rules": args[args.index("--append-system-prompt") + 1] if "--append-system-prompt" in args else "",
              "folders": [args[i + 1] for i, a in enumerate(args) if a == "--add-dir"], "skills": [str(r) for r in roots if r.is_dir()],
              "tools": window.tools(s), "mcp": self.m.mcp_url(s.id), "recall": lambda: s.recall(0)}

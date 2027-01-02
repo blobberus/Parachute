@@ -236,7 +236,7 @@ class Codex(Bridge):
     def item(self, i, kid):
         k = i["type"]
         self.items[i["id"]] = i
-        if k == "agentMessage" and not kid:
+        if k == "agentMessage" and not kid and not i.get("questions"):
             self.start_live("text")
         elif k == "reasoning" and not kid:
             self.start_live("thinking")
@@ -261,7 +261,14 @@ class Codex(Bridge):
             self.item(i, kid)
         bad = i.get("status") in ("failed", "declined")
         if k == "agentMessage":
-            self.text(i["text"], kid)
+            if i.get("questions") and not kid and not self.o.get("run"):
+                qs = [{"question": q.get("title") or q.get("question") or "", "header": "", "multiSelect": False,
+                       "options": [o if isinstance(o, dict) else {"label": str(o), "description": ""} for o in q.get("options") or []]} for q in i["questions"]]
+                self.tool(pid, "AskUserQuestion", {"questions": qs})
+                self.done(pid)
+                self.ask(None, "async_questions", qs, "AskUserQuestion", {"questions": qs}, later=True)
+            else:
+                self.text(i["text"], kid)
         elif k == "reasoning":
             self.text("\n\n".join(i["summary"]), kid, "thinking")
         elif k == "plan" and not kid:
@@ -348,6 +355,10 @@ class Codex(Bridge):
             return self.put({"id": its, "result": {"contentItems": [{"type": "inputText", "text": x["text"]} for x in c["content"]], "success": not c.get("isError")}})
         if kind == "plan":
             return self.job(self.planned(ok, why))
+        if kind == "async_questions":
+            if not ok and why:
+                self.job(self.steer(why, ()))
+            return
         always = r.get("updatedPermissions")
         if kind in ("command", "file"):
             if ok and always and kind == "file":

@@ -17,6 +17,7 @@ CHECKER = re.compile(r"^(check|review|verif|test|audit|validat)|\b(checker|revie
 PLANNER = re.compile(r"^(plan|design|architect)|\b(planner|architect|designer|coordinator)\b", re.I)
 SAID = {"plan": "plan", "task": "plan", "build": "build", "built": "build", "prototype": "build", "final": "final", "finished": "final",
         "review": "review", "verdict": "review", "question": "note", "answer": "note"}
+READS = ("Read", "Glob", "Grep", "WebSearch", "WebFetch", "Search")
 TEAM = ("\n\nThey work together, so they need each other's agent IDs, which you only get when an agent starts. Send all of them with "
         "run_in_background: true, and tell each one to finish at once with 'ready' unless it can already begin. Then use SendMessage to give each agent the "
         "IDs and jobs of those it works with, and tell it to message them directly with SendMessage, not through you, and to finish its "
@@ -31,6 +32,44 @@ def report(text):
     text = re.sub(r"<([\w-]+)>.*?</\1>", "", text, flags=re.S)
     text = re.sub(r"^\s*\[Subagent hand-back\][^\n]*\n+", "", text)
     return re.sub(r"\n+agentId: .*$", "", text, flags=re.S).strip()
+
+
+def brief(text, limit=120):
+    """One short line saying what a prompt, message or report carries."""
+    s = report(str(text or ""))
+    s = re.sub(r"```[\w-]*\n?(.*?)```", r" \1 ", s, flags=re.S)
+    lines = [re.sub(r"^[#*>\s-]+", "", l).strip() for l in s.splitlines()]
+    lines = [l for l in lines if l and not re.fullmatch(r"(summary|report|findings|result|overview|notes?):?", l, re.I)]
+    s = " ".join(lines)
+    m = re.match(r"\W*(\w+)\W{0,3}:\s*(.*)", s)
+    if m and m[1].lower() in SAID and m[2]:
+        s = m[2]
+    s = re.sub(r"\s+", " ", s).strip()
+    return s[:limit - 1].rstrip() + "…" if len(s) > limit else s
+
+
+def job_of(name, desc, prompt):
+    """What an agent was sent to do, in one short line."""
+    if desc and desc.strip().lower() != name.strip().lower():
+        return brief(desc, 140)
+    s = re.sub(r"^\s*you are (?:a|an|the) [^.\n]+[.!]\s*", "", report(str(prompt or "")), flags=re.I)
+    return brief(s or desc or name, 140)
+
+
+def role_of(a, kids, edited):
+    if a["id"] in kids:
+        return "Coordinator"
+    if is_role(PLANNER, a) or a["type"].lower() == "plan":
+        return "Planner"
+    if is_role(CHECKER, a):
+        return "Reviewer"
+    if a["type"].lower() == "explore":
+        return "Explorer"
+    if a["id"] in edited:
+        return "Builder"
+    if a["type"] and a["type"] != "general-purpose":
+        return a["type"]
+    return "Researcher" if a["steps"] and all(s["name"] in READS for s in a["steps"]) else "Worker"
 
 
 def is_role(role, a):
@@ -55,13 +94,13 @@ def graph(events, running=()):
     """Turns that used agents, oldest first: [{prompt, ts, agents: [...], messages: [...], sent: [...]}]"""
     turns, turn, by = [], {"prompt": "", "ts": 0, "agents": [], "messages": [], "sent": []}, {}
     home, waiting, last = {}, {}, {}      # agent -> its turn; messages not confirmed; last reports
-    built, spoke = set(), set()           # who changed files since it last sent something; who wrote to an agent since it last woke
+    built, spoke, edited = set(), set(), set()   # who changed files since it last sent something; who wrote to an agent since it last woke
 
     def task(tid):
         return next((a for a in by.values() if tid and a["task"] == tid), None)
 
-    def send(src, dst, what, ts, text=""):
-        x = {"from": src, "to": dst, "kind": what, "ts": ts, "text": text}
+    def send(src, dst, what, ts, text="", summary=""):
+        x = {"from": src, "to": dst, "kind": what, "ts": ts, "text": text, "summary": summary or brief(text)}
         home[dst or src]["sent"].append(x)
         return x
 
@@ -71,17 +110,19 @@ def graph(events, running=()):
             turn = {"prompt": e.get("text", ""), "ts": e["ts"], "agents": [], "messages": [], "sent": []}
         elif t == "tool" and e["name"] in CALLS:
             i = e["input"]
+            name = i.get("description") or i.get("name") or "Agent"
             a = by[e["id"]] = {
-                "id": e["id"], "parent": e.get("parent"), "name": i.get("description") or i.get("name") or "Agent",
+                "id": e["id"], "parent": e.get("parent"), "name": name,
                 "type": i.get("subagent_type") or "general-purpose", "model": i.get("model", ""), "handle": i.get("name", ""),
-                "prompt": i.get("prompt", ""), "status": "running", "start": e["ts"], "end": None, "steps": [],
+                "prompt": i.get("prompt", ""), "job": job_of(name, i.get("description", ""), i.get("prompt", "")),
+                "status": "running", "start": e["ts"], "end": None, "steps": [],
                 "report": "", "tokens": 0, "tools": 0, "task": "", "background": bool(i.get("run_in_background"))}
             a["gives"] = "review" if is_role(CHECKER, a) else "final"      # what should come back from it
             if not turn["agents"]:
                 turns.append(turn)
             turn["agents"].append(a)
             home[a["id"]] = turn
-            send(a["parent"] if a["parent"] in by else None, a["id"], "plan", e["ts"])
+            send(a["parent"] if a["parent"] in by else None, a["id"], "plan", e["ts"], summary=a["job"])
         elif t == "tool" and e["name"] == "SendMessage":
             i = e["input"]
             to = next((a for a in by.values() if i.get("to") and i["to"] in (a["task"], a["handle"])), None)
@@ -96,6 +137,7 @@ def graph(events, running=()):
             v = next((v for v in e["input"].values() if isinstance(v, str)), "")
             if e["name"] in EDITS:
                 built.add(e["parent"])
+                edited.add(e["parent"])
             by[e["parent"]]["steps"].append({"id": e["id"], "name": e["name"], "arg": v.split("\n")[0][:200], "ok": None})
         elif t == "agent" and (e["id"] in by or task(e.get("task"))):
             a = by.get(e["id"]) or task(e["task"])                # woken by a message, it goes by the id of that message
@@ -107,12 +149,14 @@ def graph(events, running=()):
                 a["background"] = a["background"] or bool(e.get("background"))
             else:
                 a.update(status=e["status"], end=e["ts"], tokens=e.get("tokens", 0), tools=e.get("tools", 0))
-                a["report"] = (e.get("summary") if e.get("summary") != a["name"] else "") or a["report"]
+                raw = e.get("summary") if e.get("summary") != a["name"] else ""
+                a["report"] = raw or a["report"]
                 if e["status"] in ("completed", "failed"):
                     idle = a["id"] in spoke or not e.get("tools") and len(e.get("summary") or "") < 40      # it waits, or said "ready"
                     what = "fail" if e["status"] == "failed" else "note" if idle else "review" if is_role(CHECKER, a) else "final"
                     spoke.discard(a["id"])
-                    last[a["id"]] = send(a["id"], a["parent"] if a["parent"] in by else None, what, e["ts"])
+                    note = brief(e.get("summary") or a["report"]) or ("Waiting for a reply" if what == "note" else "")
+                    last[a["id"]] = send(a["id"], a["parent"] if a["parent"] in by else None, what, e["ts"], summary=note)
         elif t == "done":
             if e["id"] in waiting:
                 src, to, text = waiting.pop(e["id"])
@@ -128,15 +172,19 @@ def graph(events, running=()):
                 a = by[e["id"]]
                 if e["error"] and a["status"] == "running":
                     a.update(status="failed", end=e["ts"], report=e["text"])
-                    send(a["id"], a["parent"] if a["parent"] in by else None, "fail", e["ts"])
+                    send(a["id"], a["parent"] if a["parent"] in by else None, "fail", e["ts"], summary=brief(e["text"]))
                 elif a["end"] and not a["background"] and e["text"]:
                     a["report"] = report(e["text"]) or a["report"]   # fuller than the summary
+                    if a["id"] in last:
+                        last[a["id"]]["summary"] = brief(a["report"]) or last[a["id"]]["summary"]
             else:
                 p = by.get(e.get("parent"))
                 s = next((s for s in p["steps"] if s["id"] == e["id"]), None) if p else None
                 if s:
                     s["ok"] = not e["error"]
+    kids = {a["parent"] for a in by.values() if a["parent"] in by}
     for a in by.values():
+        a["role"] = role_of(a, kids, edited)
         if a["status"] == "running" and a["id"] not in running and a["task"] not in running:
             a["status"] = "stopped"
     return turns

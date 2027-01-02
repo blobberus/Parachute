@@ -91,7 +91,7 @@ def claude_(m):
         out({"type": "result", "is_error": False, "result": "ok", "modelUsage": {"haiku": {"inputTokens": 1, "outputTokens": 1, "costUSD": 0.01}}})
 
 
-waits, threads, turns = {}, [0], [0]
+waits, threads, turns, steered = {}, [0], [0], threading.Event()
 
 
 def ask(method, params):
@@ -125,9 +125,14 @@ def chatgpt(m):
         text = p["input"][-1]["text"]
         note(text=text, model=p.get("model"), effort=p.get("effort"), mode=p["approvalPolicy"])
         turns[0] += 1
+        steered.clear()
         t, turn = p["threadId"], {"id": f"turn-{turns[0]}", "status": "inProgress"}
         ok({"turn": turn})
         threading.Thread(target=turn_, args=(t, turn, text, p["collaborationMode"]["mode"]), daemon=True).start()
+    elif k == "turn/steer":
+        note(steer=p["input"][-1]["text"], turn=p["expectedTurnId"])
+        ok({"turnId": p["expectedTurnId"]})
+        steered.set()
     elif k == "turn/interrupt":
         ok({})
         out({"method": "turn/completed", "params": {"threadId": p["threadId"], "turn": {"id": p["turnId"], "status": "interrupted", "durationMs": 1}}})
@@ -144,6 +149,13 @@ def turn_(t, turn, text, mode):
         return end("failed", error={"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"})
     if "SLOW" in last:
         return
+    if "ASK_ASYNC" in last:
+        tell("item/completed", item={"type": "agentMessage", "id": "q1", "delivery": "async", "phase": "final_answer",
+                                     "text": "How to install?\n- One-click\n- Manual\n\nCount tokens?\n- Lifetime\n- Current chat",
+                                     "questions": [{"title": "How to install?", "options": ["One-click", "Manual"]},
+                                                   {"title": "Count tokens?", "options": ["Lifetime", "Current chat"]}]})
+        if "WAIT_STEER" in last:
+            steered.wait(5)
     if "RUN" in last:
         item = {"type": "commandExecution", "id": "c1", "command": "\"C:\\\\pwsh.exe\" -Command 'echo hi'", "cwd": ".", "status": "inProgress"}
         tell("item/started", item=item)

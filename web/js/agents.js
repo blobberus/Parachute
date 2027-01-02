@@ -1,5 +1,5 @@
 // The agent map: who sent whom, what passes between them, what each one is doing, and what came back. Also sends and stops them.
-import { h, api, put, ib, icon, md, toast, guard, num, touch, every } from './util.js';
+import { h, api, put, ib, icon, md, toast, guard, num, touch, every, clearBox } from './util.js';
 import { S, on, emit } from './store.js';
 import * as L from './layout.js';
 
@@ -14,6 +14,45 @@ export const KINDS = { plan: ['Task or plan', 'M1.5 1.5h9v9h-9z', 'what to do, a
   note: ['Message', 'M6 2a4 4 0 1 1 0 8a4 4 0 1 1 0-8z', 'a question, an answer or other news'], fail: ['Failure', 'M2 2l8 8M10 2l-8 8', 'why it could not finish'] };
 export const shape = k => { const s = ns('svg', { viewBox: '0 0 12 12', class: 'shape s-' + k, 'aria-hidden': 'true' }); s.append(ns('path', { d: KINDS[k][1] })); return s; };
 const FLY = 1400, calm = matchMedia('(prefers-reduced-motion: reduce)');
+const CHECKER_RE = /^(check|review|verif|test|audit|validat)|\b(checker|reviewer|verifier|tester|auditor|validator|critic|judge|qa)\b/i;
+const PLANNER_RE = /^(plan|design|architect)|\b(planner|architect|designer|coordinator)\b/i;
+
+/** A short single-line summary of a prompt, message or report, stripped of wrappers and headings. */
+export function shortText(text, max = 120) {
+  let s = String(text || '').replace(/<([\w-]+)>[\s\S]*?<\/\1>/g, '').replace(/^\s*\[Subagent hand-back\][^\n]*\n+/, '').replace(/\n+agentId: [\s\S]*$/, '');
+  s = s.replace(/```(?:json)?\s*\n?([\s\S]*?)```/g, (_, b) => {
+    try { const d = JSON.parse(b); return d.summary || d.note || d.answer || d.why || ''; } catch { return ' ' + b + ' '; }
+  });
+  s = s.split('\n').map(l => l.replace(/^[#*>\s-]+/, '').trim()).filter(l => l && !/^(summary|report|findings|result|overview|notes?):?$/i.test(l)).join(' ');
+  s = s.replace(/^\W*(plan|task|build|built|prototype|final|finished|review|verdict|question|answer)\W{0,3}:\s*/i, '').replace(/\s+/g, ' ').trim();
+  return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
+}
+
+/** Inline panel opened on request to ask the orchestrator what is happening across the agents. */
+export function orchestratorAsk(getCtx) {
+  const el = h('div.aform.aask', { hidden: true }), log = h('div.asklog', { hidden: true }), history = [];
+  let busy = false;
+  const input = h('textarea.grow', { rows: 1, 'aria-label': 'Question for the orchestrator', placeholder: 'What is happening right now?',
+    oninput: () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; },
+    onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input.value || 'What is happening right now?'); } if (e.key === 'Escape') { e.stopPropagation(); toggle(false); } } });
+  const btn = h('button.primary', { onclick: () => send(input.value || 'What is happening right now?') }, 'Ask');
+  const send = guard(async q => {
+    q = (q || '').trim(); if (!q || busy) return;
+    busy = true; btn.disabled = true; clearBox(input); input.style.height = 'auto';
+    const out = h('div.md.live', h('span.spin')); log.hidden = false; log.append(h('p.q', q), out); log.scrollTop = 1e9;
+    try {
+      const { stream } = await import('./ask.js');
+      const { text } = await stream({ kind: 'explain', orchestrator: true, ...getCtx(), question: q, history }, t => { md(out, t, { live: true, paths: true }); log.scrollTop = 1e9; });
+      if (!el.isConnected) return;
+      out.classList.remove('live'); history.push({ q, a: text }); md(out, text || 'No answer came back.', { paths: true }); log.scrollTop = 1e9;
+    } catch (e) { out.classList.remove('live'); out.textContent = e.message; out.classList.add('err'); }
+    finally { busy = false; btn.disabled = false; }
+  });
+  el.append(h('div.row', h('b', 'Ask the orchestrator'), h('small.muted.grow', 'Reads live agent state without interrupting their work'), ib('x', 'Close', () => toggle(false))),
+    log, h('div.askin', input, btn));
+  function toggle(open = el.hidden) { el.hidden = !open; if (open && !touch.matches) input.focus({ preventScroll: true }); }
+  return { el, toggle, isOpen: () => !el.hidden, focus: () => input.focus({ preventScroll: true }) };
+}
 
 export const openAgents = sid => L.open({ kind: 'agents', key: sid, title: 'Agents' }, 'side');
 
@@ -21,9 +60,43 @@ L.register('agents', { icon: 'agents', open(tab, el) {
   const sid = tab.key, map = h('div.amap', { tabIndex: 0, 'aria-label': 'Agent map. Arrow keys move between agents.' }), side = h('div.adetail', { hidden: true }), form = h('div.aform'), note = h('span.grow.muted');
   let turns = [], live = {}, asking4 = new Set(), sel = null, dead = false, jobs = [{ task: '', type: '', model: '' }], asking = false, auto = false, last = '', team = false;
   const legend = h('div.alegend', { hidden: true, 'aria-label': 'What the shapes on the links mean' }), fly = new Map(); let known = null, playing = null, down = 0, again;      // fly: what is under way -> when it set off
-  el.append(h('div.vbar', note, h('button', { onclick: () => { asking = !asking; drawForm(); } }, 'Send agents')), legend, form, h('div.abody', map, side));
   const all = () => turns.flatMap(t => t.agents), byId = id => all().find(a => a.id === id);
   const now = a => live[a.task] || {}, asks = a => a.status === 'running' && asking4.has(a.task);
+  const chatRow = () => S.sessions.get(sid) || {}, chatModel = () => chatRow().model || chatRow().provider || '';
+  const modelOf = a => a.model || chatModel() || 'same model as chat';
+  const roleOf = (a, turn) => a.role || (turn?.agents.some(b => b.parent === a.id) ? 'Coordinator'
+    : PLANNER_RE.test(`${a.name} ${a.type}`) ? 'Planner' : CHECKER_RE.test(`${a.name} ${a.type}`) ? 'Reviewer'
+    : a.type?.toLowerCase() === 'explore' ? 'Explorer' : a.steps?.some(s => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(s.name)) ? 'Builder'
+    : a.type && a.type !== 'general-purpose' ? a.type : 'Worker');
+  const jobOf = a => a.job || shortText((a.prompt || '').replace(/^\s*you are (?:a|an|the) [^.\n]+[.!]\s*/i, ''), 140) || a.name;
+  const funcOf = (a, turn) => {
+    const role = roleOf(a, turn), job = jobOf(a), cat = S.catalog.agents?.find(x => x.name === a.type)?.description;
+    return job && job.toLowerCase() !== a.name.toLowerCase() && job.toLowerCase() !== role.toLowerCase() ? `${role} — ${job}` : cat ? `${role} — ${cat}` : role;
+  };
+  const workingOn = a => {
+    const v = now(a), s = a.steps.at(-1), step = s ? `${s.name}${s.arg ? ' ' + s.arg : ''}` : '';
+    if (asks(a)) return 'Waiting for your answer in the chat';
+    if (a.status === 'running') return v.now || step || 'Starting…';
+    if (a.status === 'completed') return shortText(a.report, 120) || (step ? `Finished (${step})` : 'Finished');
+    if (a.status === 'failed') return shortText(a.report, 120) || (step ? `Failed at ${step}` : 'Failed');
+    return step ? `Stopped at ${step}` : 'Stopped';
+  };
+  const summaryOf = x => x.summary || (x.text ? shortText(x.text) : x.kind === 'plan' ? (byId(x.to) ? jobOf(byId(x.to)) : '')
+    : ['final', 'review', 'fail'].includes(x.kind) ? shortText(byId(x.from)?.report || '')
+    : x.kind === 'note' ? shortText(byId(x.from)?.report || '') || 'Ready / waiting for reply' : '');
+  const snapshot = () => {
+    const r = chatRow(), shown = turns.filter(t => t.agents.length);
+    if (!shown.length) return `Chat "${r.title || 'This chat'}" (${chatModel() || 'default'}, ${r.status || 'idle'}): no subagents have started yet.`;
+    return shown.slice(-3).map((turn, ti) => [
+      `Turn ${ti + 1}: ${shortText(turn.prompt, 200)}`,
+      `Orchestrator ("${r.title || 'This chat'}", ${chatModel() || 'default'}): ${r.status || 'idle'}`,
+      ...turn.agents.map(a => `- ${a.name} [${modelOf(a)}] | Function: ${funcOf(a, turn)} | Status: ${asks(a) ? 'needs user answer' : STATE[a.status] || a.status} | Working on: ${workingOn(a)} | Steps: ${now(a).tools || a.tools || a.steps.length}${a.steps.length ? ' (recent: ' + a.steps.slice(-4).map(s => `${s.name} ${s.arg}`.trim()).join('; ') + ')' : ''}`),
+      ...sentIn(turn).slice(-12).map(x => `  ${called(x.from)} -> ${called(x.to)} (${KINDS[x.kind][0]}): ${summaryOf(x)}`),
+    ].join('\n')).join('\n\n');
+  };
+  const askOrch = orchestratorAsk(() => ({ side: sid, sid, account: chatRow().account, source: 'Agent map: ' + (chatRow().title || 'This chat'), text: snapshot() }));
+  el.append(h('div.vbar', note, h('button', { onclick: () => { const open = !askOrch.isOpen(); if (open && asking) { asking = false; drawForm(); } askOrch.toggle(open); } }, 'Ask orchestrator'),
+    h('button', { onclick: () => { asking = !asking; if (asking) askOrch.toggle(false); drawForm(); } }, 'Send agents')), legend, askOrch.el, form, h('div.abody', map, side));
 
   const load = async () => {
     const d = await api(`sessions/${sid}/agents`); if (dead) return;
@@ -41,12 +114,16 @@ L.register('agents', { icon: 'agents', open(tab, el) {
     return { pos, w: Math.max(...[...pos.values()].map(p => p.x)) + W, h: Math.max(H, y - GAPY) };
   }
   const keyOf = (turn, i) => turn.agents[0].id + ':' + i, sentIn = turn => (turn.sent || []).map((x, i) => ({ ...x, id: keyOf(turn, i) })).filter(x => KINDS[x.kind]);
-  /** What each link of a turn is for, whether or not it has passed yet: [{from, to, kind, n}]. A task goes out, a result or a review comes back; the rest is known once it is sent. */
+  /** What each link of a turn is for, whether or not it has passed yet: [{from, to, kind, n, items}]. A task goes out, a result or a review comes back; the rest is known once it is sent. */
   function flows(turn) {
     const has = id => turn.agents.some(a => a.id === id) ? id : null, out = new Map();
-    const add = (from, to, kind, n) => { from = has(from); to = has(to); const k = [from, to, kind].join('>'); if (from !== to) out.set(k, { from, to, kind, n: (out.get(k)?.n || 0) + n }); };
+    const add = (from, to, kind, n, sum = '') => {
+      from = has(from); to = has(to); if (from === to) return;
+      const k = [from, to, kind].join('>'), cur = out.get(k) || { from, to, kind, n: 0, items: [] };
+      cur.n += n; if (sum) cur.items.push(sum); out.set(k, cur);
+    };
     for (const a of turn.agents) { add(a.parent, a.id, 'plan', 0); add(a.id, a.parent, a.gives || 'final', 0); }
-    for (const x of sentIn(turn)) { add(x.from, x.to, x.kind, 1); if (x.kind === 'final' && byId(x.to)?.gives === 'review') add(x.to, x.from, 'review', 0); }
+    for (const x of sentIn(turn)) { add(x.from, x.to, x.kind, 1, summaryOf(x)); if (x.kind === 'final' && byId(x.to)?.gives === 'review') add(x.to, x.from, 'review', 0); }
     return [...out.values()];
   }
   // What is selected is an agent's id, '~turn' for the chat in that turn, or '~turn|one|other' for the link between two
@@ -95,10 +172,14 @@ L.register('agents', { icon: 'agents', open(tab, el) {
     for (const x of sentIn(turn)) {
       const l = link(x.from, x.to, x.kind === 'fail' ? 'failed' : 'back'); if (l && fly.has(x.id)) moving.push(h('div.fly', { style: { 'offset-path': `path("${l.d}")`, 'animation-delay': fly.get(x.id) - t + 'ms', 'animation-duration': FLY + 'ms' } }, shape(x.kind)));
     }
-    const both = new Map(), me = turn.agents[0].id;      // the two ways between a pair are pressed as one
+    const both = new Map(), me = turn.agents[0].id, allSent = sentIn(turn);      // the two ways between a pair are pressed as one
     for (const l of links.values()) {
       const k = pair(me, l.from, l.to), [x, y, on] = l.tip; let g = both.get(k);
-      if (!g) { both.set(k, g = ns('g', { class: 'wire' + (k === sel ? ' on' : '') })); const t = ns('title', {}); t.textContent = `What passes between ${called(l.from)} and ${called(l.to)}`; g.append(t); g.onclick = () => pick(k); }
+      if (!g) {
+        const passed = allSent.filter(m => (has(m.from) === l.from && has(m.to) === l.to) || (has(m.from) === l.to && has(m.to) === l.from)).map(summaryOf).filter(Boolean);
+        both.set(k, g = ns('g', { class: 'wire' + (k === sel ? ' on' : '') }));
+        const t = ns('title', {}); t.textContent = `Between ${called(l.from)} and ${called(l.to)}` + (passed.length ? ': ' + passed.at(-1) : ''); g.append(t); g.onclick = () => pick(k);
+      }
       g.append(ns('path', { d: l.d, class: 'hit' }), ns('path', { d: l.d, class: 'edge ' + l.state }), ns('path', { d: `M${x - on * 8} ${y - 4}L${x - on * 2} ${y}L${x - on * 8} ${y + 4}`, class: 'tip ' + l.state }));
     }
     return { lines: [...both.values()], over: moving, far };
@@ -117,15 +198,18 @@ L.register('agents', { icon: 'agents', open(tab, el) {
       const { pos, w: wide, h: hh } = lay(turn), { lines, over, far } = wire(turn, pos), w = Math.max(wide, far), svg = ns('svg', { width: w, height: hh, 'aria-hidden': 'true' }), t0 = Math.min(...turn.agents.map(a => a.start)), t1 = Math.max(t0 + 1, ...turn.agents.map(a => a.end || Date.now() / 1000));
       svg.append(...lines);
       const at = id => { const p = pos.get(id); return { left: p.x + 'px', top: p.y + 'px', width: W + 'px', height: H + 'px' }; };
-      const card = a => { const v = now(a), span = t1 - t0, e = a.end || t1;
-        return h('button.agent', { class: a.status + (asks(a) ? ' asks' : '') + (a.id === sel ? ' on' : ''), style: at(a.id), data: { id: a.id }, onclick: () => pick(a.id), 'aria-pressed': String(a.id === sel), title: a.name },
+      const card = a => { const v = now(a), span = t1 - t0, e = a.end || t1, role = roleOf(a, turn), func = funcOf(a, turn);
+        return h('button.agent', { class: a.status + (asks(a) ? ' asks' : '') + (a.id === sel ? ' on' : ''), style: at(a.id), data: { id: a.id }, onclick: () => pick(a.id), 'aria-pressed': String(a.id === sel), title: `${a.name} (${modelOf(a)})\nFunction: ${func}\nWorking on: ${workingOn(a)}` },
           h('span.an', h('span.dot', asks(a) ? '?' : a.status === 'running' ? h('span.spin') : { completed: '✓', failed: '✗' }[a.status] || '–'), h('b', a.name)),
-          h('small', asks(a) ? 'needs your answer' : a.status === 'running' ? v.now || a.steps.at(-1)?.name || 'starting' : `${a.type}${a.model ? ', ' + a.model : ''}`),
-          h('small', [secs((a.end || Date.now() / 1000) - a.start), `${v.tools || a.tools || a.steps.length} steps`, `${num(v.tokens || a.tokens)} tokens`].join('  ')),
+          h('small', asks(a) ? `${role}: needs your answer` : a.status === 'running' ? `${role}: ${v.now || a.steps.at(-1)?.name || 'starting'}` : func),
+          h('small', [a.model || chatModel(), secs((a.end || Date.now() / 1000) - a.start), `${v.tools || a.tools || a.steps.length} steps`, `${num(v.tokens || a.tokens)} tokens`].filter(Boolean).join('  ')),
           h('i.span', { title: 'When it ran, against the others in this turn' }, h('b', { style: { left: 100 * (a.start - t0) / span + '%', width: Math.max(2, 100 * (e - a.start) / span) + '%' } }))); };
-      const me = turn.agents[0].id;
+      const me = turn.agents[0].id, busyKids = turn.agents.filter(a => a.status === 'running');
       return h('section.aturn', h('div.row', h('p.muted.grow', { title: turn.prompt }, turn.prompt.startsWith('Use the Agent tool to send') ? 'Agents you sent' : turn.prompt.slice(0, 160)), !calm.matches && turn.sent?.length && h('button', { title: 'Show again what passed between them', data: { id: 'replay:' + me }, onclick: () => replay(turn) }, playing === me ? 'Stop' : 'Replay')), h('div.aflow', { style: { width: w + 'px', height: hh + 'px' } }, svg,
-        h('button.agent.lead', { class: sel === '~' + me ? 'on' : '', style: at(null), data: { id: '~' + me }, onclick: () => pick('~' + me), 'aria-pressed': String(sel === '~' + me) }, h('span.an', icon('chat'), h('b', S.sessions.get(sid)?.title || 'This chat')), h('small', turn.agents.some(a => a.status === 'running') ? 'waiting for reports' : 'has the reports')), turn.agents.map(card), over));
+        h('button.agent.lead', { class: sel === '~' + me ? 'on' : '', style: at(null), data: { id: '~' + me }, onclick: () => pick('~' + me), 'aria-pressed': String(sel === '~' + me), title: 'Orchestrator: coordinates the agents and gathers their reports' },
+          h('span.an', icon('chat'), h('b', S.sessions.get(sid)?.title || 'This chat')),
+          h('small', 'Orchestrator' + (chatModel() ? ', ' + chatModel() : '')),
+          h('small', busyKids.length ? `waiting for ${busyKids.length} agent${busyKids.length > 1 ? 's' : ''}` : 'has the reports')), turn.agents.map(card), over));
     }));
     if (focus) map.querySelector(`[data-id="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     if (end || last !== all().at(-1).id) map.scrollTop = map.scrollHeight; last = all().at(-1).id;
@@ -139,26 +223,40 @@ L.register('agents', { icon: 'agents', open(tab, el) {
   };
 
   // ---- one agent, the chat, or a link
-  /** One line for each kind of thing: its shape, name and meaning, with whom, and how often so far. */
+  /** One line for each kind of thing: its shape, name, short summary of what was sent, with whom, and how often so far. */
   const kindsOf = (list, end) => h('div.flows', Object.keys(KINDS).filter(k => list.some(f => f.kind === k)).map(k => {
-    const at = list.filter(f => f.kind === k), n = at.reduce((s, f) => s + f.n, 0), who = at.map(f => called(f[end]));
-    return h('div', shape(k), h('span', h('b', KINDS[k][0]), ` ${end === 'from' ? 'from' : 'to'} ${who.length > 3 ? who.length + ' agents' : who.join(', ')}: ${KINDS[k][2]}`), h('small.muted', n ? n > 1 ? n + ' times' : 'once' : 'none so far'));
+    const at = list.filter(f => f.kind === k), n = at.reduce((s, f) => s + f.n, 0), who = [...new Set(at.map(f => called(f[end])))];
+    const sums = [...new Set(at.flatMap(f => f.items || []).filter(Boolean))];
+    const what = sums.length ? sums.slice(-3).join(' · ') : n ? 'sent' : 'not sent yet';
+    return h('div', shape(k), h('span', h('b', KINDS[k][0]), ` ${end === 'from' ? 'from' : 'to'} ${who.length > 3 ? who.length + ' agents' : who.join(', ')}: ${what}`), h('small.muted', n ? n > 1 ? n + ' times' : 'once' : 'none so far'));
   }));
   const inOut = (list, id) => [['Comes in', 'to', 'from'], ['Goes out', 'from', 'to']].flatMap(([name, mine, end]) => { const l = list.filter(f => f[mine] === id); return l.length ? [h('h3', name), kindsOf(l, end)] : []; });
+  const fact = (name, val) => val && h('div', h('dt', name), h('dd', val));
   function between() {
     const [me, ...ends] = sel.slice(1).split('|'), turn = turns.find(t => t.agents[0]?.id === me); side.hidden = !turn; if (!turn) return;
-    const list = flows(turn), [a, b] = ends.map(e => e || null);      // the chat sorts first
-    put(side, h('div.row', h('h2', ends.length ? `Between ${called(a)} and ${called(b)}` : S.sessions.get(sid)?.title || 'This chat'), h('span.grow'), ib('x', 'Close', () => pick(sel))),
-      ends.length ? [kindsOf(list.filter(f => f.from === a && f.to === b), 'to'), kindsOf(list.filter(f => f.from === b && f.to === a), 'to')] : inOut(list, null));
+    const list = flows(turn), [a, b] = ends.map(e => e || null), has = id => turn.agents.some(x => x.id === id) ? id : null;      // the chat sorts first
+    const running = turn.agents.filter(x => x.status === 'running');
+    const orchStatus = running.length ? `Waiting for ${running.map(x => x.name).join(', ')}` : chatRow().status === 'working' ? 'Combining reports in the chat' : 'Has the reports';
+    const pairMsgs = ends.length ? sentIn(turn).filter(m => m.text && ((has(m.from) === a && has(m.to) === b) || (has(m.from) === b && has(m.to) === a))) : [];
+    put(side, h('div.row', h('h2', ends.length ? `Between ${called(a)} and ${called(b)}` : S.sessions.get(sid)?.title || 'This chat'), h('span.grow'),
+      !ends.length && h('button', { onclick: () => askOrch.toggle(true) }, 'Ask orchestrator'), ib('x', 'Close', () => pick(sel))),
+      !ends.length && h('dl.rfacts', fact('Function', 'Orchestrator — coordinates the subagents and gathers their reports'), fact('Working on', orchStatus), fact('Model', chatModel() || 'default')),
+      ends.length ? [kindsOf(list.filter(f => f.from === a && f.to === b), 'to'), kindsOf(list.filter(f => f.from === b && f.to === a), 'to'),
+        ...pairMsgs.map(m => h('details.passed', h('summary', shape(m.kind), h('span', `${KINDS[m.kind]?.[0] || 'Message'} from ${called(m.from)}`), h('small.muted', summaryOf(m))), h('p.brief', m.text)))]
+        : inOut(list, null));
   }
   function detail() {
     const link = sel?.[0] === '~'; side.classList.toggle('short', !!link); if (link) return between();
     const a = byId(sel); side.hidden = !a; if (!a) return;
+    const turn = turns.find(t => t.agents.includes(a));
     const y = side.scrollTop, msgs = turns.flatMap(t => t.sent ? t.sent.filter(m => m.text) : t.messages).filter(m => m.to === a.id || m.from === a.id), task = a.status === 'running' && a.task && live[a.task];
     put(side, h('div.row', h('h2', a.name), h('span.grow'), asks(a) && h('button.primary', { onclick: () => L.open({ kind: 'chat', key: sid, title: S.sessions.get(sid)?.title || 'Chat' }) }, 'Answer it'), task && h('button', { onclick: guard(async () => { await api(`sessions/${sid}/agents`, { stop: a.task }); toast('Stopping ' + a.name); }) }, 'Stop'),
       a.report && h('button', { onclick: () => { emit('quote', { ref: { label: 'agent ' + a.name, text: a.report } }); } }, 'Refer to this'), ib('x', 'Close', () => pick(a.id))),
-      h('p.muted', [a.type, a.model, STATE[a.status] || a.status, a.background && 'in the background'].filter(Boolean).join(', ')), ...inOut(flows(turns.find(t => t.agents.includes(a))), a.id),
-      h('h3', 'What it was asked'), h('p.brief', a.prompt), ...msgs.flatMap(m => [h('h3.sent', m.kind && shape(m.kind), `${m.kind ? KINDS[m.kind]?.[0] : 'Message'} ${m.to === a.id ? 'from' : 'to'} ${byId(m.to === a.id ? m.from : m.to)?.name || 'the chat'}`), h('p.brief', m.text)]),
+      h('dl.rfacts', fact('Function', funcOf(a, turn)), fact('Working on', workingOn(a)),
+        fact('Model', [modelOf(a), a.type, STATE[a.status] || a.status, a.background && 'in the background'].filter(Boolean).join(', '))),
+      ...inOut(flows(turn), a.id),
+      h('h3', 'What it was asked'), h('p.brief', a.prompt),
+      ...msgs.map(m => h('details.passed', h('summary', m.kind && shape(m.kind), h('span', `${m.kind ? KINDS[m.kind]?.[0] : 'Message'} ${m.to === a.id ? 'from' : 'to'} ${byId(m.to === a.id ? m.from : m.to)?.name || 'the chat'}`), h('small.muted', summaryOf(m))), h('p.brief', m.text))),
       h('h3', `Steps ${a.steps.length || ''}`), a.steps.length ? h('div.steps', a.steps.slice(-60).map(s => h('div', h('span.st', { class: s.ok === false ? 'bad' : s.ok ? 'ok' : '' }, s.ok === false ? '✗' : s.ok ? '✓' : '·'), h('b', s.name), h('span.arg', s.arg)))) : h('p.muted', 'None yet.'),
       a.report && h('h3', a.status === 'failed' ? 'What went wrong' : 'What it reported'), a.report && md(h('div.md', { data: { ask: 'the report from ' + a.name, sid } }), a.report, { paths: true })); side.scrollTop = y;
   }
@@ -177,7 +275,7 @@ L.register('agents', { icon: 'agents', open(tab, el) {
   }
 
   const rest = every(1000, () => { if (!el.hidden && all().some(a => a.status === 'running')) draw(); });
-  const offs = [on('session', m => { if (m.sid === sid && ['agent', 'tool', 'done', 'user'].includes(m.ev.t)) soon(); }), on('agent', m => { if (m.sid === sid) { live[m.agent.task] = m.agent; draw(); } }), on('rows', () => { if (all().some(a => a.status === 'running') && !S.sessions.get(sid)?.agents) soon(); }), on('resync', soon), on('perm', m => { if (m.sid === sid) soon(); }), on('perm_done', m => { if (m.sid === sid) soon(); }), on('gone', m => { if (m.sid === sid) L.close(tab.id); }), on('sendagents', s => { if (s === sid) { asking = true; drawForm(); } })];
+  const offs = [on('session', m => { if (m.sid === sid && ['agent', 'tool', 'done', 'user'].includes(m.ev.t)) soon(); }), on('agent', m => { if (m.sid === sid) { live[m.agent.task] = m.agent; draw(); if (sel && getSelection().isCollapsed) detail(); } }), on('rows', () => { if (all().some(a => a.status === 'running') && !S.sessions.get(sid)?.agents) soon(); }), on('resync', soon), on('perm', m => { if (m.sid === sid) soon(); }), on('perm_done', m => { if (m.sid === sid) soon(); }), on('gone', m => { if (m.sid === sid) L.close(tab.id); }), on('sendagents', s => { if (s === sid) { asking = true; askOrch.toggle(false); drawForm(); } })];
   drawForm(); load().then(() => { if (!all().length) { asking = auto = true; drawForm(); } }).catch(e => put(map, h('p.err', e.message)));
-  return { focus: () => { if (asking) form.querySelector('textarea')?.focus(); else map.focus({ preventScroll: true }); }, show: soon, close() { dead = true; clearTimeout(again); rest(); offs.forEach(f => f()); } };
+  return { focus: () => { if (askOrch.isOpen()) askOrch.focus(); else if (asking) form.querySelector('textarea')?.focus(); else map.focus({ preventScroll: true }); }, show: soon, close() { dead = true; clearTimeout(again); rest(); offs.forEach(f => f()); } };
 } });

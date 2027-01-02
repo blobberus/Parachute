@@ -2,7 +2,7 @@
 import { h, api, put, ib, icon, md, menu, toast, guard, num, ago, base, dialog, diffView, every, q } from './util.js';
 import { S, on, emit, loadLimits } from './store.js';
 import * as L from './layout.js';
-import { KINDS, shape } from './agents.js';
+import { KINDS, shape, shortText, orchestratorAsk } from './agents.js';
 import { nameOf, modelsOf, ready, laneOf, laneName, logins } from './providers.js';
 
 export const NAMES = { redteam: 'Red team', swarm: 'Swarm' };
@@ -43,7 +43,7 @@ function seats(r) {
   const soon = (name, role, col, who, job = '') => ({ name, role, col, job, provider: (who || r.base).provider, model: (who || r.base).model, status: 'waiting', tokens: 0, planned: true });
   const built = p.builders || Array.from({ length: o.builders || 0 }, (_, n) => ({ name: `Builder ${n + 1}` }));
   const all = r.kind === 'redteam' ? [...(p.sides || [{ name: 'One side' }, { name: 'The other side' }]).map((s, n) => soon(s.name, 'side', 1, c['AB'[n]], s.goal)), ...(o.jury === 'fresh' ? c.Jury || [] : []).map((w, n) => soon(`Juror ${n + 1}`, 'jury', 2, w, 'Rules on each claim'))]
-    : [...built.map(b => soon(b.name, 'builder', 1, c[b.name], b.approach)), ...(o.checker ? built : []).map(b => soon('Checker of ' + b.name, 'checker', 2, c.Checker)), ...(c.Judges || []).map((w, n) => soon(`Judge ${n + 1}`, 'jury', 3, w))];
+    : [...built.map(b => soon(b.name, 'builder', 1, c[b.name], b.approach)), ...(o.checker ? built : []).map(b => soon('Checker of ' + b.name, 'checker', 2, c.Checker, 'Reviews the version of ' + b.name)), ...(c.Judges || []).map((w, n) => soon(`Judge ${n + 1}`, 'jury', 3, w, 'Compares the versions without knowing who built them'))];
   return [...have, ...all.filter(x => !have.some(a => a.name === x.name))];
 }
 const tally = r => ['proven', 'refuted', 'open'].map(k => [r.claims.filter(c => c.ruling === k).length, k]).filter(x => x[0]).map(x => x.join(' ')).join(', ');
@@ -163,19 +163,31 @@ L.register('run', { icon: 'swarm', open(tab, el) { el.classList.add('k-agents');
 /** All there is to see of one run. In a tab it has everything. In its chat (`host.inline`) the panel around it tells the state and has the buttons
     (runpanel.js), and it is asked for its form (`host.edit`) only when the plan is to be changed. */
 export function monitor(id, el, host) {
-  const bar = h('div.vbar'), body = h('div.rbody'), side = h('div.adetail', { hidden: true }); el.append(bar, body, side);
+  const bar = h('div.vbar'), body = h('div.rbody'), side = h('div.adetail', { hidden: true });
   let r, sel = null, show = host.inline ? 'progress' : 'map', dead = false, plan = null, d = null, flown = null, again = 0, tick = 0, diffs = {}, resketch = null; const fly = new Map();
   const take = x => { known.set(id, r = x); emit('runnow', x); return x; }, act = (what, more) => guard(async () => { const x = take(await api('runs/' + id, { do: what, ...more })); draw(); return x; })(), inSight = () => !!el.getClientRects().length;
   const asks = a => S.sessions.get(a.sid)?.status === 'waiting', spent = a => tokens(r, a);
   const chatOf = a => L.open({ kind: 'chat', key: a.sid, title: a.name }, 'side'), red = () => r.kind === 'redteam';
+  const snapshot = () => !r ? '' : [
+    `${NAMES[r.kind]}: ${r.title} (${phase(r)[1]})${r.why ? ' — ' + r.why : ''}`,
+    `Task: ${shortText(r.task, 300)}`,
+    'Agents:',
+    ...seats(r).map(a => `- ${a.name} [${modelName(a)}] | Function: ${ROLE[a.role] || a.role}${a.job ? ' — ' + shortText(a.job, 160) : ''} | Working on: ${activity(a)} | Tokens: ${spent(a)}`),
+    ...(red() && r.claims?.length ? ['Claims:', ...r.claims.map(c => `- [${c.id}] (${c.ruling || c.replies.at(-1)?.stance || c.weight}) ${shortText(c.claim, 160)}`)] : []),
+    ...(!red() && Object.keys(r.versions || {}).length ? ['Versions:', ...Object.entries(r.versions).map(([n, v]) => `- ${n}: ${VSTATE[v.state] || v.state}, ${v.checks.filter(c => c.ok).length}/${v.checks.length} checks passed${r.winner === n ? ' (winner)' : ''}`)] : []),
+    ...(r.sent.length ? ['Recent messages:', ...r.sent.slice(-10).map(x => `- ${x.from} -> ${x.to} (${says(x.kind)}): ${shortText(x.text, 140)}`)] : []),
+  ].join('\n');
+  const askOrch = orchestratorAsk(() => ({ side: r.agents?.Overseer?.sid || r.chat, sid: r.chat, account: r.account, source: `${NAMES[r.kind]}: ${r.title}`, text: snapshot() }));
+  el.append(bar, askOrch.el, body, side);
 
   async function load(again) { r = !again && known.get(id) || await fetchRun(id); if (r.state === 'done' && !again) show = 'result'; draw(); }
   function draw() { if (dead || !r || host.inline && !inSight()) return; host.title?.(r.title); depart(); drawBar(); drawBody(); detail(); }
   function drawBar() {
     if (host.edit || dead || !r) return; const views = [['progress', 'Progress'], ['map', 'Map'], ...(red() ? r.claims?.length && !host.inline ? [['claims', 'Claims']] : [] : Object.keys(r.versions || {}).length ? [['versions', 'Compare']] : []), ['log', 'Timeline'], ...(r.report ? [['result', 'Result']] : [])];
     const tabs = r.state !== 'review' && h('div.seg', { role: 'tablist' }, views.map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(show === k), class: show === k ? 'on' : '', onclick: () => { show = k; draw(); } }, t)));
-    if (host.inline) { const now = show + views.length; if (bar.dataset.now !== now) { bar.dataset.now = now; put(bar, tabs); } return; }
-    put(bar, tabs || null, h('span.grow'), meter(r), ...presses(r, act),
+    const askBtn = r.state !== 'review' && h('button', { onclick: () => askOrch.toggle() }, 'Ask orchestrator');
+    if (host.inline) { const now = show + views.length + r.state; if (bar.dataset.now !== now) { bar.dataset.now = now; put(bar, tabs && h('div.row.wrap', tabs, h('span.grow'), askBtn)); } return; }
+    put(bar, tabs || null, h('span.grow'), askBtn, meter(r), ...presses(r, act),
       ib('more', 'More', e => menu(e.currentTarget, [{ label: `New ${NAMES[r.kind].toLowerCase()}`, run: () => openForm(r.chat, r.kind) }, { label: 'Show it in its chat', run: () => showRun(r.chat, id) },
         r.state === 'review' && { label: 'Cancel it', run: () => act('stop') },
         { label: 'Delete this run', hint: 'its chats and copies', bad: true, run: guard(async () => { if (await dialog({ title: `Delete \u201c${r.title}\u201d?`, text: 'Removes the chats of its agents and their copies of the folder. Branches, and changes you put in your folder, stay.', ok: 'Delete', bad: true })) { await api('runs/' + id, undefined, 'DELETE'); host.gone?.(); } }) }].filter(Boolean))));
@@ -313,26 +325,31 @@ export function monitor(id, el, host) {
     return h('div.amap', h('div.aflow', { style: { width: cols.length * (W + GX) - GX + 'px', height: tall + 'px' } }, svg, over, agents.map(a => card(a, pos.get(a.name), W, H, pick))));
   }
   function card(a, p, W, H, pick) {
-    const busy = a.status === 'working', best = r.winner === a.name;
-    return h('button.agent', { class: [{ failed: 'failed', stopped: 'failed' }[a.status], a.planned && 'planned', asks(a) && 'asks', a.name === sel && 'on', best && 'best'].filter(Boolean).join(' '), style: { left: p.x + 'px', top: p.y + 'px', width: W + 'px', height: H + 'px' }, data: { id: a.name }, 'aria-pressed': String(a.name === sel), title: a.job || a.name, disabled: !!a.planned && !pick, onclick: () => pick ? pick(a) : choose(a.name) },
+    const busy = a.status === 'working', best = r.winner === a.name, role = ROLE[a.role] || a.role, func = a.job ? `${role} — ${shortText(a.job, 120)}` : role;
+    return h('button.agent', { class: [{ failed: 'failed', stopped: 'failed' }[a.status], a.planned && 'planned', asks(a) && 'asks', a.name === sel && 'on', best && 'best'].filter(Boolean).join(' '), style: { left: p.x + 'px', top: p.y + 'px', width: W + 'px', height: H + 'px' }, data: { id: a.name }, 'aria-pressed': String(a.name === sel), title: `${a.name} (${modelName(a)})\nFunction: ${func}\nWorking on: ${activity(a)}`, onclick: () => pick ? pick(a) : choose(a.name) },
       h('span.an', h('span.dot', asks(a) ? '?' : busy ? h('span.spin') : DOT[a.status]), h('b', a.name), best && h('small.won', 'best')),
-      h('small', a.planned && a.job || activity(a)),
+      h('small', a.planned ? func : `${role}: ${activity(a)}`),
       h('small', [nameOf(a.provider), a.start && secs((a.end || Date.now() / 1000) - a.start), a.planned ? a.model : `${num(spent(a))} tokens`].filter(Boolean).join('  ')));
   }
 
   // ---- one agent
   const sayTo = a => h('input', { placeholder: 'Message it', 'aria-label': 'Message ' + a.name, onkeydown: e => { if (e.key === 'Enter' && e.target.value.trim()) { const text = e.target.value; e.target.value = ''; act('say', { who: a.name, text }); } } });
-  const about = (a, say, short) => a.planned ? [h('p.brief', a.job || 'It starts when the others have got that far.')] : [
-    h('div.row.wrap', asks(a) && h('button.primary', { onclick: () => chatOf(a) }, 'Answer it'), h('button', { onclick: () => chatOf(a) }, 'Open its chat'), ['working', 'limit'].includes(a.status) && h('button', { title: 'Takes this agent out. The others go on.', onclick: () => act('drop', { who: a.name }) }, 'Stop it')),
-    !short && h('p.muted', [a.role, modelName(a), a.status].filter(Boolean).join(', ')), a.error && h('p.err', a.error), a.job && h('p.brief', a.job), h('div.row.sayrow', say),
-    r.sent.map((x, i) => ({ ...x, i })).filter(x => x.from === a.name || x.to === a.name).slice(-30).map(x => part(`m${short ? '' : 's'}${x.i}`, '.passed', [shape(x.kind), h('span', `${says(x.kind)} ${x.to === a.name ? 'from ' + x.from : 'to ' + x.to}`), h('small.muted', x.text.slice(0, 120))], () => md(h('div.md'), x.text, {})))];
+  const fact = (name, val) => val && h('div', h('dt', name), h('dd', val));
+  const funcOf = a => `${ROLE[a.role] || a.role}${a.job ? ' — ' + a.job : ''}`;
+  const about = (a, say, short) => [
+    !a.planned && h('div.row.wrap', asks(a) && h('button.primary', { onclick: () => chatOf(a) }, 'Answer it'), h('button', { onclick: () => chatOf(a) }, 'Open its chat'),
+      a.role === 'overseer' && h('button', { onclick: () => askOrch.toggle(true) }, 'Ask orchestrator'),
+      ['working', 'limit'].includes(a.status) && h('button', { title: 'Takes this agent out. The others go on.', onclick: () => act('drop', { who: a.name }) }, 'Stop it')),
+    !short && h('dl.rfacts', fact('Function', funcOf(a)), fact('Working on', activity(a)), fact('Model', [modelName(a), a.status].filter(Boolean).join(', '))),
+    a.error && h('p.err', a.error), short && a.job && h('p.brief', a.job), !a.planned && h('div.row.sayrow', say),
+    r.sent.map((x, i) => ({ ...x, i })).filter(x => x.from === a.name || x.to === a.name).slice(-30).map(x => part(`m${short ? '' : 's'}${x.i}`, '.passed', [shape(x.kind), h('span', `${says(x.kind)} ${x.to === a.name ? 'from ' + x.from : 'to ' + x.to}`), h('small.muted', shortText(x.text, 120))], () => md(h('div.md'), x.text, {})))];
   function detail() {
     const c = sel?.[0] === '#' && r.claims?.find(c => '#' + c.id === sel);
     if (c) {
       side.hidden = show !== 'map'; const now = JSON.stringify(c); if (side.dataset.who === now) return; side.dataset.who = now;
       return put(side, h('div.row', h('h2', `${c.id}, ${r.plan.sides['AB'.indexOf(c.side)].name}`), h('span.grow'), ib('x', 'Close', () => choose(sel))), h('p', c.claim), h('p.muted', `${c.weight} weight${c.ruling ? `, ${c.ruling}${votes(c)}` : ''}`), argued(c));
     }
-    const a = r.agents[sel]; side.hidden = !a || show !== 'map' || r.state === 'review'; if (side.hidden) return;
+    const a = seats(r).find(x => x.name === sel); side.hidden = !a || show !== 'map' || r.state === 'review'; if (side.hidden) return;
     const typed = side.querySelector('input'), had = side.dataset.who === sel && typed ? [typed.value, document.activeElement === typed] : ['', false], y = side.dataset.who === sel ? side.scrollTop : 0; side.dataset.who = sel;
     const say = sayTo(a); say.value = had[0];
     put(side, h('div.row', h('h2', a.name), h('span.grow'), ib('x', 'Close', () => { sel = null; draw(); })), about(a, say));
@@ -371,14 +388,14 @@ export function monitor(id, el, host) {
       v.report && h('details.claim', h('summary', h('span.st', '·'), h('span', 'What its builder says')), md(h('div.md'), v.report, {})),
       n in diffs && (diffs[n] ? diffView(diffs[n]) : h('p.muted', 'Loading')))));
   }
-  const log = () => h('div.page', h('div.rlog', [...r.log.map(x => ({ ...x, kind: '' })), ...r.sent].sort((a, b) => a.ts - b.ts).map(x => h('div', { class: x.level || '' }, h('small.muted', new Date(x.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })), x.kind ? shape(x.kind) : h('span'), h('span', x.kind ? [h('b', `${x.from} → ${x.to}`), ' ' + (x.text.split('\n')[0].slice(0, 200) || says(x.kind))] : [x.who && h('b', x.who + ' '), x.text])))));
+      const log = () => h('div.page', h('div.rlog', [...r.log.map(x => ({ ...x, kind: '' })), ...r.sent].sort((a, b) => a.ts - b.ts).map(x => h('div', { class: x.level || '' }, h('small.muted', new Date(x.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })), x.kind ? shape(x.kind) : h('span'), h('span', x.kind ? [h('b', `${x.from} → ${x.to}`), ' ' + (shortText(x.text, 200) || says(x.kind))] : [x.who && h('b', x.who + ' '), x.text])))));
   const result = () => h('div.page.rresult', red() && verdict(), md(h('div.md', { data: { ask: 'the result of ' + r.title, sid: r.chat } }), r.report || '', { cwd: r.folder, paths: true }), red() && grounds(),
     h('div.row.wrap', !red() && !r.used && h('button.primary', { onclick: () => use(r.winner, 'apply') }, `Use the version of ${r.winner}`), !red() && h('button', { onclick: () => { show = 'versions'; draw(); } }, 'Compare the versions'), red() && !host.inline && h('button', { onclick: () => { show = 'claims'; draw(); } }, 'See the claims'),
       h('button', { onclick: guard(async () => { if (!host.inline) { L.open({ kind: 'chat', key: r.chat, title: S.sessions.get(r.chat)?.title || 'Chat' }); await new Promise(f => setTimeout(f, 120)); } emit('quote', { ref: { label: `${NAMES[r.kind]}: ${r.title}`, text: r.report } }); }) }, 'Refer to it in the chat')));
 
   const rest = every(1000, () => { if (r?.state !== 'working' || !inSight()) return; ticking(el); if (show === 'map' && !body.querySelector('.fly')) { tick++; draw(); } });
   // `take` has set r already, so the same object again means only its live numbers are new.
-  const offs = [on('runnow', x => { if (x.id !== id) return; if (x === r) { drawBar(); if (show === 'progress' || show === 'map' && !fly.size) draw(); return; } const was = r?.state; r = x; if (was === 'working' && r.state === 'done') show = 'result'; draw(); }),
+  const offs = [on('runnow', x => { if (x.id !== id) return; if (x === r) { drawBar(); if (show === 'progress' || show === 'map' && !fly.size) draw(); else if (sel && getSelection().isCollapsed) detail(); return; } const was = r?.state; r = x; if (was === 'working' && r.state === 'done') show = 'result'; draw(); }),
     on('run_gone', m => { if (m.id === id) host.gone?.(); }), on('status', m => { if (r && Object.values(r.agents).some(a => a.sid === m.sid)) draw(); }), on('resync', () => { if (!host.inline) load(true).catch(() => {}); })];
   let wide = 0; const ro = new ResizeObserver(() => { if (body.clientWidth === wide) return; wide = body.clientWidth; if (r?.state === 'review') resketch?.(); else if (show === 'map' || host.inline) draw(); }); ro.observe(body);      // its height follows from what is drawn, so only the width counts
   load().catch(e => put(body, h('p.err', e.message)));

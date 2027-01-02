@@ -478,6 +478,8 @@ async def session_files(req):
 async def edit_session(req):
     m, sid, b = req.app["mgr"], req.match_info["id"], await req.json()
     s = m.get(sid)
+    if {"provider", "login", "account", "model"} & b.keys():
+        s.drop_later()
     if b.get("provider", s.row["provider"]) == "local" or str(b.get("model", "")).startswith("local:"):
         if b.get("go"):
             raise ValueError("Send a message to load a local model.")

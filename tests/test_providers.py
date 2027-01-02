@@ -511,3 +511,60 @@ def test_the_tool_over_http_needs_its_key(anon, api):
     init = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     assert anon("POST", "/mcp/wrong/00000000-0000-0000-0000-000000000000", init).status == 404
     assert api("GET", "/api/boot").json["providers"]["claude"]["ready"]
+
+
+def test_chatgpt_async_questions_during_and_after_a_turn(m):
+    async def go():
+        s = m.get(m.create(m.work, provider="chatgpt")["id"])
+        # 1. Answered while the turn is still running: shown as AskUserQuestion card and steered into the running turn.
+        await s.send("ASK_ASYNC WAIT_STEER")
+        await until(lambda: s.perms, t=2)
+        rid, p = next(iter(s.perms.items()))
+        assert p["tool"] == "AskUserQuestion" and s.status == "waiting"
+        assert [q["question"] for q in p["input"]["questions"]] == ["How to install?", "Count tokens?"]
+        assert [o["label"] for o in p["input"]["questions"][0]["options"]] == ["One-click", "Manual"]
+        assert not any("How to install?\n- One-click" in t for t in texts(s))
+        s.answer(rid, True, updated={**p["input"], "answers": {"How to install?": "One-click", "Count tokens?": "Lifetime"}})
+        await until(lambda: s.status == "idle")
+        assert any("How to install?\n→ One-click\n\nCount tokens?\n→ Lifetime" in (x.get("steer") or "") for x in m.log())
+        assert any("→ One-click" in e["text"] and e.get("ahead") for e in s.m.db.events(s.id, limit=99) if e["t"] == "user")
+
+        # 2. Turn finishes before the user answers: the question card survives result() and starts a new turn when answered.
+        n = len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"])
+        await s.send("ASK_ASYNC")
+        await until(lambda: len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"]) > n)
+        assert s.perms and s.status == "waiting" and not s.turn
+        rid, p = next(iter(s.perms.items()))
+        s.answer(rid, True, updated={**p["input"], "answers": {"How to install?": "Manual", "Count tokens?": "Current chat"}})
+        await until(lambda: s.status == "idle" and len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"]) > n + 1)
+        assert "How to install?\n→ Manual\n\nCount tokens?\n→ Current chat" in sent(m, "chatgpt")[-1]
+
+        # 3. Skipping mid-turn steers the skip notice; skipping after the turn ended simply dismisses the card.
+        await s.send("ASK_ASYNC WAIT_STEER")
+        await until(lambda: s.perms, t=2)
+        rid, _ = next(iter(s.perms.items()))
+        s.answer(rid, False, message="The user skipped the question. Use your judgment.")
+        await until(lambda: s.status == "idle")
+        assert any("skipped the question" in (x.get("steer") or "") for x in m.log())
+
+        n = len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"])
+        await s.send("ASK_ASYNC")
+        await until(lambda: len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"]) > n)
+        rid, _ = next(iter(s.perms.items()))
+        s.answer(rid, False, message="The user skipped the question. Use your judgment.")
+        assert not s.perms and s.status == "idle" and len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"]) == n + 1
+
+        # 4. Writing a message directly or switching providers after the turn ended drops any unanswered async card.
+        n = len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"])
+        await s.send("ASK_ASYNC")
+        await until(lambda: len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"]) > n)
+        assert s.perms and s.status == "waiting"
+        await say(s, "my own words")
+        assert not s.perms and s.status == "idle"
+
+        n = len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"])
+        await s.send("ASK_ASYNC")
+        await until(lambda: len([e for e in s.m.db.events(s.id, limit=99) if e["t"] == "result"]) > n)
+        await s.configure(provider="claude")
+        assert not s.perms and s.status == "idle" and s.row["provider"] == "claude"
+    run(m, go)

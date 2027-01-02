@@ -468,6 +468,8 @@ class Session:
         self.m.db.add_rebuild(self.id, self.ran_as or self.row["account"], saving.plain(model), cause, tokens)
 
     def assistant(self, m, parent):
+        if not parent:
+            self.live = {}
         if m["message"].get("model") != "<synthetic>":            # what the CLI says itself, such as that a limit was reached
             self.sent = None
         if parent and (u := m["message"].get("usage")):          # one message comes in several parts
@@ -504,8 +506,8 @@ class Session:
         win = max([u.get("contextWindow") or 0 for u in usage.values()] or [0])
         self.m.db.update(self.id, updated=time.time(), **({"window": win} if win else {}))
         self.live, self.out_live, self.opened, self.notes = {}, 0, 0, 0
-        # A background agent's request outlives the turn. Dropping it would leave that agent waiting for ever.
-        self.clear_perms(lambda p: not p["agent"])
+        # A background agent's request outlives the turn, as does an async question unless an error or switch ends it.
+        self.clear_perms(lambda p: not p["agent"] and (bool(m.get("is_error")) or (not m.get("queued_turn_count") and bool(self.then)) or not p.get("later")))
         self.record(t="result", ms=m.get("duration_ms"), error=bool(m.get("is_error")),
                     text=str(m.get("result") or "") if m.get("is_error") else "",
                     output=sum(u.get("outputTokens", 0) for u in usage.values()),
@@ -643,6 +645,7 @@ class Session:
                            "reason": r.get("decision_reason", ""),
                            "agent": r.get("agent_id") or "",           # the subagent that asks, by its task id
                            "agent_name": self.agents.get(r.get("agent_id"), {}).get("name", ""),
+                           "later": bool(r.get("later")),
                            "suggestions": r.get("permission_suggestions") or []})
 
     def put_up(self, p):
@@ -678,6 +681,11 @@ class Session:
             self.consented(rid, "The user stopped this.")
             self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
 
+    def drop_later(self):
+        if not self.turn and any(p.get("later") for p in self.perms.values()):
+            self.clear_perms(lambda p: p.get("later"))
+            self.settle()
+
     # ---- user actions ---------------------------------------------------
     @property
     def busy(self):
@@ -700,12 +708,15 @@ class Session:
             if x := self.m.unqueue(self.id, i):
                 await self.send(x["text"], x["images"], x["refs"], now=True)
 
-    async def send(self, text, images=(), refs=(), auto=False, by="", now=False, fresh=False, expected_local=...):
+    async def send(self, text, images=(), refs=(), auto=False, by="", now=False, fresh=False, expected_local=..., answered=False):
         """Send a prompt. While Claude works it waits for the turn to end, unless `now`: then it joins the turn.
         `fresh` marks one from the queue that starts a turn of its own."""
         text = text.strip()
         if not text and not images and not refs:
             return
+        if not auto and not by and not fresh and not answered and any(p.get("later") for p in self.perms.values()):
+            self.clear_perms(lambda p: p.get("later"))
+            self.settle()
         row, held = self.row, False
         if expected_local is not ... and expected_local != (row["model"] if row["provider"] == "local" else None):
             self.record(t="notice", level="error", text="The model changed. Check the selected model and send again.")
@@ -798,6 +809,17 @@ class Session:
         p = self.perms.pop(rid, None)
         if not p:
             return
+        if p.get("later"):
+            if self.proc and self.proc.returncode is None:
+                self.respond(rid, {"behavior": "allow" if allow else "deny", "message": message})
+            self.m.hub.send(ch="perm_done", sid=self.id, rid=rid)
+            self.settle()
+            if allow:
+                got = (updated or {}).get("answers") or {}
+                reply = "\n\n".join(f"{q['question']}\n→ {got[q['question']]}" for q in p["input"].get("questions") or [] if got.get(q["question"]))
+                if reply:
+                    asyncio.ensure_future(self.send(reply, now=True, answered=True))
+            return
         if allow:
             resp = {"behavior": "allow", "updatedInput": updated or p["input"]}
             if always and p["suggestions"]:
@@ -814,21 +836,28 @@ class Session:
         self.settle()
 
     async def interrupt(self):
-        if self.proc and self.proc.returncode is None and self.status != "idle":
-            self.halted = True
-            asking = {p["agent"] for p in self.perms.values() if p["agent"]}
-            self.clear_perms(lambda p: not p["agent"])
-            try:
-                if self.turn:
-                    await self.control("interrupt", timeout=8)
-                else:                                   # only agents are left, held up by their requests
-                    for tid in asking:
-                        await self.control("stop_task", timeout=8, task_id=tid)
-            except (asyncio.TimeoutError, RuntimeError, ConnectionError):
-                await self.stop()
+        if self.status == "idle":
+            return
+        if not (self.proc and self.proc.returncode is None):
+            self.clear_perms()
+            self.settle()
+            return
+        self.halted = self.turn
+        asking = {p["agent"] for p in self.perms.values() if p["agent"]}
+        self.clear_perms(lambda p: not p["agent"])
+        self.settle()
+        try:
+            if self.turn:
+                await self.control("interrupt", timeout=8)
+            else:                                   # only agents are left, held up by their requests
+                for tid in asking:
+                    await self.control("stop_task", timeout=8, task_id=tid)
+        except (asyncio.TimeoutError, RuntimeError, ConnectionError):
+            await self.stop()
 
     async def configure(self, **f):
         """Change provider, login, model, effort, mode, lean or account. Live where the CLI allows it."""
+        self.drop_later()
         row = self.row
         limited = row["limit_until"] > time.time()
         turned = self.turn_to(row, f)
@@ -939,6 +968,7 @@ class Session:
 
     async def clear(self):
         """Empties the chat. What was in it can be brought back until the next message."""
+        self.drop_later()
         if self.m.queue.get(self.id):
             raise ValueError("Messages are waiting in this chat. Send or remove them, then clear it.")
         if not self.quiet:
@@ -947,6 +977,7 @@ class Session:
             await self.stop()                       # the next message starts a new process, and waits for this one to end
 
     async def recover(self):
+        self.drop_later()
         if not self.row["cleared"]:
             raise ValueError("There is nothing to bring back. A new message after /clear replaces what was there.")
         if self.busy or self.status != "idle":

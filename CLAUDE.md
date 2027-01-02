@@ -48,7 +48,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js`; whether someone is looking is `looking`, `look` and `stir` in `store.js` and `in_view` in `desktop.py`, the offer to turn push on is `offerPush` |
 | The "thinking" line while nothing else shows that the model is at work | `wait` in `chat.js`; what a provider announces itself is drawn by `write` |
 | Messages waiting for the turn to end | `next`, `push`, `send`, `enqueue` in `sessions.py`, `drawQueue` in `chat.js` |
-| Claude's questions, the review before they are sent | `web/js/question.js` |
+| Questions to the user, the review before they are sent | `web/js/question.js`, `codex.py`, `answer` in `sessions.py` |
 | Who answers in a chat (Claude, ChatGPT, Gemini, local GGUF), its accounts, default models | `server/providers.py`, `web/js/providers.js`; `turn_to`, `move`, `configure` in `sessions.py` |
 | Another provider's program made to look like `claude` | `server/bridge.py` (what both share), `server/codex.py` (ChatGPT), `server/acp.py` (Gemini) |
 | A provider's colour and mark, its box on the Usage page | `.p-claude` and the lines beside it in `app.css`, the icons of the same names in `util.js`, `lane` in `panels.js` |

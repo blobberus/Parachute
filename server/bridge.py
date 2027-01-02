@@ -310,11 +310,12 @@ class Bridge:
     def live(self, s, kind="text"):
         self.out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"text" if kind == "text" else "thinking": s}}})
 
-    def ask(self, its, kind, params, tool, inp, reason="", always=None, agent=""):
+    def ask(self, its, kind, params, tool, inp, reason="", always=None, agent="", later=False):
         rid = uuid.uuid4().hex
         self.asks[rid] = (its, kind, params)
         self.out({"type": "control_request", "request_id": rid, "request": {
-            "subtype": "can_use_tool", "tool_name": tool, "input": inp, "decision_reason": reason, "agent_id": agent, "permission_suggestions": always or []}})
+            "subtype": "can_use_tool", "tool_name": tool, "input": inp, "decision_reason": reason, "agent_id": agent,
+            "permission_suggestions": always or [], **({"later": True} if later else {})}})
 
     def own(self, its, name, args):
         """A tool of Parachute itself, answered by the chat."""
@@ -327,8 +328,9 @@ class Bridge:
     def drop_asks(self):
         """The program no longer waits for these."""
         for rid in list(self.asks):
-            self.asks.pop(rid)
-            self.out({"type": "control_cancel_request", "request_id": rid})
+            _, kind, _ = self.asks.pop(rid)
+            if kind != "async_questions":
+                self.out({"type": "control_cancel_request", "request_id": rid})
 
     def spent(self, model, fresh, read, write, output, window=0):
         u = self.usage.setdefault(model, {"inputTokens": 0, "outputTokens": 0, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "costUSD": 0})
