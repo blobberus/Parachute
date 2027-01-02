@@ -88,6 +88,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Requests for permission, the notice when a chat is hidden | `request`, `settle`, `clear_perms` in `sessions.py`, `permCard` in `chat.js`, `web/js/asks.js` |
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
 | What moves between agents on the map, its legend, what a pressed link or card says should pass there | `kind`, `sent` and `gives` in `server/agents.py`, `KINDS`, `wire`, `depart`, `replay`, `flows`, `between` in `agents.js` |
+| Red teams and swarms (`/redteam`, `/swarm`): the steps, who takes part, the monitor, the budget, Claude's offer of one | `server/runs.py` (`red`, `swarm`, `Run.ask`, `Runs`, `suggest`), `web/js/runs.js`; what each agent is told and how its answer is read: `server/briefs.py` |
+| The private copies a run works in, applying a version or keeping it as a branch | `server/copies.py` |
+| What an agent that only reads may run | `TOOLS` and `fence` in `runs.py` for Claude, `looks` in `bridge.py` for ChatGPT, `asked` in `acp.py` for Gemini |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
 | Plan limits | `server/limits.py`, `usebox` in `explorer.js` (other accounts show only while several providers are at work: `alongside` in `providers.js`), `meter` and `setPace` (the even-pace mark) in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py`; the logo inside the app is `logo` in `util.js` and follows the theme |
@@ -130,6 +133,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once. Names here hide the CLI's own.
 - **A skill in the picked list:** `catalog.json`. `starter: true` puts it in the one-click set.
 - **A kind of thing agents send:** a line in `KINDS` in `agents.js` (name, 12 by 12 shape, what is in it), a colour `.s-name` in `app.css`, and when it applies in `kind` in `agents.py`.
+- **A kind of run:** a coroutine beside `red` and `swarm` in `runs.py`, in `KINDS` and `DEFAULTS`, made of `ask` (an agent, once for each key) and `once` (anything else, once), its texts in `briefs.py`, and its name in `NAMES` in `runs.js`.
 - **A provider:** a `Bridge` that has `open`, `prompt`, `steer`, `interrupt`, `told`, `asked` and `answer`, then its name in `NAMES` (`config.py`) and its program in `find`, `argv`, `commands` and `_look` in `providers.py`. `tests/fake_provider.py` stands in for it.
 - **A quick ask:** a prompt in `SYSTEM` in `ask.py`.
 
@@ -145,6 +149,10 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - Usage of another provider is booked to its lane in `turns.account`, without a price.
 - A project with folder limits runs only with Claude: nothing else enforces them.
 - A chat without a folder runs in `DATA/plain`, which stays empty; being there is all that marks it (`is_plain`, `plain` in its row). Claude gets `PLAIN_TOOLS`, and a hook lets `Read` open only uploads and the chat's own long results, and keeps MCP tools other than claude.ai connectors out. Codex starts with its shell, viewer, plugins and each MCP server off, in a read-only sandbox, and whatever it still asks for is declined. Gemini has no such switches, so it is refused there.
+- A run is a row in `runs` and several ordinary chats with its id in `sessions.run`, which the sidebar and other computers do not list. The steps are plain Python, not a model: each result is kept under a key, so after a pause, a limit or a restart the coroutine runs again from the top and passes over what is done.
+- A run stops at its plan (`review`) until the user starts it, always: from then on Parachute itself runs the plan's setup and check commands.
+- Each builder and side works in a Git worktree in `DATA/runs/<id>`, made from a commit of the folder as it is, with what is not committed yet, that no branch names. A folder without Git gets a repository there instead. The user's folder changes only by **Use this one**, which applies a patch and leaves it uncommitted.
+- An agent that only reads is held to that by its tools (Claude) or its bridge. Codex without a Windows sandbox asks about every command; `looks` says yes to a short list of reading commands within the folder and no to the rest, and nobody is asked. Agents of a run are not held to a project's folder limits, so a run is refused there, as it is in a chat without a folder.
 - Quick asks, summaries and dictation tidying always use Claude.
 - Accounts are separate `CLAUDE_CONFIG_DIR` folders. Changing a chat's account resumes the same transcript with `--allow-account-switch`.
 - One account is in use (`kv.account`), and a chat belongs to one account (`sessions.account`). `Manager.use` changes only what is on show; nothing is stopped. The page knows every chat, so a hidden one can ask for an answer, but lists `myChats()`. Tabs are kept per account in `layout.js` (`use`, `away`), with their views alive. Moving a chat by hand restarts its process on the new account at its next message. Usage is booked to `ran_as`, the account that really answered.
@@ -186,6 +194,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 
 - With many claude.ai connectors, after three short turns: lean tools 23k tokens of context, all tools 33k, lean without `ToolSearch` 48k. **Keep `ToolSearch` in `LEAN_TOOLS`.**
 - `SendMessage` in the lean list: 23 tokens, since it is loaded on demand.
+- The offer of a red team or swarm (`team_run`): 361 tokens in each chat. It can be turned off under Chats in the settings.
+- One question about a file of three lines, small models: a red team with three jurors took 1 to 2 minutes and 54k to 70k tokens, a swarm of two builders about 1 minute and 49k to 67k. Tokens read from a cache are left out.
 - A quick ask has about 700 to 1,000 tokens of input.
 - Changing model in the middle of a chat reads the whole context again.
 - `result.model_usage_since_last_result` is per turn. `modelUsage` is cumulative.
@@ -234,6 +244,8 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 - Never find our window by title alone. A File Explorer tab on this folder has the same title.
 - `render()` can run in the middle of a tab drag and makes new tab elements. The drag finds its own by `el.tab`, and `render` ends by calling `follow`. Do not keep a tab element across a redraw.
 - Rebuilding tabs on pointerdown swallows the click. Use `activate()` in `layout.js`.
+- Codex reports a command quoted for a Unix shell, with every backslash doubled: `shlex.split` gives it back exactly. Approval policy `never` turns every command down where Windows has no sandbox, reading too.
+- `git worktree remove` follows junctions out of a copy. `drop` in `copies.py` deletes the folder itself and prunes.
 - `replaceChildren` prints `false` and `undefined`. Use `put()`.
 - iPhone Safari allows the microphone button and notifications only over HTTPS, which needs Tailscale certificates.
 - `rich.js` is loaded by `util.js`, so it must not import a file that needs `util.js` while loading (`files.js`, `chat.js`). It fetches those at the click.
@@ -246,12 +258,13 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 
 ## Status
 
-Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, chats without a folder, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, updating a clone from Settings (from a stand-in repository), a chat going from Claude to ChatGPT and back with its history (real accounts), the provider, model and account menus, held messages and going on elsewhere at a simulated limit, a device switching accounts, cache state, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
+Working and exercised in a browser or the real window: chats with approvals, queued and forced messages, references, circled pictures, highlight asks and rewrites, parallel chats, agents sent, watched, stopped and messaging each other, Claude opening parts of the window, project folder limits, chats without a folder, pins, slash menus, plan limits, editing and saving, slides, projects, dictation, skills, Git diffs, terminals, themes and effects, usage, importing past chats, phone and tablet layouts in an emulated browser, looking at, copying and fully controlling a second server, question cards, notifications in the window, restart after an update, updating a clone from Settings (from a stand-in repository), a chat going from Claude to ChatGPT and back with its history (real accounts), the provider, model and account menus, held messages and going on elsewhere at a simulated limit, a device switching accounts, cache state, a red team and a swarm with Claude, ChatGPT and Gemini mixed (real models, a small task), Claude offering one, a version put in the folder and kept as a branch, a summary of an idle chat and a new chat from it, compacting from the status line, window start, single instance and close.
 
 Not yet tried for real:
 
 - [ ] A summary after a real 50 idle minutes (the wait was simulated, the rest was real)
-- [ ] A reply from Gemini: sign-in, models, efforts, limits and plan were real, a message and its answer were tested against a stand-in
+- [ ] A chat with Gemini of more than one message (one answer, as a juror, was real)
+- [ ] A red team or swarm on a large task, at a real usage limit, with a Gemini builder, and its monitor asking a real model (the monitor, pausing and going on are covered by tests with a stand-in)
 - [ ] Web reach with ChatGPT or Gemini (with Claude it was real)
 - [ ] A reply in a chat without a folder from a real model (Claude's program was real and its answers were made up; for ChatGPT only the tools it is offered were checked)
 - [ ] A second ChatGPT account, and a real usage limit of any provider
