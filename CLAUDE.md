@@ -38,14 +38,14 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Window, start and stop | `desktop.py` |
 | Title bar colours | `TitleBar` in `desktop.py`, `titleBar` in `theme.js` |
 | Installer, the ZIP to share | `Install Parachute.cmd`, `install.ps1`, `tools/package.py` |
-| Settings, Updates: the check on GitHub, updating this copy or sending an agent | `server/update.py`, `web/js/update.js` |
+| Settings, Updates: the check on GitHub, updating this copy or sending an agent, the restart and its warning (offered nowhere else) | `server/update.py`, `web/js/update.js` |
 | Update log for other copies | `.update`, checked by `tests/test_update.py` |
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
 | Settings, Devices: pairing, links, the Tailscale switch | `devicesPage` in `web/js/devices.js`, `server/phone.py` |
 | Chats of other computers, full control | `server/peers.py`, `far` and `useDevice` in `devices.js`, `receive` in `sessions.py` |
 | Steps folded into one line, the message kept at the top | `fold`, `tally`, `pin` in `chat.js` |
-| Notifications, phone push, the restart notice | `server/notify.py`, `web/js/notify.js`, `web/sw.js`; whether someone is looking is `looking`, `look` and `stir` in `store.js` and `in_view` in `desktop.py`, the offer to turn push on is `offerPush` |
+| Notifications, phone push | `server/notify.py`, `web/js/notify.js`, `web/sw.js`; whether someone is looking is `looking`, `look` and `stir` in `store.js` and `in_view` in `desktop.py`, the offer to turn push on is `offerPush` |
 | The "thinking" line while nothing else shows that the model is at work | `wait` in `chat.js`; what a provider announces itself is drawn by `write` |
 | Messages waiting for the turn to end | `next`, `push`, `send`, `enqueue` in `sessions.py`, `drawQueue` in `chat.js` |
 | Questions to the user, the review before they are sent | `web/js/question.js`, `codex.py`, `choice_question` (Gemini and local text), `answer` in `sessions.py` |

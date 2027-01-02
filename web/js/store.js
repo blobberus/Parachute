@@ -56,7 +56,7 @@ export async function load() {
 function take(b) {
   Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
   emit('settings', {}); emit('rows'); emit('themes', {});             // which account comes first: its tabs are kept by it
-  emit('catalog', {}); emit('terms', {}); if (S.stale !== false) emit('stale');
+  emit('catalog', {}); emit('terms', {});
 }
 
 // Changing computers loads the page again (`remote` in util.js). Each one's last look waits in this tab and is drawn at once;

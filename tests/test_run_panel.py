@@ -167,6 +167,39 @@ def test_tablet_keyboard_keeps_chat_above_status(app, page):
         assert composer["y"] + composer["height"] <= status["y"]
 
 
+def test_only_the_updates_page_restarts_and_it_warns_first(app, page):
+    sid, calls = app.chat(), []
+    g = page(sid)
+
+    def answer(route):
+        r, name = route.request, route.request.url.rsplit("/", 1)[1]
+        if name == "boot":                                                     # the code on disk is newer than the server
+            return route.fulfill(json={**route.fetch().json(), "stale": True})
+        calls.append((r.method, name))
+        route.fulfill(json={"have": 1, "to": "a" * 40, "behind": 1, "new": [], "why": "", "waits": "", "agent": {}} if r.method == "GET"
+                      else {"waits": "server"} if name == "update" else {})
+    g.route(re.compile("/api/(boot|update|restart)$"), answer)
+    g.reload()
+    g.locator(".composer textarea").wait_for()
+    g.wait_for_timeout(500)
+    assert g.locator("#toasts").get_by_text("updated").count() == 0 and g.locator("#toasts button").count() == 0
+    settings = "() => import('/js/panels.js').then(m => m.openPage('settings', 'updates'))"
+    g.evaluate(settings)
+    g.get_by_role("button", name="Restart", exact=True).click()                # offered here alone, and it asks with nothing at work too
+    assert "No chat is working" in g.locator("dialog").inner_text()
+    g.get_by_role("button", name="Cancel").click()
+    g.evaluate("sid => import('/js/store.js').then(m => { m.S.sessions.get(sid).status = 'working'; })", sid)
+    g.get_by_role("button", name="Check for updates").click()
+    g.get_by_role("button", name="Update", exact=True).click()
+    assert "1 chat is working right now" in g.locator("dialog").inner_text() and "terminals" in g.locator("dialog").inner_text()
+    g.get_by_role("button", name="Cancel").click()
+    assert calls == [("GET", "update")]
+    g.get_by_role("button", name="Update", exact=True).click()
+    g.get_by_role("button", name="Update and restart").click()
+    g.get_by_text("Restarting to use the new version.").wait_for()
+    assert calls == [("GET", "update"), ("POST", "update"), ("POST", "restart")]
+
+
 def box(g, sid, state="", end=False):
     b = g.locator(f".msgs[data-sid='{sid}'] .runbox" + (f"[data-state={state}]" if state else ""))
     b = b.last if end else b.first
