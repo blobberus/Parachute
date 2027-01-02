@@ -28,18 +28,19 @@ const REACH = [['off', 'Off', 'the chat does not have the tool'], ['ask', 'Ask f
 export const reaches = r => (S.settings.reach || 'off') === 'off' ? [{ label: 'Turn it on in Settings', hint: 'YouTube captions, off by default', run: () => openPage('settings', 'chats') }]
   : REACH.map(([v, label, hint]) => ({ label, hint: v !== 'off' && (r.reach || 'off') === 'off' && r.started && providerOf(r) === 'chatgpt' ? 'ChatGPT takes it only in a new chat' : hint, on: v === (r.reach || 'off'), run: () => set(r, 'reach', v) }));
 
+const FOLDER = { when: r => !r.plain, none: 'A chat without a folder has only the web and what you attach.' };
 export const COMMANDS = {
   provider: { hint: 'who answers: Claude, ChatGPT or Gemini (Ctrl+M)', items: r => providerItems(r).filter(Boolean) },
   model: { hint: 'switch this chat’s model', items: models },
   effort: { hint: 'how long it thinks', items: efforts },
   usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[laneOf(r)], t = todayOf(laneOf(r)); return h('div.sughead', ...(x?.limits || []).map(meter), ...alongside(laneOf(r)).filter(left).map(k => h('small.muted', `${laneName(k)}: ${left(k)}`)), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
     items: r => [{ label: 'Open the usage page', run: () => openPage('usage') }, { label: 'What fills this chat’s context', run: () => contextView(r.id) }] },
-  agents: { hint: 'see, send and stop subagents', run: r => openAgents(r.id) },
-  agent: { hint: 'send one now: /agent then the job', arg: true, run: async (r, text) => { if (text) await api(`sessions/${r.id}/agents`, { jobs: [{ task: text }] }); openAgents(r.id); if (!text) emit('sendagents', r.id); } },
+  agents: { ...FOLDER, hint: 'see, send and stop subagents', run: r => openAgents(r.id) },
+  agent: { ...FOLDER, hint: 'send one now: /agent then the job', arg: true, run: async (r, text) => { if (text) await api(`sessions/${r.id}/agents`, { jobs: [{ task: text }] }); openAgents(r.id); if (!text) emit('sendagents', r.id); } },
   parallel: { hint: 'branch this chat and carry on in both', run: r => parallel(r.id) },
   mode: { hint: 'what Claude may do without asking', items: modes },
   account: { hint: 'its own chats, tabs and settings', items: r => [...(isClaude(r) ? accounts().map(a => ({ label: a.name, on: a.id === S.settings.account, run: () => useAccount(a.id) })) : loginItems(r)), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
-  tools: { hint: 'lean or all tools', items: r => [{ label: 'Lean', hint: 'about 10,000 fewer tokens at the start', on: !!r.lean, run: () => set(r, 'lean', true) }, { label: 'All', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set(r, 'lean', false) }] },
+  tools: { ...FOLDER, hint: 'lean or all tools', items: r => [{ label: 'Lean', hint: 'about 10,000 fewer tokens at the start', on: !!r.lean, run: () => set(r, 'lean', true) }, { label: 'All', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set(r, 'lean', false) }] },
   reach: { hint: 'read YouTube captions in this chat', items: reaches },
   theme: { hint: 'change the look', items: () => S.themes.map(t => ({ label: parse(t.text).name || t.id, on: t.id === S.settings.theme, run: () => pick(t.id) })) },
   context: { hint: 'what fills the context', run: r => contextView(r.id) },
