@@ -685,6 +685,23 @@ def test_escape_leaves_a_working_chat_alone_and_the_stop_button_ends_it(app, pag
     assert [x for x in g.evaluate("window.sent") if "interrupt" in x]
 
 
+def test_escape_leaves_the_message_box_and_keeps_what_was_typed(app, page):
+    g = page(app.chat())
+    box, inside = g.locator(".composer textarea"), "() => document.activeElement.matches('.composer textarea')"
+    box.fill("a draft")
+    assert g.evaluate(inside)
+    g.keyboard.press("Escape")
+    assert not g.evaluate(inside) and box.input_value() == "a draft"
+    g.keyboard.press("i")
+    assert g.evaluate(inside) and box.input_value() == "a draft"
+    box.fill("/")
+    g.locator(".suggest button").first.wait_for()
+    g.keyboard.press("Escape")
+    assert g.evaluate(inside) and not g.locator(".suggest").is_visible()
+    g.keyboard.press("Escape")
+    assert not g.evaluate(inside)
+
+
 def test_slash_menu_and_the_list_of_commands(app, page):
     sid = app.chat()
     g = page(sid, phone=True)
