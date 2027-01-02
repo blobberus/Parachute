@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 125. Keep tablet chats in place while the keyboard changes size (2027-01-02)
+Ignore unusably small viewport readings during keyboard transitions so the status row stays below the chat. Reload the page to use it.
+- Files: `web/js/touch.js`, `tests/test_run_panel.py`
+- Check: `test_tablet_keyboard_keeps_chat_above_status` in `tests/test_run_panel.py`
+- Commits: `eaf65a1`
+
 ### 124. Order usage bars from shortest interval to longest (2027-01-02)
 Plan limit bars across all providers (Claude, ChatGPT, Gemini) are sorted from the shortest window at the top (e.g. 5-hour) to the longest at the bottom (e.g. Weekly), with unscoped limits before model-scoped ones of the same window. Reload the page to use it.
 - Files: `web/js/store.js`, `tests/test_run_panel.py`
