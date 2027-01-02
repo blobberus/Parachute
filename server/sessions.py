@@ -1271,7 +1271,8 @@ class Manager:
                 self.db.all("select * from sessions where archived=0 and account=? order by pinned desc, updated desc limit 200", a["id"])]
 
     def push_session(self, sid):
-        self.hub.send(ch="row", row=self.view(sid))
+        if self.db.one("select 1 from sessions where id=?", sid):        # its program can end just after the chat was deleted
+            self.hub.send(ch="row", row=self.view(sid))
 
     def tell(self, sid, kind, text):
         if kind == "done" and not self.hub.looking(sid):
