@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 122. Host local GGUF models in text chats (2027-01-02)
+Restart the server and reload the page when active work permits. Settings > Local models offers an optional verified Windows x64 CPU engine download and opens the empty models folder. Add single-file GGUF models and refresh. Ctrl+Shift+M switches between local and subscription models. Only sending a message starts inference. A memory check blocks unsafe loads, the composer border shows load progress and Usage shows output tokens by model. Local turns stay out of automatic subscription handoffs.
+- Files: `CLAUDE.md`, `server/app.py`, `server/config.py`, `server/db.py`, `server/local_chat.py`, `server/local_models.py`, `server/local_setup.py`, `server/providers.py`, `server/recall.py`, `server/runs.py`, `server/sessions.py`, `tests/test_local_models.py`, `tests/test_local_picker.py`, `tests/test_local_settings.py`, `tests/test_providers.py`, `web/css/app.css`, `web/index.html`, `web/js/chat.js`, `web/js/explorer.js`, `web/js/keys.js`, `web/js/local.js`, `web/js/main.js`, `web/js/panels.js`, `web/js/providers.js`, `web/js/slash.js`, `web/js/theme.js`
+- Check: `local_catalog` in `server/app.py`; `drawLoad` in `web/js/local.js`
+- Commits: `bf5d8e9`, `72c37ca`, `9f3abad`
+
 ### 121. Ask about high usage before a red team starts (2027-01-02)
 At approval, Parachute checks the accounts for the overseer, both sides and any fresh jury. At 90% or more it asks whether to change models, start anyway or cancel the start. Reload the page to use it.
 - Files: `web/js/runs.js`, `web/js/runpanel.js`, `tests/test_run_panel.py`
