@@ -35,7 +35,7 @@ def main(out):
         if not name or name.startswith(SKIP):
             continue
         data = git("show", f"HEAD:{name}")
-        if name == "CLAUDE.md":                                  # the owner's own commit goal is not for others
+        if name == "AGENTS.md":                                  # the owner's own commit goal is not for others
             data = re.sub(rb" The owner's goal is [^\n]*", b"", data)
         if name.endswith((".cmd", ".ps1")):
             data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")

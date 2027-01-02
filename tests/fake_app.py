@@ -1,5 +1,5 @@
 """The whole app with made-up agents, for trying the page in a browser: no tokens are spent and no real data is touched.
-python tests/fake_app.py with PARACHUTE_DATA, PARACHUTE_PORT and PARACHUTE_PROJECTS set, as for any second copy (see CLAUDE.md).
+python tests/fake_app.py with PARACHUTE_DATA, PARACHUTE_PORT and PARACHUTE_PROJECTS set, as for any second copy (see AGENTS.md).
 What the agents say is in DATA/log.script, see `scripted` in fake_provider.py."""
 import asyncio
 import os

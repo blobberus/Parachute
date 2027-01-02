@@ -108,7 +108,7 @@ name and a description drops down: what it does, when to raise or lower it, the 
 how much memory the model needs as it is set. **Add graphics card support** on the same page adds Vulkan to the engine (31 MB, NVIDIA, AMD and
 Intel); models then use as much of the card as fits. A chat shows a local model's thinking, and says why a reply was cut off.
 Models nobody edits answer as before. Restart when active sessions are finished.
-- Files: `server/local_tuning.py`, `server/local_models.py`, `server/local_setup.py`, `server/local_chat.py`, `server/sessions.py`, `server/app.py`, `web/js/tune.js`, `web/js/panels.js`, `web/css/app.css`, `web/index.html`, `tests/test_local_models.py`, `tests/test_local_settings.py`, `CLAUDE.md`
+- Files: `server/local_tuning.py`, `server/local_models.py`, `server/local_setup.py`, `server/local_chat.py`, `server/sessions.py`, `server/app.py`, `web/js/tune.js`, `web/js/panels.js`, `web/css/app.css`, `web/index.html`, `tests/test_local_models.py`, `tests/test_local_settings.py`, `AGENTS.md`
 - Check: `def sheet` in `server/local_tuning.py`; `export function tuner` in `web/js/tune.js`
 - Commits: `2a7bf15` `f055f6f`
 
@@ -123,7 +123,7 @@ taken), a screen, a page, a folder and an @. Any menu entry can have one: `icon`
 `/commands` lists every command Parachute answers itself. Press one to type it in the chat. `/redteam` and `/swarm` were below the part of
 the `/` menu that a phone shows without scrolling, and now come third and fourth. A command that does not work in the chat, such as
 `/redteam` in one without a folder, says why when it is typed. Reload the page.
-- Files: `web/js/slash.js`, `web/js/help.js`, `web/js/palette.js`, `tests/test_run_panel.py`, `README.md`, `CLAUDE.md`
+- Files: `web/js/slash.js`, `web/js/help.js`, `web/js/palette.js`, `tests/test_run_panel.py`, `README.md`, `AGENTS.md`
 - Check: `commands: {` in `web/js/slash.js`; `on('commands'` in `web/js/help.js`
 - Commit: `5be7d67`
 
@@ -146,7 +146,7 @@ The app opens about 0.7 s sooner when its server is not running yet. An open age
 and the list of files a chat made come sooner. Settings, Chats shows again when a chat compacts by itself, which had failed since
 number 131. From here on each feature is a version, Alpha 0.1, 0.2 and so on, and Settings, Updates shows the one that runs.
 Close Parachute and open it again when active sessions are finished.
-- Files: `desktop.py`, `server/app.py`, `server/gitops.py`, `server/limits.py`, `server/made.py`, `server/update.py`, `web/js/update.js`, `tests/test_speed.py`, `tests/test_update.py`, `tests/test_updates.py`, `CLAUDE.md`
+- Files: `desktop.py`, `server/app.py`, `server/gitops.py`, `server/limits.py`, `server/made.py`, `server/update.py`, `web/js/update.js`, `tests/test_speed.py`, `tests/test_update.py`, `tests/test_updates.py`, `AGENTS.md`
 - Check: `create_connection` in `desktop.py`; `def newest` in `server/update.py`
 - Commits: `5a2b9dc` `b670afc` `3ddf389` `9fcfb20` `7fcdab8` `6c9960f` `ab7bd9e`
 
@@ -163,7 +163,7 @@ Since accounts share their devices (131), a computer that two accounts had each 
 the entry whose key no longer worked: an empty page with "That computer has unpaired this one". Each computer is now listed once and uses
 whichever key still works. One that has really unpaired this one is skipped and marked in Settings, Devices until it is connected
 again. Restart when active sessions are finished, on the computer where Ctrl+D is pressed.
-- Files: `server/peers.py`, `web/js/devices.js`, `tests/test_devices.py`, `tests/test_run_panel.py`, `CLAUDE.md`
+- Files: `server/peers.py`, `web/js/devices.js`, `tests/test_devices.py`, `tests/test_run_panel.py`, `AGENTS.md`
 - Check: `def spare` in `server/peers.py`; `const pairing` in `web/js/devices.js`
 - Commit: `5ddd2b4`
 
@@ -181,7 +181,7 @@ chat on screen, also during a reply, and new chats start on it. Every paired dev
 its own with its limits. The usage page can show chosen plans only, has a 24 hour view, and tells the cost and tokens of the
 bar under the pointer or the one clicked. Limits are shown at once and each follows as it is read: every 30 seconds while a
 chat works, every 2 minutes otherwise. A window that has ended goes back to 0% by itself. Restart when active sessions are finished.
-- Files: `server/app.py`, `server/config.py`, `server/db.py`, `server/hub.py`, `server/limits.py`, `server/notify.py`, `server/peers.py`, `server/phone.py`, `server/providers.py`, `server/runs.py`, `server/sessions.py`, `server/window.py`, `web/css/app.css`, `web/js/asks.js`, `web/js/chat.js`, `web/js/clean.js`, `web/js/devices.js`, `web/js/explorer.js`, `web/js/layout.js`, `web/js/local.js`, `web/js/main.js`, `web/js/notify.js`, `web/js/palette.js`, `web/js/panels.js`, `web/js/providers.js`, `web/js/slash.js`, `web/js/store.js`, `README.md`, `CLAUDE.md`
+- Files: `server/app.py`, `server/config.py`, `server/db.py`, `server/hub.py`, `server/limits.py`, `server/notify.py`, `server/peers.py`, `server/phone.py`, `server/providers.py`, `server/runs.py`, `server/sessions.py`, `server/window.py`, `web/css/app.css`, `web/js/asks.js`, `web/js/chat.js`, `web/js/clean.js`, `web/js/devices.js`, `web/js/explorer.js`, `web/js/layout.js`, `web/js/local.js`, `web/js/main.js`, `web/js/notify.js`, `web/js/palette.js`, `web/js/panels.js`, `web/js/providers.js`, `web/js/slash.js`, `web/js/store.js`, `README.md`, `AGENTS.md`
 - Check: `pickAccount` in `web/js/chat.js`; `def soon` in `server/limits.py`; `bartell` in `web/js/panels.js`
 - Commit: `1961cb1`
 
@@ -189,7 +189,7 @@ chat works, every 2 minutes otherwise. A window that has ended goes back to 0% b
 The notice that asked for a restart whenever new code arrived is gone. **Update** in Settings, Updates first says how many chats
 are working and what a restart interrupts, then updates and restarts by itself. After an update by an agent or a pull, the same
 page offers the restart. Reload the page to use it.
-- Files: `web/js/update.js`, `web/js/notify.js`, `web/js/store.js`, `tests/test_run_panel.py`, `CLAUDE.md`
+- Files: `web/js/update.js`, `web/js/notify.js`, `web/js/store.js`, `tests/test_run_panel.py`, `AGENTS.md`
 - Check: `const warn` in `web/js/update.js`
 - Commit: `929cd91`
 
@@ -198,7 +198,7 @@ Their turns now have a cost on the Usage page, in the sidebar, in the status bar
 list prices. The prices are read from models.dev once a day, only on a computer that uses one of the two, and earlier turns
 without a cost are filled in at the next start. Gemini's input was counted as 0 and its thinking twice: new turns are
 right, earlier ones keep those counts. Restart when active sessions are finished.
-- Files: `server/rates.py`, `server/acp.py`, `server/app.py`, `server/bridge.py`, `server/sessions.py`, `web/js/explorer.js`, `web/js/main.js`, `web/js/panels.js`, `tests/fake_provider.py`, `tests/test_providers.py`, `tests/test_rates.py`, `CLAUDE.md`
+- Files: `server/rates.py`, `server/acp.py`, `server/app.py`, `server/bridge.py`, `server/sessions.py`, `web/js/explorer.js`, `web/js/main.js`, `web/js/panels.js`, `tests/fake_provider.py`, `tests/test_providers.py`, `tests/test_rates.py`, `AGENTS.md`
 - Check: `LISTED` in `server/rates.py`
 - Commits: `437b214` `3a58f8a`
 
@@ -206,7 +206,7 @@ right, earlier ones keep those counts. Restart when active sessions are finished
 Google's program writes "Individual quota reached ... Resets in 4h11m30s" as an ordinary reply and reports no error, so
 Parachute did not see a limit. Now the chat shows **Continue with...**, goes on by itself with the provider set under
 **At a usage limit, go on with**, or with autocontinue waits for the time in the notice. Restart when active sessions are finished.
-- Files: `server/acp.py`, `tests/fake_provider.py`, `tests/test_providers.py`, `CLAUDE.md`
+- Files: `server/acp.py`, `tests/fake_provider.py`, `tests/test_providers.py`, `AGENTS.md`
 - Check: `SPENT` in `server/acp.py`
 - Commit: `3d42d7a`
 
@@ -214,7 +214,7 @@ Parachute did not see a limit. Now the chat shows **Continue with...**, goes on 
 ChatGPT's asynchronous questions stay clickable while work continues and after it finishes. Gemini and local
 replies ending in a question followed by two to six short list choices also offer a card. Pick an option or
 type your own answer. Claude keeps its native questions. Restart after active sessions finish.
-- Files: `CLAUDE.md`, `server/app.py`, `server/bridge.py`, `server/codex.py`, `server/providers.py`, `server/sessions.py`, `tests/fake_provider.py`, `tests/test_providers.py`
+- Files: `AGENTS.md`, `server/app.py`, `server/bridge.py`, `server/codex.py`, `server/providers.py`, `server/sessions.py`, `tests/fake_provider.py`, `tests/test_providers.py`
 - Check: `async_questions` in `server/codex.py`; `choice_question` in `server/sessions.py`
 - Commits: `dd8b743` `2717a0a`
 
@@ -222,7 +222,7 @@ type your own answer. Claude keeps its native questions. Restart after active se
 Select an agent to see its function and current work, or a link to read short message summaries. Ask orchestrator
 opens a side question about the current map in chats, red teams and swarms. Local models lack side questions.
 Restart Parachute when active sessions are finished.
-- Files: `CLAUDE.md`, `server/agents.py`, `server/app.py`, `server/ask.py`, `tests/fake_provider.py`, `tests/test_agents.py`, `tests/test_run_panel.py`, `web/css/app.css`, `web/js/agents.js`, `web/js/runs.js`
+- Files: `AGENTS.md`, `server/agents.py`, `server/app.py`, `server/ask.py`, `tests/fake_provider.py`, `tests/test_agents.py`, `tests/test_run_panel.py`, `web/css/app.css`, `web/js/agents.js`, `web/js/runs.js`
 - Check: `orchestratorAsk` in `web/js/agents.js` and `web/js/runs.js`; `live_agent_state` in `server/app.py`
 - Commits: `dd8b743` `1f6f8db`
 
@@ -240,13 +240,13 @@ Plan limit bars across all providers (Claude, ChatGPT, Gemini) are sorted from t
 
 ### 123. Minimize the sidebar usage box to one bar (2027-01-02)
 A toggle (`▾` / `▸`) in the sidebar's usage box collapses it to the single most relevant limit bar (matching the active chat's model when scoped, preferring active limits with the highest usage, and breaking ties in favor of the first limit). The choice is remembered per device. Reload the page to use it.
-- Files: `web/js/providers.js`, `web/js/explorer.js`, `web/css/app.css`, `tests/test_run_panel.py`, `CLAUDE.md`
+- Files: `web/js/providers.js`, `web/js/explorer.js`, `web/css/app.css`, `tests/test_run_panel.py`, `AGENTS.md`
 - Check: `export function topLimit` in `web/js/providers.js`; `use-mini` in `web/js/explorer.js`
 - Commit: `60d61bb`
 
 ### 122. Host local GGUF models in text chats (2027-01-02)
 Restart the server and reload the page when active work permits. Settings > Local models offers an optional verified Windows x64 CPU engine download and opens the empty models folder. Add single-file GGUF models and refresh. Ctrl+Shift+M switches between local and subscription models. Only sending a message starts inference. A memory check blocks unsafe loads, the composer border shows load progress and Usage shows output tokens by model. Local turns stay out of automatic subscription handoffs.
-- Files: `CLAUDE.md`, `server/app.py`, `server/config.py`, `server/db.py`, `server/local_chat.py`, `server/local_models.py`, `server/local_setup.py`, `server/providers.py`, `server/recall.py`, `server/runs.py`, `server/sessions.py`, `tests/test_local_models.py`, `tests/test_local_picker.py`, `tests/test_local_settings.py`, `tests/test_providers.py`, `web/css/app.css`, `web/index.html`, `web/js/chat.js`, `web/js/explorer.js`, `web/js/keys.js`, `web/js/local.js`, `web/js/main.js`, `web/js/panels.js`, `web/js/providers.js`, `web/js/slash.js`, `web/js/theme.js`
+- Files: `AGENTS.md`, `server/app.py`, `server/config.py`, `server/db.py`, `server/local_chat.py`, `server/local_models.py`, `server/local_setup.py`, `server/providers.py`, `server/recall.py`, `server/runs.py`, `server/sessions.py`, `tests/test_local_models.py`, `tests/test_local_picker.py`, `tests/test_local_settings.py`, `tests/test_providers.py`, `web/css/app.css`, `web/index.html`, `web/js/chat.js`, `web/js/explorer.js`, `web/js/keys.js`, `web/js/local.js`, `web/js/main.js`, `web/js/panels.js`, `web/js/providers.js`, `web/js/slash.js`, `web/js/theme.js`
 - Check: `local_catalog` in `server/app.py`; `drawLoad` in `web/js/local.js`
 - Commits: `bf5d8e9`, `72c37ca`, `9f3abad`
 
@@ -264,43 +264,43 @@ New user-started red teams show the full request above the plan alongside earlie
 
 ### 119. Red teams and swarms happen in the chat that asked for them (2027-01-01)
 The plan used to open in a tab of its own, so a run that waited for approval looked as if nothing had happened. Now a panel in the chat says "Ready to start — awaiting your approval", shows the plan with **Start investigation**, **Edit plan** and **Cancel**, then follows each agent and claim, and ends with the verdict, its evidence, the disagreements and what is uncertain. It tells working, waiting, paused, stalled, failed, cancelled and completed apart and offers what fits: pause, resume, retry, stop. A line above the message box leads back to it when it is scrolled away, the sidebar marks chats whose plan waits, and a notice says when one is ready. Runs from before are there too. The large view is still in the panel's menu. Agents' prompts are folded and their JSON is shown as text. Reload the window after updating; restart Parachute to also edit a plan without starting it, and for the sidebar mark and the stalled sign.
-- Files: `server/runs.py`, `server/app.py`, `server/sessions.py`, `web/js/runpanel.js`, `web/js/told.js`, `web/js/runs.js`, `web/js/chat.js`, `web/js/asks.js`, `web/js/explorer.js`, `web/js/notify.js`, `web/js/remote.js`, `web/js/slash.js`, `web/index.html`, `web/css/app.css`, `tests/fake_app.py`, `tests/fake_provider.py`, `tests/test_run_panel.py`, `tests/test_runs.py`, `README.md`, `CLAUDE.md`
+- Files: `server/runs.py`, `server/app.py`, `server/sessions.py`, `web/js/runpanel.js`, `web/js/told.js`, `web/js/runs.js`, `web/js/chat.js`, `web/js/asks.js`, `web/js/explorer.js`, `web/js/notify.js`, `web/js/remote.js`, `web/js/slash.js`, `web/index.html`, `web/css/app.css`, `tests/fake_app.py`, `tests/fake_provider.py`, `tests/test_run_panel.py`, `tests/test_runs.py`, `README.md`, `AGENTS.md`
 - Check: `export function chatRuns` in `web/js/runpanel.js`; `STILL` in `server/runs.py`
 - Commits: `5fc635d` `0e291c1` `e92a605` `783ce91`
 
 ### 118. A red team is a graph, and opens from its chat (2027-01-01)
 The card of a red team or swarm in the chat is now a small live map with its state; a click opens the window. A red team reads from the top down: the overseer, the two sides facing each other, the claims of each below it, the jury, the verdict. Each claim shows whether it was disputed or conceded and how the jury ruled, and a click shows its evidence. The plan shows the same map with **Start** right below it, and a click on someone there goes to their settings. `/redteam` or `/swarm` alone returns to the one under way; **New red team** in its menu makes another. Reload the window after updating; no restart is needed.
-- Files: `web/js/runs.js`, `web/js/chat.js`, `web/js/slash.js`, `web/css/app.css`, `tests/test_runs.py`, `README.md`, `CLAUDE.md`
+- Files: `web/js/runs.js`, `web/js/chat.js`, `web/js/slash.js`, `web/css/app.css`, `tests/test_runs.py`, `README.md`, `AGENTS.md`
 - Check: `function drawRed` in `web/js/runs.js`
 - Commits: `b45583a`
 
 ### 117. Claude can take over a chat that another provider began (2027-01-01)
 A chat made for Claude but switched to ChatGPT or Gemini before its first answer could not go back: each message ended in "No conversation found with session ID". Now Claude is given the recorded conversation and goes on from there. This also repairs chats already stuck that way, and chats whose transcript was deleted. Restart Parachute after updating.
-- Files: `server/sessions.py`, `tests/test_providers.py`, `tests/test_runs.py`, `CLAUDE.md`
+- Files: `server/sessions.py`, `tests/test_providers.py`, `tests/test_runs.py`, `AGENTS.md`
 - Check: `def mend` in `server/sessions.py`
 - Commits: `0a20048`
 
 ### 116. Last photo taken, clearer mark-up tools, edges of an iPad (2027-01-01)
 On an iPhone or iPad, **+**, **Attach last photo taken** adds the newest photo. It needs an Apple Shortcut, made once: the menu says how. In the window for marking up a picture the chosen tool is filled and the chosen colour has a ring and a tick. The app starts below the blur that iOS 26 and later draw at the top, and an iPad's status row uses the empty strip at the bottom. To lose the blur and the space kept for it, remove the Home Screen icon and add it again from Safari; that copy may have to be paired again. Restart Parachute after updating.
-- Files: `web/css/app.css`, `web/index.html`, `web/js/pictures.js`, `web/js/util.js`, `server/app.py`, `server/images.py`, `tests/test_lastphoto.py`, `README.md`, `CLAUDE.md`
+- Files: `web/css/app.css`, `web/index.html`, `web/js/pictures.js`, `web/js/util.js`, `server/app.py`, `server/images.py`, `tests/test_lastphoto.py`, `README.md`, `AGENTS.md`
 - Check: `async function lastPhoto` in `web/js/pictures.js`; `PHOTOS = ` in `server/app.py`; `#edge` in `web/css/app.css`
 - Commits: `9527993` `aafa690` `5be0e26`
 
 ### 115. Mark as unread, and opening a chat clears its mark (2027-01-01)
 **Mark as unread** in the menu of a chat (right-click it) puts the full circle in front of it, also at a usage limit. It stays until the chat is opened again or **Mark as read** is pressed. Opening a chat now always takes away the circle of a new reply: before, its history could arrive late and bring the circle back. A question keeps its mark until it is answered, and the red circle of a usage limit stays until the reset. Restart Parachute after updating.
-- Files: `server/app.py`, `server/sessions.py`, `web/js/chat.js`, `web/js/explorer.js`, `web/js/layout.js`, `web/js/main.js`, `tests/test_clear.py`, `CLAUDE.md`
+- Files: `server/app.py`, `server/sessions.py`, `web/js/chat.js`, `web/js/explorer.js`, `web/js/layout.js`, `web/js/main.js`, `tests/test_clear.py`, `AGENTS.md`
 - Check: `Mark as unread` in `web/js/chat.js`; `"unread" in b` in `server/app.py`
 - Commits: `0aa7e0e` `700d8dd`
 
 ### 114. Red teams and swarms (2027-01-01)
 `/redteam` and a question: two agents argue it from opposite sides, each working towards its own proof, and a jury of fresh agents rules on every claim. `/swarm` and a task: two or more agents each build it in a private copy of the folder, Parachute runs the checks of the plan, others review and compare, and **Use this one** puts a version in the folder, uncommitted, or **Keep as a branch** keeps it. Without a text both open a form. An overseer writes the plan, which you can change, along with who takes part, before you press Start. A monitor watches for agents that go in circles and for what you told it to watch, and the run pauses at its token budget. Claude may ask whether to use one; **Suggest red teams and swarms** under Chats in the settings turns that off. Not in chats without a folder or projects with folder limits. Restart Parachute after updating.
-- Files: `CLAUDE.md`, `README.md`, `server/acp.py`, `server/app.py`, `server/ask.py`, `server/bridge.py`, `server/briefs.py`, `server/codex.py`, `server/config.py`, `server/copies.py`, `server/db.py`, `server/peers.py`, `server/providers.py`, `server/runs.py`, `server/sessions.py`, `server/window.py`, `tests/fake_provider.py`, `tests/test_reach.py`, `tests/test_runs.py`, `web/css/app.css`, `web/index.html`, `web/js/agents.js`, `web/js/chat.js`, `web/js/main.js`, `web/js/panels.js`, `web/js/remote.js`, `web/js/runs.js`, `web/js/slash.js`, `web/js/store.js`, `web/js/util.js`
+- Files: `AGENTS.md`, `README.md`, `server/acp.py`, `server/app.py`, `server/ask.py`, `server/bridge.py`, `server/briefs.py`, `server/codex.py`, `server/config.py`, `server/copies.py`, `server/db.py`, `server/peers.py`, `server/providers.py`, `server/runs.py`, `server/sessions.py`, `server/window.py`, `tests/fake_provider.py`, `tests/test_reach.py`, `tests/test_runs.py`, `web/css/app.css`, `web/index.html`, `web/js/agents.js`, `web/js/chat.js`, `web/js/main.js`, `web/js/panels.js`, `web/js/remote.js`, `web/js/runs.js`, `web/js/slash.js`, `web/js/store.js`, `web/js/util.js`
 - Check: `def suggest` in `server/runs.py`; `redteam:` in `web/js/slash.js`
 - Commits: `b6588bf` to `a9ac472`
 
 ### 113. Only wide things scroll sideways on a phone (2027-01-01)
 On a phone or tablet, pages, menus and lists move up and down only. A table, code, a diff, a formula or a row of buttons that is wider than the screen is pulled sideways by itself. Before, Markdown files, notebooks, Git, the form that sends agents and the shortcuts page moved as a whole. Reload the page; no restart is needed.
-- Files: `web/css/app.css`, `web/js/util.js`, `web/js/help.js`, `web/js/panels.js`, `web/js/chat.js`, `CLAUDE.md`
+- Files: `web/css/app.css`, `web/js/util.js`, `web/js/help.js`, `web/js/panels.js`, `web/js/chat.js`, `AGENTS.md`
 - Check: `export const figures` in `web/js/util.js`
 - Commits: `5dbf5d8`
 
@@ -312,7 +312,7 @@ A solid red circle marks a chat at its usage limit. A dotted red ring means it w
 
 ### 111. ChatGPT in projects with folder limits (2027-01-01)
 ChatGPT can continue the conversation in a restricted project using the empty working folder and no local file tools. Claude keeps the permitted folders. Restart Parachute after updating.
-- Files: `server/projects.py`, `server/providers.py`, `server/sessions.py`, `server/window.py`, `web/js/projects.js`, `tests/test_providers.py`, `CLAUDE.md`
+- Files: `server/projects.py`, `server/providers.py`, `server/sessions.py`, `server/window.py`, `web/js/projects.js`, `tests/test_providers.py`, `AGENTS.md`
 - Check: `def restricted` in `server/projects.py`
 - Commits: `524eac5`
 
@@ -724,7 +724,7 @@ With Clear panes on, the sidebar stays opaque on any touch screen, including an 
 ### 53. Delete a project (2026-12-30)
 Delete project, in a project's menu and at the bottom of its page. Its folder goes to the Recycle Bin, linked folders stay,
 its chats are archived. Refused while one of its chats is working.
-- Files: `server/app.py`, `web/js/projects.js`, `web/css/app.css`, `tests/test_projects.py`, `CLAUDE.md`
+- Files: `server/app.py`, `web/js/projects.js`, `web/css/app.css`, `tests/test_projects.py`, `AGENTS.md`
 - Check: `deleteProject` in `web/js/projects.js`
 - Commits: `e1d6d0a`
 
@@ -960,7 +960,7 @@ In "Choose a folder", Enter presses "Use this folder". A typed path is checked f
 
 ### 19. Update log (2026-12-30)
 This file, so another copy can be brought up to date.
-- Files: `.update`, `tests/test_update.py`, the rule in `CLAUDE.md`
+- Files: `.update`, `tests/test_update.py`, the rule in `AGENTS.md`
 - Commit: the one that added this file
 
 ### 18. Settings and usage per account (2026-12-30)
@@ -1075,7 +1075,7 @@ Parachute runs in its own window, keeps its place, and warns about unsaved files
 ### 1. First version (2026-12-29)
 Chats with approvals, highlight to ask, files side by side, code editor, slides, Word and Excel, Git and GitHub, terminals,
 skills, themes and effects, several accounts, usage counts, the search palette and the phone layout.
-- Files: `server/`, `web/`, `themes/`. The Map in `CLAUDE.md` says which file does what.
+- Files: `server/`, `web/`, `themes/`. The Map in `AGENTS.md` says which file does what.
 - Check: `class Session` in `server/sessions.py`
 - Commits: `ef7a5d5` to `e8d643b`
 

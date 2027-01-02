@@ -251,6 +251,7 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 - An open page never closes its WebSocket. `hang_up` does, or stopping would wait for it.
 
 - Claude Code does not load CLAUDE.md in folders under the system temp folder. Test instructions elsewhere.
+- Claude Code (2.1.277 or later) reads this file only while there is no CLAUDE.md here or in a folder above. Do not add one beside it.
 - pywebview turns off the right-click menu. `allow_notes` turns it on and `main.js` limits it to text.
 - pywebview: reading `win.width` in the closing event deadlocks. `text_select=True` is needed for highlighting.
 - The window and the shortcut must share `APP_ID`, or a pinned button shows Python's icon. Rename the `.ico` if Windows keeps an old one cached.

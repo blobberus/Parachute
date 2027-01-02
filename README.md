@@ -76,4 +76,4 @@ Chats, sign-ins, pictures and settings stay in `%LOCALAPPDATA%\Parachute`, outsi
 
 ## Develop
 
-See [CLAUDE.md](CLAUDE.md).
+See [AGENTS.md](AGENTS.md).
