@@ -71,6 +71,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Highlight questions (Branch, Explain), commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` (`onHighlight` for the keys) |
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
 | LaTeX: what counts as a formula, drawing it | `web/js/math.js`: `lift` takes formulas out before Markdown, `land` puts them back, `dollars` tells money from maths; KaTeX comes from `bootstrap.py` and loads with the first formula |
+| Wide tables and formulas on a phone, pulled sideways | `roomy` in `util.js` and the media query below `.tablewrap` in `app.css`; swipes leave them alone by `taken` in `touch.js` |
 | Pictures and HTML pages named in a reply | `web/js/rich.js` (`enrich`, called by `md` in `util.js`) |
 | Text sizes in replies (`<font size=1>` to 7) | `.md font` in `app.css`; `flat` in `notify.py` takes the tags out |
 | Graphs with sliders (```` ```graph ````) | `web/js/graph.js` (`read` parses, `graph` draws); Claude learns the format in `TOOL` in `server/window.py` |

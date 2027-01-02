@@ -148,15 +148,23 @@ export function highlight(code, lang) {
       : code.length < 20000 && !lang ? hljs.highlightAuto(code).value : null;
   } catch { return null; }
 }
+/** Puts each table in a box that scrolls sideways. `.long` marks the cells app.css lets wrap on a phone; a formula does not count as words. */
+export function roomy(el) {
+  for (const t of el.querySelectorAll('table')) {
+    const w = h('div.tablewrap'); t.replaceWith(w); w.append(t);
+    for (const c of t.querySelectorAll('th, td')) { let n = c.textContent.trim().length; for (const x of c.querySelectorAll('.tex')) n -= x.textContent.length; c.classList.toggle('long', n > 24); }
+  }
+}
 /** Renders Markdown into `el`. All HTML passes through DOMPurify. `fix` maps relative image links. `paths` is given for Claude's words:
  *  true links the file names in them, false is a chat on another computer. */
 export function md(el, text, { fix, live, cwd, paths } = {}) {
   if (live) text = text.replace(/<\/?(?:[a-z][^<>\n]{0,24})?$/i, '');          // a tag still being written
+  const wide = '.tablewrap, .tex.block, pre', at = live ? [...el.querySelectorAll(wide)].map(e => e.scrollLeft) : [];    // a reply being written is drawn anew: keep how far each was pulled
   const math = lift(text, { loose: paths != null, live });
   el.innerHTML = DOMPurify.sanitize(marked.parse(math.text), { FORBID_TAGS: ['style', 'form', 'iframe'], FORBID_ATTR: ['style'] });
   land(el, math.list); fileLinks(el, { cwd, paths });
   enrich(el, { fix, live, cwd, far: paths === false });
-  for (const t of el.querySelectorAll('table')) { const w = h('div.tablewrap'); t.replaceWith(w); w.append(t); }
+  roomy(el); if (at.some(Boolean)) el.querySelectorAll(wide).forEach((e, i) => { if (at[i]) e.scrollLeft = at[i]; });
   if (!live) for (const c of el.querySelectorAll('pre > code')) {
     const lang = (c.className.match(/language-([\w+#-]+)/) || [])[1], src = c.textContent;
     const html = highlight(src, lang);

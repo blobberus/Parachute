@@ -12,7 +12,7 @@ const taken = el => { if (el.closest('.xterm, .monaco-editor, canvas, input, .gr
 addEventListener('touchstart', e => {
   if (from?.on) settle(false); from = null; if (!touch.matches || e.touches.length !== 1 || document.querySelector('dialog[open], .menu')) return;
   const { clientX: x, clientY: y } = e.touches[0], edge = x <= EDGE;
-  const job = drawer() && isOpen() ? 'close' : mobile.matches && e.target.closest('.htitle') ? 'turn' : mobile.matches && x >= innerWidth - EDGE ? 'next' : !sideOpen() && (edge || drawer()) ? 'open' : '';
+  const job = drawer() && isOpen() ? 'close' : mobile.matches && e.target.closest('.htitle') ? 'turn' : mobile.matches && x >= innerWidth - EDGE && !(e.target.closest('.md') && taken(e.target)) ? 'next' : !sideOpen() && (edge || drawer()) ? 'open' : '';
   from = { x, y, job, edge, el: e.target, t: performance.now(), at: x, v: 0 };
   // In a Safari tab the edges also mean "back" and "forward". Taking the touch here keeps that from leaving the app.
   if (!alone && (job === 'open' && x < 16 || job === 'next' && x > innerWidth - 16) && !e.target.closest('button, a, input, textarea')) e.preventDefault();

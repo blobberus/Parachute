@@ -1,5 +1,5 @@
 // Opens any file in the form that suits it, beside whatever else is open.
-import { h, api, q, ib, icon, md, menu, dialog, toast, guard, size, base, touch, put, fileLinks, every, rawUrl } from './util.js';
+import { h, api, q, ib, icon, md, roomy, menu, dialog, toast, guard, size, base, touch, put, fileLinks, every, rawUrl } from './util.js';
 import { save as keep, afar } from './files.js';
 import { S, on, emit } from './store.js';
 import * as L from './layout.js';
@@ -48,7 +48,7 @@ L.register('file', { icon: 'file', open(tab, el) {
     else if (f.kind === 'image') { const i = h('img', { src: f.raw, alt: f.name, onclick: () => body.classList.toggle('full') }); i.onload = () => bar.querySelector('.path').append(`  ${i.naturalWidth}×${i.naturalHeight}`); body.append(i); }
     else if (f.kind === 'video' || f.kind === 'audio') body.append(h(f.kind, { src: f.raw, controls: true }));
     else if (f.kind === 'slides') sub = await slidesView(body, f, tab);
-    else if (f.kind === 'doc') { const d = await api('office?' + q({ path: f.path })); const a = h('article.md.doc'); a.innerHTML = DOMPurify.sanitize(d.html); fileLinks(a, { cwd: up(f.path) }); body.append(doc(a)); }
+    else if (f.kind === 'doc') { const d = await api('office?' + q({ path: f.path })); const a = h('article.md.doc'); a.innerHTML = DOMPurify.sanitize(d.html); roomy(a); fileLinks(a, { cwd: up(f.path) }); body.append(doc(a)); }
     else if (f.kind === 'sheet') { const d = await api('office?' + q({ path: f.path })); sheets(doc(body), d.sheets); }
     else if (f.kind === 'table') sheets(doc(body), [{ name: f.name, rows: csv(f.text, f.name.endsWith('.tsv') ? '\t' : ',') }]);
     else if (f.kind === 'notebook') { doc(notebook(body, f.text)); body.dataset.cwd = up(f.path); }

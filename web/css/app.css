@@ -140,6 +140,13 @@ pre { margin: 0; background: var(--raised); border-radius: var(--r2); padding: 8
 .graph.empty :is(.gstage, .gread) { display: none; }
 dialog.gfull { width: calc(100vw - 16px); max-width: none; height: calc(100dvh - 16px); max-height: none; padding: 6px; } .gfull .graph { display: flex; flex-direction: column; margin: 0; border: 0; height: 100%; min-height: 0; overflow: auto; } .gfull .gstage { flex: 1; min-height: 200px; height: auto; } .gfull canvas { touch-action: none; }
 .tablewrap { overflow-x: auto; } .md table, .plain { border-collapse: collapse; } .md th, .md td { padding: 4px 14px 4px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; } .md th { color: var(--accent-text); }
+/* On a phone or tablet wide things keep their width and are pulled sideways: short cells stay on one line, long ones wrap at a readable width.
+   A line with a formula in it scrolls as a whole, since a scrolling box around the formula alone would lose its baseline. */
+@media (max-width: 700px), (pointer: coarse) {
+  .md :is(th, td) { white-space: nowrap; } .md :is(th, td).long { white-space: normal; min-width: 24ch; overflow-wrap: anywhere; } .md :is(th, td):not(.long) code { white-space: nowrap; }
+  .md :is(p, h1, h2, h3, h4):has(.tex:not(.block)), .md :is(ul, ol):has(> li > .tex:not(.block)) { overflow: auto hidden; }
+  .tex.block .katex-display:has(.katex-tag) { width: max-content; min-width: 100%; } .tex.block .katex-html:has(> .katex-tag) { padding-right: 3.5em; }
+}
 .hljs-comment, .hljs-quote { color: var(--muted); font-style: italic; } .hljs-keyword, .hljs-selector-tag, .hljs-tag, .hljs-name { color: var(--pink); } .hljs-string, .hljs-addition, .hljs-regexp { color: var(--green); } .hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute { color: var(--yellow); } .hljs-title, .hljs-section, .hljs-function { color: var(--blue); } .hljs-built_in, .hljs-type, .hljs-meta, .hljs-variable { color: var(--teal); } .hljs-deletion { color: var(--red); }
 .diff { padding: 8px 0; } .diff span { display: block; padding: 0 10px; white-space: pre; width: max-content; min-width: 100%; } .diff .add { background: var(--add-bg); } .diff .del { background: var(--del-bg); } .diff .hunk { color: var(--blue); } .diff .fileh { color: var(--accent-text); font-weight: 700; }
 
