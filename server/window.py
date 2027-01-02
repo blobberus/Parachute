@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from . import notify, projects, reach
+from . import notify, projects, reach, runs
 from .config import NAMES, THEMES, USER_THEMES
 from .files import norm
 
@@ -182,18 +182,26 @@ def call(s, a):
 
 
 def tools(s):
-    return [TOOL] if s.reach() == "off" else [TOOL, reach.TOOL]
+    """What a chat is given. An agent of a run gets none: it has nobody to show a window to."""
+    row = s.row
+    if row.get("run"):
+        return []
+    offer = s.m.db.get("offer_runs", row["account"]) and not projects.is_plain(row["cwd"]) and not projects.restricted(row["cwd"])
+    return [TOOL, *([reach.TOOL] if s.reach() != "off" else []), *([runs.TOOL] if offer else [])]
 
 
 def slow(msg):
     """Whether an answer takes a while, or a click of the user: then `later` gives it."""
-    return msg.get("method") == "tools/call" and "id" in msg and (msg.get("params") or {}).get("name") == reach.NAME
+    return msg.get("method") == "tools/call" and "id" in msg and (msg.get("params") or {}).get("name") in LATER
+
+
+LATER = {reach.NAME: reach.run, runs.NAME: runs.suggest}
 
 
 async def later(s, msg):
     try:
-        r = {"content": [{"type": "text", "text": await reach.run(s, msg["params"].get("arguments") or {})}]}
-    except (ValueError, TypeError, OSError) as e:
+        r = {"content": [{"type": "text", "text": await LATER[msg["params"]["name"]](s, msg["params"].get("arguments") or {})}]}
+    except (ValueError, TypeError, KeyError, OSError) as e:
         r = {"content": [{"type": "text", "text": str(e)}], "isError": True}
     return {"jsonrpc": "2.0", "id": msg["id"], "result": r}
 

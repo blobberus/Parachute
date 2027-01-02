@@ -32,6 +32,7 @@ create table if not exists queue(id integer primary key autoincrement, sid text,
 create table if not exists devices(hash text primary key, name text, created real, seen real);
 create table if not exists peers(
   id text primary key, name text, url text, token text, account text, added real);
+create table if not exists runs(id text primary key, chat text, kind text, created real, body text);
 """
 
 
@@ -71,6 +72,8 @@ class Store:
             self.run("alter table sessions add column claude_id text default ''")     # its transcript's name, '' for the chat's own id
             self.run("alter table sessions add column cleared text default ''")       # what /clear set aside, as JSON, see Manager.clear
             self.run("alter table sessions add column unseen integer default 0")      # it replied while nobody looked
+        if "run" not in have:
+            self.run("alter table sessions add column run text default ''")           # the red team or swarm it is an agent of, see runs.py
         if "role" not in {r["name"] for r in self.all("pragma table_info(devices)")}:
             self.run("alter table devices add column role text default 'full'")       # full, or view: only looks at chats
             self.run("alter table devices add column account text default ''")        # the one it belongs to, '' for this computer

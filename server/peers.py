@@ -82,7 +82,7 @@ async def news(req):
     if ver and not late():                       # a chat just opened there may already be behind
         await hub.wait(me, ver, HOLD)
     changed, now = hub.news(me, ver), hub.ver
-    rows = m.views() if changed is None else [m.view(s) for s in changed if m.listed(s, me)]
+    rows = [r for r in m.views() if not r["run"]] if changed is None else [m.view(s) for s in changed if m.listed(s, me)]
     out = {"ver": now, "control": bool(m.db.get("peer_control")), "all": changed is None, "chats": [brief(r) for r in rows], "events": late(),
            "gone": [s for s in changed or () if not m.listed(s, me)]}
     return web.json_response(out)

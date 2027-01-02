@@ -25,7 +25,32 @@ def full():
     return os.path.exists(log + "." + who + ".full")
 
 
+halt = threading.Event()
+
+
+def scripted(text):
+    """LOG.script is a list of [words in the message, answer, files to write, seconds to take]; the first that fits is used."""
+    if not os.path.exists(log + ".script"):
+        return None
+    for want, say, files, wait in json.load(open(log + ".script", encoding="utf-8")):
+        if want in text:
+            for name, body in files.items():
+                with open(name, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(body)
+            return None if halt.wait(wait) else say
+    return None
+
+
 def claude(m):
+    if m["type"] == "user" and os.path.exists(log + ".script"):      # so that it can be interrupted
+        halt.clear()
+        return threading.Thread(target=claude_, args=(m,), daemon=True).start()
+    if (m.get("request") or {}).get("subtype") == "interrupt":
+        halt.set()
+    claude_(m)
+
+
+def claude_(m):
     if m["type"] == "control_request":
         out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {
             "models": [{"value": "opus", "displayName": "Opus", "description": "", "supportedEffortLevels": ["low", "high"]}], "commands": [], "agents": [],
@@ -39,7 +64,10 @@ def claude(m):
             out({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": time.time() + 600}})
             out({"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "You've hit your limit"}]}})
             return out({"type": "result", "is_error": True, "result": "You've hit your 5-hour limit", "modelUsage": {}})
-        out({"type": "assistant", "message": {"id": "m", "model": "haiku", "content": [{"type": "text", "text": "claude heard: " + text[-40:]}], "usage": {"input_tokens": 1, "output_tokens": 1}}})
+        said = scripted(text)
+        if said == "FAIL" or halt.is_set():
+            return out({"type": "result", "is_error": True, "result": "It broke", "modelUsage": {}})
+        out({"type": "assistant", "message": {"id": "m", "model": "haiku", "content": [{"type": "text", "text": said or "claude heard: " + text[-40:]}], "usage": {"input_tokens": 1, "output_tokens": 1}}})
         out({"type": "result", "is_error": False, "result": "ok", "modelUsage": {"haiku": {"inputTokens": 1, "outputTokens": 1, "costUSD": 0.01}}})
 
 

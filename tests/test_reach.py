@@ -75,6 +75,7 @@ CALL = {"id": 1, "method": "tools/call", "params": {"name": reach.NAME, "argumen
 def test_off_by_default_and_the_setting_rules(chat):
     assert DEFAULTS["reach"] == "off"
     chat.row["reach"] = "auto"
+    chat.db["offer_runs"] = False
     assert window.tools(chat.s) == [window.TOOL]
     assert "off in this chat" in asyncio.run(window.later(chat.s, CALL))["result"]["content"][0]["text"]
     chat.db["reach"] = "ask"

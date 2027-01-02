@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 
 from . import images as pictures
-from . import projects, providers, reach, recall, saving, window
+from . import projects, providers, reach, recall, runs, saving, window
 from .notify import Notifier, asking, flat
 from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, PLAIN_TOOLS, PORT, SKILL_PLUGIN, UPLOADS, child_env
 
@@ -64,6 +64,11 @@ def discard(paths):
     for p in paths:
         with contextlib.suppress(Exception):
             send2trash(str(p))
+
+
+def transcripts(row):
+    """Every transcript a chat may still go on from: its own, the one since /clear, and the one set aside."""
+    return {row["id"], row["claude_id"], json.loads(row["cleared"] or "{}").get("claude_id")} - {"", None}
 
 
 def clock(t):
@@ -114,6 +119,7 @@ class Session:
         self.rebuilt = []               # what had to be stored again: {cause, tokens}
         self.squeezed = None            # the row before a compaction in this turn
         self.booked = {}                # usage of this process booked outside a turn, which the next result counts again
+        self.offered = False            # Claude suggested a run since the user last wrote
         self.auto = False               # its newest prompt was sent by Claude from another chat
 
     @property
@@ -194,6 +200,8 @@ class Session:
             a += ["--effort", row["effort"]]
         if projects.is_plain(row["cwd"]):                # it cannot write, so instructions for keeping a memory would be 700 tokens for nothing
             a += ["--tools", PLAIN_TOOLS, "--settings", '{"autoMemoryEnabled": false}']
+        elif row["run"]:
+            a += self.m.runs.argv(row)
         elif row["lean"]:
             a += ["--tools", LEAN_TOOLS]
         if (SKILL_PLUGIN / ".claude-plugin" / "plugin.json").exists():
@@ -244,7 +252,7 @@ class Session:
             try:
                 plain = projects.is_plain(row["cwd"])
                 hooks = {"hooks": {"PreToolUse": [{"matcher": projects.LIMITED + "|mcp__.*" * plain, "hookCallbackIds": ["folders"]}]}} \
-                    if plain or projects.is_project(row["cwd"]) else {}
+                    if plain or row["run"] or projects.is_project(row["cwd"]) else {}
                 info = await self.control("initialize", timeout=60, sdkMcpServers=["parachute"], **hooks)
             except (asyncio.TimeoutError, ConnectionError, *([RuntimeError] if lane != "claude" else [])) as e:
                 self.set_status("idle")
@@ -591,11 +599,11 @@ class Session:
         self.write({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": body}})
 
     def folders(self, hook):
-        """Folder access of a project. A failed check blocks the call rather than letting it through."""
+        """Folder access of a project, or of an agent in a run. A failed check blocks the call rather than letting it through."""
         try:
-            home = self.m.config_dir(self.ran_as or self.row["account"])
-            no = projects.plain_limit(hook, (UPLOADS,)) if projects.is_plain(self.row["cwd"]) else \
-                projects.limit(self.row["cwd"], hook, (SKILL_PLUGIN, home / "skills", home / "plugins", UPLOADS))
+            row, home = self.row, self.m.config_dir(self.ran_as or self.row["account"])
+            no = projects.plain_limit(hook, (UPLOADS,)) if projects.is_plain(row["cwd"]) else self.m.runs.fence(row, hook) if row["run"] else \
+                projects.limit(row["cwd"], hook, (SKILL_PLUGIN, home / "skills", home / "plugins", UPLOADS))
         except Exception as e:
             no = "deny", f"Parachute could not check folder access: {e}"
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": no[0],
@@ -612,7 +620,7 @@ class Session:
         if r.get("subtype") == "hook_callback":
             self.respond(rid, self.folders(r["input"]))
             return
-        if r.get("subtype") == "can_use_tool" and r["tool_name"] in (window.NAME, reach.FULL):       # the second asks by itself: consent()
+        if r.get("subtype") == "can_use_tool" and r["tool_name"] in (window.NAME, reach.FULL, runs.FULL):       # the last two ask by themselves: consent()
             self.respond(rid, {"behavior": "allow", "updatedInput": r["input"]})
             return
         if r.get("subtype") != "can_use_tool":
@@ -638,12 +646,12 @@ class Session:
         if self.proc is proc and proc.returncode is None:
             self.respond(rid, {"mcp_response": out})
 
-    async def consent(self, tool, inp):
-        """Asks the user for Parachute itself. Returns "" for yes, else what to tell the model."""
+    async def consent(self, tool, inp, always=({"type": "reach"},)):
+        """Asks the user for Parachute itself. Returns "" for yes, else what to tell the model. `always` are the ways to say yes for good."""
         rid = uuid.uuid4().hex
         fut = self.consents[rid] = asyncio.get_running_loop().create_future()
         self.put_up({"rid": rid, "tool": tool, "input": inp, "description": "", "reason": "", "agent": "", "agent_name": "",
-                     "suggestions": [{"type": "reach"}]})
+                     "suggestions": list(always)})
         return await fut
 
     def consented(self, rid, no):
@@ -708,6 +716,8 @@ class Session:
             self.m.enqueue(self.id, {"text": text, "images": list(images), "refs": list(refs)})
             return
         self.auto = auto
+        if not auto and not by:
+            self.offered = False
         if not self.turn:
             self.halted = False
         try:
@@ -934,6 +944,7 @@ class Manager:
         self.key = secrets.token_urlsafe(24)     # lets the program of a chat reach Parachute's tool, for this run of the server
         self.limits = None                       # set by the app, for autocontinue
         self.writing = None                      # the task that writes summaries
+        self.runs = runs.Runs(self)
 
     def account_dir(self, aid):
         for a in self.db.get("accounts"):
@@ -1061,6 +1072,8 @@ class Manager:
                     o.get("model") or here.get("model") or model, o.get("effort") or here.get("effort") or effort, mode,
                     int(o.get("lean", g("lean"))), int(o.get("autocontinue", g("autocontinue"))), now, now, started, p, login, json.dumps(lanes),
                     o["reach"] if o.get("reach") in reach.MODES else "off" if "reach" in o else g("reach"))
+        if o.get("run"):
+            self.db.update(sid, run=o["run"])
         self.push_session(sid)
         return self.view(sid)
 
@@ -1242,8 +1255,8 @@ class Manager:
         return self.view(new)
 
     def listed(self, sid, account):
-        """Whether an account's list has this chat: not deleted, archived or moved away."""
-        return bool(self.db.one("select 1 x from sessions where id=? and account=? and archived=0", sid, account))
+        """Whether an account's list has this chat: not deleted, archived, moved away or an agent of a run."""
+        return bool(self.db.one("select 1 x from sessions where id=? and account=? and archived=0 and run=''", sid, account))
 
     def view(self, sid):
         return self.dress(self.db.one("select * from sessions where id=?", sid), self.db.totals(sid))
@@ -1265,16 +1278,20 @@ class Manager:
         return row
 
     def views(self):
-        """The newest 200 of each account, so a busy one does not push out the chats of another."""
+        """The newest 200 of each account, so a busy one does not push out the chats of another. The agents of runs come on top: the
+        page does not list them, but shows one that needs an answer."""
         spent, none = self.db.all_totals(), dict.fromkeys(("input", "output", "cache_read", "cache_write", "cost"), 0)
         return [self.dress(r, spent.get(r["id"], none)) for a in self.db.settings()["accounts"] for r in
-                self.db.all("select * from sessions where archived=0 and account=? order by pinned desc, updated desc limit 200", a["id"])]
+                [*self.db.all("select * from sessions where archived=0 and run='' and account=? order by pinned desc, updated desc limit 200", a["id"]),
+                 *self.db.all("select * from sessions where archived=0 and run<>'' and account=? order by updated desc limit 60", a["id"])]]
 
     def push_session(self, sid):
         if self.db.one("select 1 from sessions where id=?", sid):        # its program can end just after the chat was deleted
             self.hub.send(ch="row", row=self.view(sid))
 
     def tell(self, sid, kind, text):
+        if kind == "done" and (self.db.one("select run from sessions where id=?", sid) or {}).get("run"):
+            return                                                   # an agent of a run: the run itself says when it is done
         if kind == "done" and not self.hub.looking(sid):
             self.db.update(sid, unseen=1)
         self.notifier.tell(sid, kind, text)
@@ -1296,7 +1313,7 @@ class Manager:
 
     def summaries_due(self):
         now = time.time()
-        rows = self.db.all("select * from sessions where archived=0 and started=1 and context>=? and cached>?", saving.BIG, now - saving.LATEST)
+        rows = self.db.all("select * from sessions where archived=0 and run='' and started=1 and context>=? and cached>?", saving.BIG, now - saving.LATEST)
         return [r["id"] for r in rows if saving.due(r, now) and self.db.get("summaries", r["account"]) and self.get(r["id"]).quiet]
 
     async def summarise(self):
@@ -1323,5 +1340,23 @@ class Manager:
                 if s.proc and s.proc.returncode is None and s.status == "idle" and not s.agents and time.time() - s.last > limit:
                     await s.stop()
 
+    async def erase(self, sid):
+        """Deletes a chat and what Parachute keeps of it. Usage rows stay, so totals stay true."""
+        await self.get(sid).stop()
+        self.open.pop(sid, None)
+        row = self.db.one("select id, claude_id, cleared from sessions where id=?", sid)
+        self.db.run("delete from events where sid in (?,?)", sid, "cleared:" + sid)
+        self.db.run("delete from queue where sid=?", sid)
+        self.queue.pop(sid, None)
+        self.db.run("delete from sessions where id=?", sid)
+        pictures.forget(sid)
+        recall.forget(sid)
+        shutil.rmtree(FORKS / str(uuid.UUID(sid)), ignore_errors=True)
+        for x in transcripts(row):
+            (KEPT / f"{uuid.UUID(x)}.jsonl").unlink(missing_ok=True)
+        self.hub.send(ch="gone", sid=sid)
+        self.owners.pop(sid, None)
+
     async def close(self):
+        await self.runs.close()
         await asyncio.gather(*(s.stop() for s in self.open.values()), return_exceptions=True)

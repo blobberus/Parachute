@@ -15,6 +15,7 @@ SKILL_PLUGIN = DATA / "skills-plugin"      # passed to claude with --plugin-dir
 DB = DATA / "parachute.db"
 KEPT = DATA / "kept"                        # transcripts of chats whose account was removed
 FORKS = DATA / "forks"                      # transcript copies for parallel chats not yet started
+RUNS = DATA / "runs"                        # copies of a folder for the agents of a run, see copies.py
 UPLOADS = DATA / "uploads"                  # files attached in the chat bar, read by Claude from here
 PLAIN = DATA / "plain"                     # the empty folder of chats without one, see projects.is_plain
 LAUNCH_KEY = DATA / "launch.key"           # lets the desktop shell mint a login code
@@ -41,6 +42,7 @@ DEFAULTS = {
     "keep_running": False,
     "save_tokens": True,                   # new chats are given the rules in saving.py
     "reach": "off",                        # reading YouTube captions, see reach.py: off, or what new chats start with (ask, auto)
+    "offer_runs": True,                    # Claude may suggest a red team or a swarm, see runs.py. The user decides each time
     "summaries": True,                     # write one summary of a big idle chat before its cache expires
     "autocompact": 0,                      # context at which a chat compacts by itself; 0 leaves it to Claude Code
     "notify": {"ask": True, "done": True, "claude": True},     # which kinds of notification to send
@@ -59,7 +61,7 @@ DEFAULTS = {
 
 # Each account keeps its own copy of these. The rest belongs to the computer: folders, pins, the phone link.
 OWN = {"theme", "effects", "pattern", "accent", "colors", "style", "font_size", "model", "effort", "mode", "lean", "autocontinue", "ask_model", "voice_clean",
-       "save_tokens", "reach", "summaries", "autocompact", "provider", "models", "login"}
+       "save_tokens", "reach", "offer_runs", "summaries", "autocompact", "provider", "models", "login"}
 
 # Built-in tools a lean session keeps. Measured on CLI 2.1.358 with many claude.ai connectors, after
 # three short turns: 23k context tokens with these, 33k with the full set, and 48k without

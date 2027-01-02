@@ -17,11 +17,11 @@ from urllib.parse import quote, urlsplit
 from aiohttp import WSMsgType, web
 
 from . import agents, ask, bootstrap, files, gitops, history, images, limits, made, notify, office, peers, phone, projects, providers, reach, recall, skills, slides, update, voice, window
-from .config import (ACCOUNTS, DATA, DEFAULTS, FORKS, KEPT, NO_WINDOW, PLAIN, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
+from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PLAIN, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
 from .phone import WINDOW
-from .sessions import MODES, Manager
+from .sessions import MODES, Manager, transcripts
 from .terminal import Terminals
 
 COOKIE = "parachute"
@@ -436,11 +436,6 @@ async def clear(req):
     return json_out(m.view(sid))
 
 
-def transcripts(row):
-    """Every transcript a chat may still go on from: its own, the one since /clear, and the one set aside."""
-    return {row["id"], row["claude_id"], json.loads(row["cleared"] or "{}").get("claude_id")} - {"", None}
-
-
 @routes.get("/api/history")
 async def past(req):
     m = req.app["mgr"]
@@ -519,19 +514,8 @@ async def edit_session(req):
 @routes.delete("/api/sessions/{id}")
 async def delete_session(req):
     m, sid = req.app["mgr"], req.match_info["id"]
-    await m.get(sid).stop()
-    m.open.pop(sid, None)
-    row = m.db.one("select id, claude_id, cleared from sessions where id=?", sid)
-    m.db.run("delete from events where sid in (?,?)", sid, "cleared:" + sid)     # usage rows stay, so totals stay true
-    m.db.run("delete from queue where sid=?", sid)
-    m.queue.pop(sid, None)
-    m.db.run("delete from sessions where id=?", sid)
-    images.forget(sid)
-    recall.forget(sid)
-    shutil.rmtree(FORKS / str(uuid.UUID(sid)), ignore_errors=True)
-    for x in transcripts(row):
-        (KEPT / f"{uuid.UUID(x)}.jsonl").unlink(missing_ok=True)
-    m.hub.send(ch="gone", sid=sid)
+    await m.runs.forget(sid)
+    await m.erase(sid)
     return json_out({})
 
 
@@ -557,6 +541,47 @@ async def agent_act(req):
     if s.row["title"] == "New session":
         s.m.db.update(s.id, title="Agents: " + " ".join(next(j["task"] for j in b["jobs"] if j["task"].strip()).split())[:50])
     asyncio.ensure_future(s.send(text, now=True))
+    return json_out({})
+
+
+# ---- red teams and swarms ---------------------------------------------------
+def its_run(req):
+    """The run a request names, if it belongs to the account of this device."""
+    r = req.app["mgr"].runs.get(req.match_info["id"])
+    mine(req.app, r.chat)
+    return r
+
+
+@routes.get("/api/sessions/{id}/runs")
+async def run_form(req):
+    return json_out(await req.app["mgr"].runs.form(req.match_info["id"]))
+
+
+@routes.post("/api/sessions/{id}/runs")
+async def new_run(req):
+    b = await req.json()
+    r = req.app["mgr"].runs.new(req.match_info["id"], b.get("kind"), b.get("task"), b.get("options"), str(b.get("folder") or ""))
+    return json_out(r.view())
+
+
+@routes.get("/api/runs/{id}")
+async def one_run(req):
+    return json_out(its_run(req).view())
+
+
+@routes.post("/api/runs/{id}")
+async def act_run(req):
+    return json_out(await req.app["mgr"].runs.act(its_run(req).id, await req.json()))
+
+
+@routes.get("/api/runs/{id}/diff")
+async def run_diff(req):
+    return json_out({"diff": await req.app["mgr"].runs.diff(its_run(req).id, req.query.get("who", ""))})
+
+
+@routes.delete("/api/runs/{id}")
+async def drop_run(req):
+    await req.app["mgr"].runs.drop(its_run(req).id)
     return json_out({})
 
 
@@ -588,7 +613,7 @@ async def context(req):
 async def quick(req):
     b, m = await req.json(), req.app["mgr"]
     kind = b.get("kind", "explain")
-    if kind not in ask.SYSTEM or kind == "clean":
+    if kind not in ask.SYSTEM or kind in ("clean", "monitor"):
         raise ValueError("Unknown kind")
     res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
     await res.prepare(req)
