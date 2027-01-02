@@ -230,8 +230,10 @@ class Gemini(Bridge):
         meta = r.get("_meta") or {}
         u = r.get("usage") or (meta.get("antigravity") or {}).get("turnUsage") or meta.get("turnUsage") or {}
         read = count(u, "cachereadtokens", "cachedreadtokens", "cachedinputtokens", "cachedcontenttokencount")
-        self.spent(self.model or "gemini", count(u, "inputtokens", "prompttokencount") - read, read, 0,
-                   count(u, "outputtokens", "candidatestokencount") + count(u, "thinkingtokens", "thoughttokens", "thoughtstokencount"), self.last.get("window", 0))
+        # Antigravity's input leaves out what came from the cache, and its output has the thinking in it (checked against its own
+        # records). Google's API counts the other way round in both.
+        self.spent(self.model or "gemini", count(u, "inputtokens") or count(u, "prompttokencount") - read, read, 0,
+                   count(u, "outputtokens") or count(u, "candidatestokencount") + count(u, "thoughtstokencount"), self.last.get("window", 0))
         why = {"refusal": "Gemini declined to answer this.", "max_tokens": "The reply reached the length limit."}.get(r.get("stopReason"), "")
         self.finish(error=spent[0].strip() if spent else why, limited=lifts(spent[0]) if spent else None)
 

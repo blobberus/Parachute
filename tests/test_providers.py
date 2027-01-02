@@ -195,7 +195,9 @@ def test_a_chat_goes_round_all_providers_and_each_hears_what_it_missed(m):
         turned = [e for e in m.db.events(s.id, limit=999) if e["t"] == "turned"]
         assert [t["provider"] for t in turned] == ["chatgpt", "gemini", "claude", "chatgpt"]
         costs = [e["cost"] for e in m.db.events(s.id, limit=999) if e["t"] == "result"]
-        assert costs[0] == 0.01 and costs[1] is None                    # what a plan's tokens cost is not known
+        assert costs[0] == 0.01 and costs[1] is None                    # the stand-in's model has no price
+        t = m.db.one("select * from turns where account like 'gemini:%'")
+        assert (t["input"], t["cache_read"], t["output"]) == (40, 600, 10)       # cached input apart, thinking within the output
     run(m, go)
 
 
