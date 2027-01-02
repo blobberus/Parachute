@@ -123,7 +123,7 @@ function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(()
   ufold.title = useMini ? 'Show all usage' : 'Show only the most relevant usage bar';
   ufold.textContent = useMini ? '▸' : '▾';
   if (useMini) return put(uopen, top ? meter(top) : h('small.muted', !x ? 'Checking plan limits' : laneName(id)));
-  put(uopen, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''),
+  put(uopen, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') && !t.cost ? '' : ', ' + usd(t.cost)}` : ''),
     ...alongside(id).map(k => h('small.uother', { class: (S.limits[k].limits || []).some(l => l.used >= 90) ? 'full' : '' }, h('span', laneName(k)), h('span.muted', left(k) || 'no limits known'))));
 }); }
 let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };

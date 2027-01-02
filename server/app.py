@@ -17,7 +17,7 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import agents, ask, bootstrap, files, gitops, history, images, limits, local_models, local_setup, made, notify, office, peers, phone, projects, providers, reach, recall, skills, slides, update, voice, window
+from . import agents, ask, bootstrap, files, gitops, history, images, limits, local_models, local_setup, made, notify, office, peers, phone, projects, providers, rates, reach, recall, skills, slides, update, voice, window
 from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PLAIN, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
 from .db import WHO, Store
 from .hub import Hub
@@ -1058,6 +1058,7 @@ async def usage(req):
     who = req.query.get("account", "")                                  # empty is every account
     cols = "sum(input) input, sum(output) output, sum(cache_read) cache_read, sum(cache_write) cache_write, sum(cost) cost"
     return json_out({
+        "priced": rates.now["at"],                                      # when the prices of ChatGPT and Gemini were last checked
         "days": db.all(f"select date(ts,'unixepoch','localtime') day, {cols} from turns where ts>? and ? in ('', account) group by day order by day", since, who),
         "models": db.all(f"select model, {cols} from turns where ts>? and ? in ('', account) group by model order by cost desc", since, who),
         "accounts": db.all(f"select account, {cols} from turns where ts>? and ? in ('', account) group by account order by cost desc", since, who),
@@ -1344,10 +1345,11 @@ def make_app():
         app.router.add_get("/" + f, lambda r, f=f: web.FileResponse(WEB / f))
 
     async def life(app):
-        t = asyncio.ensure_future(m.reap())
+        t, prices = asyncio.ensure_future(m.reap()), asyncio.ensure_future(rates.keep(db))
         asyncio.ensure_future(off(bootstrap.heal))
         yield
         t.cancel()
+        prices.cancel()
         app["terms"].close()
         await app["peers"].close()
         await m.close()

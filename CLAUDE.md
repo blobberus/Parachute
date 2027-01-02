@@ -66,6 +66,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Tables: sessions, events, turns, devices | `server/db.py` |
 | Web reach: YouTube captions, its setting and the switch in each chat | `server/reach.py`, `server/captions_child.py`; `reach`, `consent` in `sessions.py`, `tools`, `later` in `window.py`; `reaches` in `slash.js` |
 | Token-saving rules in every chat, what counts as a cache rebuild, when a summary is due | `server/saving.py`; `argv`, `called`, `compacted`, `summarise` in `sessions.py` |
+| Estimated cost of ChatGPT and Gemini: the daily price list, turns without a price | `server/rates.py`; `spent` in `bridge.py` |
 | Cache chip, the offer to start from the summary, the question before a model switch, list prices | `web/js/cache.js`, `drawOffer` in `chat.js` |
 | `/COMPACT` beside the context dial | `drawStatus` in `main.js`, `compact` in `chat.js` |
 | Cache rebuilds and model calls on the Usage page | `saved` in `panels.js`, tables `turn_info` and `rebuilds` |
@@ -149,7 +150,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - A change of provider or login during a reply waits in `Session.then` for its end. `sessions.fallback` is where a chat goes on by itself when a limit stops it.
 - Antigravity (1.6.7) reports a used-up quota as the last line of an ordinary reply, with success: `SPENT` in `acp.py` takes that line out and ends the turn as a limit, with its reset time (`lifts`).
 - A message that a limit refused before anything answered it gets an `unsent` event and goes to the front of the queue, where it can be edited. While `limit_until` lies ahead, new messages join it there. "Switch to ChatGPT and go on", typed then, is carried out by `wish`, as nobody can read it.
-- Usage of another provider is booked to its lane in `turns.account`, without a price.
+- Usage of another provider is booked to its lane in `turns.account`. Their programs report no cost, so `rates.py` estimates it at list prices, which it reads from models.dev once a day where one of them is used (kept in `DATA/rates.json`). A cost of 0 in `turns` means that no price was known; it is filled in when one is.
 - A project with folder limits runs only with Claude: nothing else enforces them.
 - A chat without a folder runs in `DATA/plain`, which stays empty; being there is all that marks it (`is_plain`, `plain` in its row). Claude gets `PLAIN_TOOLS`, and a hook lets `Read` open only uploads and the chat's own long results, and keeps MCP tools other than claude.ai connectors out. Codex starts with its shell, viewer, plugins and each MCP server off, in a read-only sandbox, and whatever it still asks for is declined. Gemini has no such switches, so it is refused there.
 - A run is a row in `runs` and several ordinary chats with its id in `sessions.run`, which the sidebar and other computers do not list. The steps are plain Python, not a model: each result is kept under a key, so after a pause, a limit or a restart the coroutine runs again from the top and passes over what is done.

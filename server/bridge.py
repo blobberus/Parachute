@@ -12,6 +12,7 @@ import re
 import shlex
 import uuid
 
+from . import rates
 from .config import NO_WINDOW, child_env
 
 WRAPPED = re.compile(r'''^"?[^"]*?(powershell|pwsh|bash|sh|cmd)(?:\.exe)?"?\s+(?:-\w+\s+)*?(?:-Command|-lc|-c|/c)\s+(['"]?)(.*)\2$''', re.S | re.I)
@@ -336,6 +337,7 @@ class Bridge:
         u = self.usage.setdefault(model, {"inputTokens": 0, "outputTokens": 0, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "costUSD": 0})
         for k, v in (("inputTokens", fresh), ("cacheReadInputTokens", read), ("cacheCreationInputTokens", write), ("outputTokens", output)):
             u[k] += max(0, v or 0)
+        u["costUSD"] = rates.cost(model, u["inputTokens"], u["cacheReadInputTokens"], u["cacheCreationInputTokens"], u["outputTokens"])
         if window:
             u["contextWindow"] = window
 

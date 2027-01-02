@@ -522,10 +522,11 @@ class Session:
         self.live, self.out_live, self.opened, self.notes = {}, 0, 0, 0
         # A background agent's request outlives the turn, as does an async question unless an error or switch ends it.
         self.clear_perms(lambda p: not p["agent"] and (bool(m.get("is_error")) or (not m.get("queued_turn_count") and bool(self.then)) or not p.get("later")))
+        cost = sum(u.get("costUSD", 0) for u in usage.values())
         self.record(t="result", ms=m.get("duration_ms"), error=bool(m.get("is_error")),
                     text=str(m.get("result") or "") if m.get("is_error") else "",
                     output=sum(u.get("outputTokens", 0) for u in usage.values()),
-                    cost=sum(u.get("costUSD", 0) for u in usage.values()) if self.ran_on == "claude" else None,
+                    cost=cost if cost or self.ran_on == "claude" else None,      # None: no price is known
                     calls=self.calls, agent_calls=len(self.agent_calls), rebuilt=self.rebuilt)
         self.calls, self.stored, self.agent_calls, self.rebuilt = 0, 0, {}, []
         self.turn = bool(m.get("queued_turn_count"))
