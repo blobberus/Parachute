@@ -13,6 +13,13 @@ NAME = re.compile(r"\b[0-9a-f]{24}\.(?:png|jpg|gif|webp)\b")
 MAGIC = {"png": b"\x89PNG", "jpg": b"\xff\xd8\xff", "gif": b"GIF8", "webp": b"RIFF"}
 
 
+def kind(b):
+    """The type of a picture from its first bytes, HEIC from an iPhone included, or ''."""
+    if b[4:8] == b"ftyp" and b[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1", b"avif"):
+        return "image/avif" if b[8:12] == b"avif" else "image/heic"
+    return next((t for t, ext in EXT.items() if b.startswith(MAGIC[ext]) and (ext != "webp" or b[8:12] == b"WEBP")), "")
+
+
 def check(images):
     """The pictures as (extension, bytes). Raises on anything that is not one."""
     if len(images) > 20:                         # all of them go to Claude, so none may skip the check

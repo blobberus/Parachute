@@ -26,7 +26,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Files.** Code, Markdown, HTML, PDF, images, notebooks, Word, Excel and PowerPoint open beside the chat, in VS Code or in the browser.
 - **Web pages.** Right-click a link to open it beside the chat. The address bar also searches Google.
 - **Slides.** Click text on a slide to edit it. Formatting is kept.
-- **Pictures.** Paste, take or attach one, circle the part that matters, and send it.
+- **Pictures.** Paste, take or attach one, circle the part that matters, and send it. On an iPhone or iPad, **Attach last photo taken** adds your newest photo, after making a small Apple Shortcut once.
 - **Dictation.** Speech is turned into text on your computer. The first use downloads a 480 MB model.
 - **Claude, ChatGPT or Gemini.** Each chat has menus for who answers, the model and the effort. `Ctrl+M` goes to the next provider's default model. The conversation goes along, and nothing is read again until you send. Sign in under **Settings, Accounts**: Parachute runs each maker's own program with your plan. A project can have its own choice.
 - **At a usage limit.** Messages wait where you can still change them. Continue with another provider or account in one click, by typing "switch to ChatGPT and go on", or set that ahead for a chat.

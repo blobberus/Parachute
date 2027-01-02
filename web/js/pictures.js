@@ -1,5 +1,5 @@
 // Taking, shrinking and marking up pictures.
-import { h, put, ib, icon, toast, menu, guard, touch } from './util.js';
+import { h, put, ib, icon, toast, menu, guard, touch, home, iPad } from './util.js';
 import { emit } from './store.js';
 import { T } from './theme.js';
 import { save } from './files.js';
@@ -32,6 +32,29 @@ export const pickFile = (o = {}) => new Promise(res => {
   i.onchange = () => done([...i.files]); i.oncancel = () => done([]); document.body.append(i); i.click();
 });
 
+/** A web page cannot look into the photo library, so an Apple Shortcut does: it takes the newest photo and posts it to an address that works
+    once, and the page collects it from there. The Shortcut itself holds no address and no secret. */
+const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || iPad, SHORTCUT = 'Parachute photo'; let fetching = 0;
+async function lastPhoto(add) {
+  const me = ++fetching, { token } = await home('lastphoto', {}).catch(e => { throw [404, 405].includes(e.status) ? new Error('Restart Parachute on your computer first: this button is new.') : e; }), end = Date.now() + 120000;
+  location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${encodeURIComponent(`${location.origin}/photo/${token}`)}`;
+  while (me === fetching && Date.now() < end) {
+    await new Promise(r => setTimeout(r, 700)); if (document.hidden) continue;
+    const r = await fetch('/api/lastphoto/' + token).catch(() => null);              // always this computer, the one the Shortcut was sent to
+    if (!r || r.status === 204) continue; if (!r.ok) throw new Error('The photo did not arrive. Try again.');
+    add(await fromBlob(await r.blob())); localStorage.lastPhoto = 1; return;
+  }
+  if (me === fetching) throw new Error('No photo came from Shortcuts.');
+}
+function photoSetup(add) {
+  const d = h('dialog', h('h2', 'Attach last photo taken'), h('p', 'Only Apple’s Shortcuts app may look up your newest photo. Make this shortcut once:'),
+    h('ol.steps', h('li', 'In Shortcuts, press + and name the new shortcut ', h('b', SHORTCUT), '.'), h('li', 'Add the action ', h('b', 'Get Latest Photos'), ' and leave it at 1 photo.'),
+      h('li', 'Add ', h('b', 'Get Contents of URL'), '. For the URL, choose the variable ', h('b', 'Shortcut Input'), '.'), h('li', 'Open that action’s options: Method ', h('b', 'POST'), ', Request Body ', h('b', 'File'), ', File ', h('b', 'Latest Photos'), '.')),
+    h('p.muted', 'The first time, allow Shortcuts to use your photos and this address. Afterwards come back here, and the photo is in your message.'),
+    h('div.row.end', h('button', { onclick: () => d.close() }, 'Cancel'), h('button', { onclick: () => { location.href = 'shortcuts://create-shortcut'; } }, 'Open Shortcuts'), h('button.primary', { onclick: guard(() => { d.close(); return lastPhoto(add); }) }, 'Attach the photo')));
+  d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+}
+
 /** The attach menu. add(picture) is called for each one, and returns false once the message has no room for more. */
 export function attach(at, add, extra = []) {
   const files = o => async () => {
@@ -40,6 +63,7 @@ export function attach(at, add, extra = []) {
     if (bad.length) throw new Error(`${why} (${bad.join(', ')})`);           // one bad file does not lose the others
   };
   menu(at, [touch.matches ? { label: 'Take a photo', run: files({ capture: true }) } : { label: 'Take a photo', hint: 'webcam', run: () => live('user', add) },
+    iOS && { label: 'Attach last photo taken', hint: localStorage.lastPhoto ? '' : 'set up once', run: () => localStorage.lastPhoto ? lastPhoto(add) : photoSetup(add) },
     { label: touch.matches ? 'Photo library' : 'Picture from a file', run: files({}) }, !touch.matches && navigator.mediaDevices?.getDisplayMedia && { label: 'Capture the screen or a window', run: () => live('screen', add) }, ...extra].filter(Boolean));
 }
 async function live(what, add) {
@@ -53,12 +77,14 @@ async function live(what, add) {
   d.onclose = () => { stop(); d.remove(); }; document.body.append(d); d.showModal();
 }
 
+const TOOLS = [['circle', 'Circle'], ['arrow', 'Arrow'], ['box', 'Box'], ['pen', 'Pen']], COLOURS = [['#ff3b30', 'orange-red'], ['#ffd60a', 'yellow'], ['#0a84ff', 'blue']]; let tool = 'circle', color = COLOURS[0][0];      // kept for the next picture
 /** Full-window mark-up: circle, arrow, box or pen. done(pictures, note) gets the marked picture, plus a
     full-resolution crop of the marked area when the original holds more detail than was sent. */
 export async function markup(src, done) {
   const img = await load(src), W = img.naturalWidth || 1200, H = img.naturalHeight || 800, k = Math.min(1, MAX / Math.max(W, H));
   const cv = h('canvas', { width: Math.round(W * k), height: Math.round(H * k) }), g = cv.getContext('2d'), marks = []; let cur = null;
   const note = h('input', { type: 'text', placeholder: 'What should Claude look at? (optional)', 'aria-label': 'Note' });
+  const undo = h('button', { onclick: () => { marks.pop(); draw(); } }, 'Undo');
   const draw = () => {
     undo.disabled = !marks.length; g.drawImage(img, 0, 0, cv.width, cv.height); g.lineCap = g.lineJoin = 'round';
     for (const m of [...marks, cur].filter(Boolean)) {
@@ -77,7 +103,6 @@ export async function markup(src, done) {
   cv.onpointerdown = e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); cur = { t: tool, c: color, p: [at(e)] }; };
   cv.onpointermove = e => { if (!cur) return; for (const x of e.getCoalescedEvents?.() || [e]) cur.p.push(at(x)); draw(); };
   cv.onpointerup = cv.onpointercancel = () => { if (cur && cur.p.length > 1) marks.push(cur); cur = null; draw(); };
-const TOOLS = [['circle', 'Circle'], ['arrow', 'Arrow'], ['box', 'Box'], ['pen', 'Pen']], COLOURS = [['#ff3b30', 'orange-red'], ['#ffd60a', 'yellow'], ['#0a84ff', 'blue']]; let tool = 'circle', color = COLOURS[0][0];      // kept for the next picture
   /** A row of buttons of which one is chosen. */
   const pick = (box, all, now, set, face) => { const bs = all.map(([v, n]) => h('button', { 'aria-label': n, title: n, onclick: () => { set(v); show(); } }, face(v, n))), show = () => bs.forEach((b, i) => { const on = all[i][0] === now(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); box.append(...bs); show(); return box; };
   const tools = pick(h('div.tools', { role: 'group', 'aria-label': 'Draw with' }), TOOLS, () => tool, v => { tool = v; }, (v, n) => [icon(v), n]);
@@ -87,7 +112,6 @@ const TOOLS = [['circle', 'Circle'], ['arrow', 'Arrow'], ['box', 'Box'], ['pen',
     const out = [encode(cv, /\.jpe?g|image\/jpeg/.test(src))], P = marks.flatMap(m => m.p), xs = P.map(p => p[0] / k), ys = P.map(p => p[1] / k), pad = Math.max(W, H) * .03;
     const x = Math.max(0, Math.min(...xs) - pad), y = Math.max(0, Math.min(...ys) - pad), w = Math.min(W, Math.max(...xs) + pad) - x, hh = Math.min(H, Math.max(...ys) + pad) - y;
     if (k < .8 && w * hh < W * H * .4) { const z = Math.min(1, MAX / Math.max(w, hh)), c = h('canvas', { width: Math.round(w * z), height: Math.round(hh * z) }); c.getContext('2d').drawImage(img, x, y, w, hh, 0, 0, c.width, c.height); out.push(encode(c, true)); }
-  const undo = h('button', { onclick: () => { marks.pop(); draw(); } }, 'Undo');
     d.close(); done(out, `Focus on the part${marks.length > 1 ? 's' : ''} I marked in ${COLOURS.filter(([c]) => marks.some(m => m.c === c)).map(([, n]) => n).join(' and ')}.${out.length > 1 ? ' The second picture is a close-up of that area.' : ''}${note.value.trim() ? ' ' + note.value.trim() : ''}`);
   };
   const d = h('dialog.markup', h('div.row', tools, dots, h('span.grow'), undo, ib('x', 'Close', () => d.close())),

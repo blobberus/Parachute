@@ -70,6 +70,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Cache rebuilds and model calls on the Usage page | `saved` in `panels.js`, tables `turn_info` and `rebuilds` |
 | Highlight questions (Branch, Explain), commit messages, dictation tidying | `server/ask.py`, `web/js/ask.js` (`onHighlight` for the keys) |
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
+| Attach last photo taken (iPhone, iPad): an Apple Shortcut posts it to an address that works once | `lastPhoto`, `photoSetup` in `web/js/pictures.js`, `PHOTOS` in `server/app.py` |
 | LaTeX: what counts as a formula, drawing it | `web/js/math.js`: `lift` takes formulas out before Markdown, `land` puts them back, `dollars` tells money from maths; KaTeX comes from `bootstrap.py` and loads with the first formula |
 | Wide tables and formulas on a phone, pulled sideways | `roomy` in `util.js` and the media query below `.tablewrap` in `app.css`; swipes leave them alone by `taken` in `touch.js` |
 | What may move sideways on a phone: only wide things, never the page or menu around them | the media query above `.measure` in `app.css`. Anything new that can be wider than the screen needs its own scrolling box (`roomy`, `figures` in `util.js`), or it is cut off |
@@ -273,6 +274,7 @@ Not yet tried for real:
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
 - [ ] On a real iPhone: the correction bubble gone after sending, and a flick stopped by pressing the message at the top
 - [ ] On a real iPad and iPhone: no blur at the top after adding the icon again, and the status row beside the home indicator
+- [ ] Attach last photo taken with the real Shortcuts app (in WebKit on a PC, with a made-up Shortcut, it worked)
 - [ ] Autocontinue after a real usage limit (covered by unit tests)
 - [ ] A second real computer as a device
 - [ ] Downloading in the real window (it asks where to save) and through the share sheet of a real iPhone

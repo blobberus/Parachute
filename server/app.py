@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -40,7 +41,7 @@ async def guard(req, handler):
     if req.host not in allowed:                                  # DNS rebinding
         return web.Response(status=421, text="Unknown host")
     raw = req.path.startswith(("/raw/", "/raw-of/"))
-    if not raw and req.path not in OPEN_PATHS and not req.path.startswith("/mcp/"):
+    if not raw and req.path not in OPEN_PATHS and not req.path.startswith(("/mcp/", "/photo/")):
         req["device"] = d = app["auth"].check(req.cookies.get(COOKIE))
         if not d:
             if req.path == "/":
@@ -663,6 +664,46 @@ async def upload(req):
         shutil.rmtree(folder, ignore_errors=True)
         raise
     return json_out({"path": str(path), "size": path.stat().st_size})
+
+
+# The newest photo of an iPhone or iPad: the page asks for an address, an Apple Shortcut posts the photo there, the page collects it.
+# The Shortcut is not signed in, so the address is the permission: unguessable, for one photo, for a few minutes.
+PHOTOS = {}                                      # token -> [until, the device that asked, type, bytes]
+
+
+@routes.post("/api/lastphoto")
+async def photo_wanted(req):
+    me, now = req["device"]["hash"], time.time()
+    for k in [k for k, p in PHOTOS.items() if p[0] < now or p[1] == me]:
+        del PHOTOS[k]
+    token = secrets.token_urlsafe(24)
+    PHOTOS[token] = [now + 180, me, "", None]
+    return json_out({"token": token})
+
+
+@routes.post("/photo/{token}")
+async def photo_in(req):
+    p = PHOTOS.get(req.match_info["token"])
+    if not p or p[0] < time.time() or p[3]:
+        return web.Response(status=404, text="This address has been used or is too old. Start from Parachute.")
+    b = await req.read()
+    kind = images.kind(b)
+    if not kind:
+        return web.Response(status=400, text="No photo arrived. In the shortcut, set Request Body to File and choose Latest Photos.")
+    p[2:] = kind, b
+    return web.Response(text="Sent to Parachute.")
+
+
+@routes.get("/api/lastphoto/{token}")
+async def photo_out(req):
+    token = req.match_info["token"]
+    p = PHOTOS.get(token)
+    if not p or p[0] < time.time() or p[1] != req["device"]["hash"]:
+        raise FileNotFoundError("photo")
+    if not p[3]:
+        return web.Response(status=204)
+    del PHOTOS[token]
+    return web.Response(body=p[3], content_type=p[2], headers={"Cache-Control": "no-store"})
 
 
 @routes.post("/api/voice")
