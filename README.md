@@ -33,6 +33,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Parallel chats.** Right-click any chat, or expand a highlight, to carry on in a second chat beside it.
 - **Agents.** Send several to work at once, watch them on a live map, see plans, built work and reviews pass between them, read each report, and stop one.
 - **Quick menus.** `/model`, `/effort`, `/usage`, `/agents` and more, from the keyboard or the mouse.
+- **Chats without a folder.** An ordinary chat with the web and what you attach. It cannot see, change or run anything on the computer.
 - **Projects.** Shared instructions, reference files and folders for a set of chats. Make a folder read only, or limit Claude to the linked ones.
 - **Pins.** Keep chats and projects at the top of the sidebar.
 - **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
