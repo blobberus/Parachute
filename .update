@@ -71,6 +71,17 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 140. Alpha 0.6: Settings for each local model, and graphics card support (2027-01-02)
+Settings, Local models has an **Edit** button beside each model. It opens what LM Studio offers for tuning: instructions, context length, longest
+reply, temperature, thinking, layers on the graphics card, chat memory, processor threads, sampling, stop words, chat format and more. Press a
+name and a description drops down: what it does, when to raise or lower it, the default, and its name in LM Studio. The page shows
+how much memory the model needs as it is set. **Add graphics card support** on the same page adds Vulkan to the engine (31 MB, NVIDIA, AMD and
+Intel); models then use as much of the card as fits. A chat shows a local model's thinking, and says why a reply was cut off.
+Models nobody edits answer as before. Restart when active sessions are finished.
+- Files: `server/local_tuning.py`, `server/local_models.py`, `server/local_setup.py`, `server/local_chat.py`, `server/sessions.py`, `server/app.py`, `web/js/tune.js`, `web/js/panels.js`, `web/css/app.css`, `web/index.html`, `tests/test_local_models.py`, `tests/test_local_settings.py`, `CLAUDE.md`
+- Check: `def sheet` in `server/local_tuning.py`; `export function tuner` in `web/js/tune.js`
+- Commits: `2a7bf15` `f055f6f`
+
 ### 139. Alpha 0.5: Icons in the + menu (2027-01-02)
 Each entry of the **+** menu in the message box has its own icon on the left: a camera, a picture, a picture with a clock (last photo
 taken), a screen, a page, a folder and an @. Any menu entry can have one: `icon` in `menu`. Reload the page to use it.
