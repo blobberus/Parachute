@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 117. Claude can take over a chat that another provider began (2027-01-01)
+A chat made for Claude but switched to ChatGPT or Gemini before its first answer could not go back: each message ended in "No conversation found with session ID". Now Claude is given the recorded conversation and goes on from there. This also repairs chats already stuck that way, and chats whose transcript was deleted. Restart Parachute after updating.
+- Files: `server/sessions.py`, `tests/test_providers.py`, `tests/test_runs.py`, `CLAUDE.md`
+- Check: `def mend` in `server/sessions.py`
+- Commits: `0a20048`
+
 ### 116. Last photo taken, clearer mark-up tools, edges of an iPad (2027-01-01)
 On an iPhone or iPad, **+**, **Attach last photo taken** adds the newest photo. It needs an Apple Shortcut, made once: the menu says how. In the window for marking up a picture the chosen tool is filled and the chosen colour has a ring and a tick. The app starts below the blur that iOS 26 and later draw at the top, and an iPad's status row uses the empty strip at the bottom. To lose the blur and the space kept for it, remove the Home Screen icon and add it again from Safari; that copy may have to be paired again. Restart Parachute after updating.
 - Files: `web/css/app.css`, `web/index.html`, `web/js/pictures.js`, `web/js/util.js`, `server/app.py`, `server/images.py`, `tests/test_lastphoto.py`, `README.md`, `CLAUDE.md`
