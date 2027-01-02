@@ -15,7 +15,7 @@ import { openProject, projectMenu, createProject, pinnedProject } from './projec
 const kept = k => remote ? `${k}@${remote}` : k;                       // each computer has its own folders
 export let folder = localStorage.getItem(kept('folder')) || '';
 const openDirs = new Set(JSON.parse(localStorage.getItem(kept('open-dirs')) || '[]'));
-export function setFolder(p) { if (!p || (folder && samePath(folder, p))) return; folder = p; localStorage.setItem(kept('folder'), p); drawTree(); emit('folderchange', p); }
+export function setFolder(p) { if (!p || p === S.plain || (folder && samePath(folder, p))) return; folder = p; localStorage.setItem(kept('folder'), p); drawTree(); emit('folderchange', p); }
 on('folder', p => { setFolder(p); });
 
 export async function newChat(o = {}) {
