@@ -999,7 +999,8 @@ async def local_catalog(req):
     for model in models:
         model["tokens"] = totals.get(model["id"], 0)
     return json_out({"models": models, "loaded": next((m["id"] for m in models if m.get("loaded")), ""),
-                     "desktop": local_desktop(req), "engine": local_setup.ready()})
+                     "desktop": local_desktop(req), "engine": local_setup.ready(),
+                     "folder": str(local_models.MODELS) if local_desktop(req) else ""})
 
 
 @routes.post("/api/local-models/{action}")

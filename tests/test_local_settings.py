@@ -5,11 +5,17 @@ from test_run_panel import app, browser, page  # noqa: F401
 def test_empty_folder_and_usage(app, page):
     g = page(app.chat())
     data = app("GET", "/api/local-models")
+    folder = data.pop("folder")
+    assert folder.endswith("models")
     assert data == {"models": [], "loaded": "", "engine": False, "desktop": True}
     g.evaluate("async () => (await import('/js/panels.js')).openPage('settings', 'models')")
     g.get_by_text("No GGUF models found.").wait_for()
     assert g.get_by_role("button", name="Install engine").is_enabled()
-    assert g.get_by_role("button", name="Open folder").is_enabled()
+    opened = []
+    g.route("**/api/local-models/folder", lambda route: (opened.append(route.request.method), route.fulfill(json={})))
+    with g.expect_response("**/api/local-models/folder"):
+        g.get_by_role("link", name=folder, exact=True).click()
+    assert opened == ["POST"]
     data["models"] = [dict(id="local:abc", name="Sample", parameters="7B", tokens=321, reason="")]
     g.route("**/api/local-models", lambda route: route.fulfill(json=data))
     g.get_by_text("Refresh", exact=True).click()
