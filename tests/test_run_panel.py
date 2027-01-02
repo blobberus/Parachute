@@ -433,14 +433,14 @@ def test_minimize_usage_box_to_most_relevant_bar(app, page):
     g = page(sid)
     future = int(time.time()) + 7200
     g.route("**/api/limits*", lambda route: route.fulfill(json={"accounts": {"main": {"plan": "max", "limits": [
-        {"name": "5-hour", "used": 35, "resets": future},
-        {"name": "Weekly", "used": 72, "resets": future},
         {"name": "Weekly, Sonnet", "used": 95, "resets": future},
-        {"name": "Expired", "used": 100, "resets": 1}]}}, "today": {"main": {"output": 1200, "cost": 0.12}}}))
+        {"name": "Weekly", "used": 72, "resets": future},
+        {"name": "Expired", "used": 100, "resets": 1},
+        {"name": "5-hour", "used": 35, "resets": future}]}}, "today": {"main": {"output": 1200, "cost": 0.12}}}))
     g.reload()
     u = g.locator(".usebox")
     u.locator(".meter").nth(3).wait_for()
-    assert u.locator(".meter").count() == 4
+    assert [u.locator(".meter > span:first-child").nth(i).inner_text() for i in range(4)] == ["5-hour", "Weekly", "Weekly, Sonnet", "Expired"]
     u.get_by_role("button", name="Minimize usage").click()
     u.get_by_role("button", name="Expand usage").wait_for()
     assert u.locator(".meter").count() == 1

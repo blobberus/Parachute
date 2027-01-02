@@ -132,9 +132,20 @@ export function listenHome(n = 0) {
 // iOS drops the socket in the background, often without saying so: test it as soon as the app is looked at again.
 addEventListener('visibilitychange', () => { tell(); check(); }); addEventListener('online', check); addEventListener('pageshow', e => { if (e.persisted) check(); });
 
+/** Sort plan limits from shortest interval to longest; unscoped limits before model-scoped ones of the same window. */
+const spanOf = name => {
+  const s = name.split(', ')[0].toLowerCase(), m = s.match(/^(\d+)[-\s]*(min|minute|hour|h|day|d|week|w|month)/);
+  if (m) return +m[1] * ({ min: 1, minute: 1, hour: 60, h: 60, day: 1440, d: 1440, week: 10080, w: 10080, month: 43200 }[m[2]]);
+  return s === 'hourly' ? 60 : s === 'daily' ? 1440 : s === 'weekly' ? 10080 : s === 'monthly' ? 43200 : Infinity;
+};
+const sortLimits = list => list ? [...list].sort((a, b) => { const sa = spanOf(a.name), sb = spanOf(b.name); return sa !== sb ? sa - sb : a.name.includes(', ') - b.name.includes(', '); }) : list;
 /** Plan limits and today's totals for every account. Reading them spends no tokens. */
 /** What an account has used today in Parachute. */
 export const todayOf = id => S.today && (S.today[id] || { output: 0, cost: 0 });
-export async function loadLimits(fresh) { const r = await api('limits' + (fresh ? '?fresh=1' : '')); S.limits = r.accounts; S.today = r.today; emit('limits'); }
+export async function loadLimits(fresh) {
+  const r = await api('limits' + (fresh ? '?fresh=1' : ''));
+  for (const x of Object.values(r.accounts || {})) if (x?.limits) x.limits = sortLimits(x.limits);
+  S.limits = r.accounts; S.today = r.today; emit('limits');
+}
 
 export const saveSetting = (k, v) => { S.settings[k] = v; return api('settings', { [k]: v }, 'PATCH'); };
