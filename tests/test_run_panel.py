@@ -380,6 +380,28 @@ def test_redteam_keeps_the_prompt_and_previous_messages(app, page):
     assert "Earlier answer" in g.locator(".msgs").first.inner_text()
 
 
+def test_high_usage_before_starting_a_red_team(app, page):
+    app.say()
+    sid = app.chat()
+    rid = app.run(sid, "review")
+    g = page(sid)
+    g.route("**/api/limits?fresh=1", lambda route: route.fulfill(json={"accounts": {"main": {"limits": [
+        {"name": "Weekly", "used": 92}, {"name": "Expired", "used": 100, "resets": 1}]}}, "today": {}}))
+    b = box(g, sid, "review")
+    press(b, "Start investigation")
+    question = g.locator("dialog[open]")
+    assert "Weekly 92% used" in question.inner_text()
+    assert "Expired" not in question.inner_text()
+    press(question, "Change models")
+    b.locator(".gate").wait_for()
+    assert app("GET", f"/api/runs/{rid}")["state"] == "review"
+    press(b, "Start investigation")
+    press(question, "Cancel")
+    press(b, "Start investigation")
+    press(question, "Start anyway")
+    box(g, sid, "working")
+
+
 def test_the_form_and_a_swarm_are_in_the_chat_too(app, page):
     plan = J({"title": "Say hi", "brief": "BRIEF", "builders": [{"name": n, "approach": "way " + n} for n in ("Red", "Blue")], "checks": [{"name": "hi", "command": "findstr hi hi.txt"}], "setup": "", "criteria": ["short"], "worth_it": True, "why": "w"})
     app.say()

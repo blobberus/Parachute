@@ -2,7 +2,7 @@
 // its result, and a line above the message box while the panel is out of sight. What is in a panel is the monitor of runs.js.
 import { h, icon, ib, put, menu, guard, toast, api, every, dialog, num } from './util.js';
 import { S, on, emit } from './store.js';
-import { NAMES, STARTS, known, fetchRun, wanted, unfinished, phase, track, clock, ticking, meter, presses, modelName, asking, monitor, setup, openRun, openForm, showRun } from './runs.js';
+import { NAMES, STARTS, confirmUsage, known, fetchRun, wanted, unfinished, phase, track, clock, ticking, meter, presses, modelName, asking, monitor, setup, openRun, openForm, showRun } from './runs.js';
 import { nameOf } from './providers.js';
 
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -55,7 +55,7 @@ function runBox(ev, hold) {
     const want = editing ? 'edit' : r.state === 'review' ? 'plan' + JSON.stringify([r.plan, r.cast, r.options]) : 'monitor'; if (inner._sig === want) return; unmount(); inner._sig = want;
     if (want === 'monitor') { mon = monitor(id, inner, { inline: true }); mon.show(); }
     else if (editing) { mon = monitor(id, inner, { inline: true, edit: true, back: () => { editing = false; draw(); } }); mon.show(); }
-    else put(inner, h('div.rplan', plan(r), h('div.row.wrap.rgo', h('button.primary', { onclick: async e => { const b = e.currentTarget; b.disabled = true; if (!await act('start')) b.disabled = false; } }, STARTS[kind]), h('button', { onclick: () => { hold(); editing = true; draw(); } }, 'Edit plan'), h('button', { onclick: () => act('stop') }, 'Cancel'), h('small.muted', 'Nothing runs until you start it.'))));
+    else put(inner, h('div.rplan', plan(r), h('div.row.wrap.rgo', h('button.primary', { onclick: async e => { const b = e.currentTarget; b.disabled = true; if (!await confirmUsage(r, () => { hold(); editing = true; draw(); }) || !await act('start')) b.disabled = false; } }, STARTS[kind]), h('button', { onclick: () => { hold(); editing = true; draw(); } }, 'Edit plan'), h('button', { onclick: () => act('stop') }, 'Cancel'), h('small.muted', 'Nothing runs until you start it.'))));
   }
   const more = r => [{ label: 'Open full size', hint: 'in a tab of its own', run: () => openRun(id, r.title) }, { label: `New ${NAMES[kind].toLowerCase()}`, run: () => openForm(r.chat, kind) },
     { label: 'Delete this run', hint: 'its chats and copies', bad: true, run: guard(async () => { if (await dialog({ title: `Delete “${r.title}”?`, text: 'Removes the chats of its agents and their copies of the folder. Branches, and changes you put in your folder, stay.', ok: 'Delete', bad: true })) await api('runs/' + id, undefined, 'DELETE'); }) }];

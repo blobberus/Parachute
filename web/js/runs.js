@@ -1,9 +1,9 @@
 // Red teams and swarms: setting one up, its plan before it starts, the map of its agents, and what came out. The server's half is server/runs.py.
 import { h, api, put, ib, icon, md, menu, toast, guard, num, ago, base, dialog, diffView, every, q } from './util.js';
-import { S, on, emit } from './store.js';
+import { S, on, emit, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { KINDS, shape } from './agents.js';
-import { nameOf, modelsOf, ready } from './providers.js';
+import { nameOf, modelsOf, ready, laneOf, laneName, logins } from './providers.js';
 
 export const NAMES = { redteam: 'Red team', swarm: 'Swarm' };
 const ABOUT = { redteam: 'Two agents argue it from opposite sides, with evidence. A jury that took no part rules on each claim.', swarm: 'Several agents build it separately, each in a private copy. Checks and judges find the best version, and you decide whether to use it.' };
@@ -83,6 +83,30 @@ export const meter = r => { const n = Object.values(r.agents).reduce((s, a) => s
 export const modelName = c => { const m = modelsOf(c.provider).find(m => m.value === c.model)?.displayName || c.model; return nameOf(c.provider) + (m ? ', ' + m.replace(' (recommended)', '') : ''); };
 /** The stages as a line, the one it is in marked. */
 export const track = r => { const { names, now } = stages(r); return h('ol.rtrack', names.map((n, i) => h('li', { class: i < now ? 'past' : i === now ? 'now' : '', 'aria-current': i === now && 'step' }, n))); };
+export async function confirmUsage(r, change) {
+  if (r.kind !== 'redteam') return true;
+  await loadLimits(true).catch(() => {}); // Keep the last reading if the refresh fails.
+  const seats = [r.base, r.cast.A, r.cast.B, ...(r.options.jury === 'fresh' ? r.cast.Jury : [])];
+  const warnings = new Map();
+  for (const seat of seats) {
+    const { provider } = seat;
+    const accounts = logins(provider);
+    const login = accounts.find(a => a.id === r.base.login)?.id || S.settings.login?.[provider] || accounts[0]?.id || 'main';
+    const key = laneOf({ provider, login, account: r.account });
+    const high = S.limits[key]?.limits?.filter(l => l.used >= 90 && (!l.resets || l.resets * 1000 > Date.now()));
+    if (!high?.length) continue;
+    if (!warnings.has(key)) warnings.set(key, { models: new Set(), usage: high.map(l => l.name + ' ' + Math.round(l.used) + '% used') });
+    warnings.get(key).models.add(modelName(seat));
+  }
+  if (!warnings.size) return true;
+  const lines = [...warnings].map(([key, w]) => laneName(key) + ' (' + [...w.models].join(', ') + ') ' + w.usage.join(', '));
+  const answer = await dialog({ title: 'Change models before starting?',
+    text: lines.join('. ') + '. The investigation may pause if usage runs out. You can change the sides and jury. The overseer stays on its original account.',
+    ok: 'Change models', also: 'Start anyway' });
+  if (answer && answer !== 'also') change();
+  return answer === 'also';
+}
+
 export const STARTS = { redteam: 'Start investigation', swarm: 'Start building' };
 /** What can be done with a run now, as buttons. */
 export function presses(r, act) {
@@ -208,7 +232,9 @@ export function monitor(id, el, host) {
     const part = (x, k, key, name) => h('section.side', { data: { seat: x.name } }, h('div.row', h('h3', x.name), h('span.grow'), who(cast[key] || own, v => { cast[key] = v; }, 'Who is ' + x.name)), area(x, k, name + ' of ' + x.name, 4));
     const others = [...new Set([cast.A, cast.B, cast.Checker, ...(cast.Jury || []), ...(cast.Judges || [])].filter(Boolean).map(c => c.provider))].filter(p => p !== r.base.provider);
     if (!red()) fill();
-    const send = what => guard(async e => { const b = e.target; b.disabled = true; try { const x = await api('runs/' + id, { do: what, plan, cast, options: o }); if (what === 'start') show = host.inline ? 'progress' : 'map'; take(x); if (what === 'edit') { toast('Saved. It has not started.'); host.back?.(); } else draw(); } finally { b.disabled = false; } });
+    const send = what => guard(async e => { const b = e.target; b.disabled = true; try {
+      if (what === 'start' && !await confirmUsage({ ...r, cast, options: o }, () => body.querySelector('.seat select, .side select')?.focus())) return;
+      const x = await api('runs/' + id, { do: what, plan, cast, options: o }); if (what === 'start') show = host.inline ? 'progress' : 'map'; take(x); if (what === 'edit') { toast('Saved. It has not started.'); host.back?.(); } else draw(); } finally { b.disabled = false; } });
     const sketch = h('div'), cost = h('small.muted'), count = () => many(red() ? 2 + (o.jury === 'fresh' ? cast.Jury.length : 0) : plan.builders.length * (o.checker ? 2 : 1) + cast.Judges.length, 'more agent');
     const go = a => { if (!a.planned) return chatOf(a); const to = [...page.querySelectorAll('[data-seat]')].find(x => x.dataset.seat === a.name) || page.querySelector('[data-seat=jury]'); to.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); to.querySelector('textarea, select')?.focus({ preventScroll: true }); };
     resketch = () => { if (!plan) return; const v = { ...r, plan, cast, options: o }; put(sketch, red() ? drawRed(v, go) : drawMap(v, go)); cost.textContent = `${count()}, up to ${num(o.budget)} tokens`; };
