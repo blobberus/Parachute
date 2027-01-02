@@ -31,6 +31,7 @@ def listing(events, cwd, since):
     """[{name, path, size, time, save}], newest first. `save` is a link to that one file, empty if it is too big."""
     cwd = files.norm(cwd)
     home, failed, found = cwd.resolve(), {e["id"] for e in events if e["t"] == "done" and e.get("error")}, {}
+    since -= .01                                                          # a file written within one tick of the clock can look older
     asked = set()                                                         # a long chat names the same files again and again
 
     def take(target, wrote):
