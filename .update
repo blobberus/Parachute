@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 112. Usage limit circles in the sidebar (2027-01-01)
+A solid red circle marks a chat at its usage limit. A dotted red ring means it will continue automatically. The mark clears at reset. Reload the interface and restart paired servers to see the marks for remote chats.
+- Files: `web/js/explorer.js`, `web/css/app.css`, `server/peers.py`
+- Check: `st.limited.auto` in `web/css/app.css`
+- Commits: `4db251c`
+
 ### 111. ChatGPT in projects with folder limits (2027-01-01)
 ChatGPT can continue the conversation in a restricted project using the empty working folder and no local file tools. Claude keeps the permitted folders. Restart Parachute after updating.
 - Files: `server/projects.py`, `server/providers.py`, `server/sessions.py`, `server/window.py`, `web/js/projects.js`, `tests/test_providers.py`, `CLAUDE.md`
