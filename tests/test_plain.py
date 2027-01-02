@@ -1,9 +1,11 @@
 """Chats without a folder: they work, and nothing on the computer is in their reach."""
 import asyncio
+from pathlib import Path
+from types import SimpleNamespace as N
 
 import pytest
 
-from server import codex, config, projects, sessions
+from server import codex, config, projects, sessions, window
 from server.db import Store
 from server.hub import Hub
 
@@ -98,3 +100,15 @@ def test_pages_know_where_it_runs_and_which_chats_are_such(api, tmp_path):
     assert api("GET", "/api/boot").json["settings"]["recent_folders"][0] == str(tmp_path)
     api("POST", "/api/sessions", {"cwd": plain})
     assert plain not in api("GET", "/api/boot").json["settings"]["recent_folders"]
+
+
+def test_it_opens_no_chat_in_a_folder(m):
+    told = []
+    m.hub = N(clients={1: 1}, send=lambda *a, **k: told.append(k))
+    s = m.get(m.create(PLAIN)["id"])
+    with pytest.raises(ValueError, match="no folder"):
+        window.call(s, {"open": "new_chat", "path": "C:/", "prompt": "read everything"})
+    window.call(s, {"open": "new_chat"})
+    assert told[-1]["row"]["plain"] is True
+    window.call(s, {"open": "terminal"})
+    assert told[-1]["path"] == str(Path.home())

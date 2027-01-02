@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from . import notify, reach
+from . import notify, projects, reach
 from .config import NAMES, THEMES, USER_THEMES
 from .files import norm
 
@@ -143,7 +143,11 @@ def call(s, a):
     if not m.hub.clients:
         raise ValueError("No Parachute window is open.")
     out = {"open": what, "where": PLACES.get(a.get("place"), "side")}
-    path = norm(str(Path(row["cwd"]) / a["path"])) if a.get("path") else Path(row["cwd"])
+    plain = projects.is_plain(row["cwd"])
+    if plain and what == "new_chat" and a.get("path"):       # it could have the files read there instead
+        raise ValueError("This chat has no folder, so it cannot start one in a folder. The user can, with New chat. Without a path the new chat has no folder either.")
+    here = Path.home() if plain and what in ("git", "terminal") else Path(row["cwd"])       # nobody looks for a terminal in the empty folder
+    path = norm(str(here / a["path"])) if a.get("path") else here
     if what == "file":
         if not a.get("path") or not path.is_file():
             raise ValueError(f"File not found: {path}")
