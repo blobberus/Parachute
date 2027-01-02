@@ -7,6 +7,7 @@ import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
 import { start as dictate } from './voice.js';
 import { slash, clearing, models, efforts, modes, reaches, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
+import { runCard, NAMES as RUNS } from './runs.js';
 import { questionCard } from './question.js';
 import { chooseFile } from './explorer.js';
 import { finder } from './find.js';
@@ -98,6 +99,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     const cwd = row().cwd || '';
     if (ev.t === 'unsent') { refused.add(ev.of); typed.get(ev.of)?.remove(); return null; }
     if (ev.t === 'user' && refused.has(ev.seq)) return null;
+    if (ev.t === 'run') return runCard(ev);
     if (ev.t === 'turned') return h('p.msg.notice.turned', ev.text);
     if (ev.t === 'user' && !ev.ahead) makes.forget();
     if (ev.t === 'user') { const n = h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), words(h('span.ut'), ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent during a reply') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message')); typed.set(ev.seq, n); return n; }
@@ -196,6 +198,9 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     let c;
     if (p.tool === 'AskUserQuestion') {
       c = questionCard(p.input.questions || [], answers => ans(true, { updated: { ...p.input, answers } }), () => ans(false, { message: 'The user skipped the question. Use your judgment.' }));
+    } else if (p.tool === 'mcp__parachute__team_run') {
+      const i = p.input; c = h('div.perm', h('strong', `Run this as a ${RUNS[i.kind].toLowerCase()}?`), h('div.permbody', h('p', i.why), h('p.muted', i.kind === 'swarm' ? 'Several agents build it separately in private copies, and you get the best version. It costs several times one agent.' : 'Two agents argue it from opposite sides and a jury rules. It costs several times one answer.'), h('details', h('summary', 'What they would work on'), h('p.brief', i.task))),
+        h('div.row.end', h('button', { onclick: () => ans(false) }, 'No, go on here'), h('button.primary', { onclick: () => ans(true) }, 'Make the plan')));
     } else if (p.tool === 'ExitPlanMode') {
       const m = h('div.md.plan', { data: { ask: 'the plan', sid } }); md(m, p.input.plan || 'The plan is ready.', { cwd: row().cwd, paths: true });
       c = h('div.perm', h('strong', 'Start building this plan?'), m, h('div.row.end', h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Keep planning', fields: [{ name: 'why', label: 'What should change?', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why || 'Keep planning.' }); }) }, 'Keep planning'), h('button.primary', { onclick: () => ans(true) }, 'Start')));
