@@ -20,13 +20,14 @@ $py = "$env:LOCALAPPDATA\Parachute\venv\Scripts\python.exe"
 powershell -ExecutionPolicy Bypass -File install.ps1     # set up or update
 & $py desktop.py                                         # the app
 & $py -m server.app                                      # server only, http://127.0.0.1:8830
-& $py -m pip install -r requirements-dev.txt; & $py -m pytest -q tests    # about 3 s, no tokens spent
+& $py -m pip install -r requirements-dev.txt; & $py -m pytest -q tests    # about a minute, no tokens spent
 ```
 
 `python tools/package.py` makes a ZIP for other people. The owner does not want one kept: make it only when asked.
 To try the installer without touching this one, set `PARACHUTE_HOME`, `PARACHUTE_DATA` and `PARACHUTE_START` and pass `-NoLaunch`.
 
 For a separate copy while the real one runs, set `PARACHUTE_PORT`, `PARACHUTE_DATA` and `PARACHUTE_PROJECTS`, and copy `vendor/` into the new data folder.
+To try a run without tokens, start that copy with `python tests/fake_app.py`: the agents are made up (`scripted` in `tests/fake_provider.py`). `tests/test_run_panel.py` drives it in Edge or Chrome and is skipped without one.
 A browser needs a code first: POST `{"key": <contents of DATA/launch.key>}` to `/api/launch`, then open `/pair?code=...`.
 Static files are served fresh, so reload after a client change. Restart the server after a Python change.
 
@@ -89,7 +90,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Requests for permission, the notice when a chat is hidden | `request`, `settle`, `clear_perms` in `sessions.py`, `permCard` in `chat.js`, `web/js/asks.js` |
 | Subagent map, sending and stopping them | `server/agents.py` (graph, deploy text), `agent()` in `sessions.py`, `web/js/agents.js` |
 | What moves between agents on the map, its legend, what a pressed link or card says should pass there | `kind`, `sent` and `gives` in `server/agents.py`, `KINDS`, `wire`, `depart`, `replay`, `flows`, `between` in `agents.js` |
-| Red teams and swarms (`/redteam`, `/swarm`): the steps, who takes part, the monitor, the budget, Claude's offer of one | `server/runs.py` (`red`, `swarm`, `Run.ask`, `Runs`, `suggest`), `web/js/runs.js` (`runCard` in the chat, `drawRed` and `drawMap` the maps, `seats` who is still to come, `gate` the plan); what each agent is told and how its answer is read: `server/briefs.py` |
+| Red teams and swarms (`/redteam`, `/swarm`): the steps, who takes part, the monitor, the budget, Claude's offer of one | `server/runs.py` (`red`, `swarm`, `Run.ask`, `Runs`, `suggest`), `web/js/runpanel.js` (`chatRuns`, the panel in the chat and the line above the message box), `web/js/runs.js` (`monitor`, which the panel and the tab share, `phase` what state it shows, `drawRed` and `drawMap` the maps, `seats` who is still to come, `gate` the plan); what each agent is told and how its answer is read: `server/briefs.py`; prompts folded and JSON shown as text in the agents' chats: `web/js/told.js` |
 | The private copies a run works in, applying a version or keeping it as a branch | `server/copies.py` |
 | What an agent that only reads may run | `TOOLS` and `fence` in `runs.py` for Claude, `looks` in `bridge.py` for ChatGPT, `asked` in `acp.py` for Gemini |
 | `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
@@ -151,7 +152,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - A project with folder limits runs only with Claude: nothing else enforces them.
 - A chat without a folder runs in `DATA/plain`, which stays empty; being there is all that marks it (`is_plain`, `plain` in its row). Claude gets `PLAIN_TOOLS`, and a hook lets `Read` open only uploads and the chat's own long results, and keeps MCP tools other than claude.ai connectors out. Codex starts with its shell, viewer, plugins and each MCP server off, in a read-only sandbox, and whatever it still asks for is declined. Gemini has no such switches, so it is refused there.
 - A run is a row in `runs` and several ordinary chats with its id in `sessions.run`, which the sidebar and other computers do not list. The steps are plain Python, not a model: each result is kept under a key, so after a pause, a limit or a restart the coroutine runs again from the top and passes over what is done.
-- The card of a run in its chat is live: it asks for the run once and then follows `run` messages. A chat seen from another computer gets only the line.
+- A run is planned, approved, followed and read in the chat that asked for it: `runpanel.js` puts the same `monitor` there that the tab has. It asks for a run once and then follows `run` and `run_live`; nothing polls. `/events` names the runs of a chat, so the panel is back after a reload. A chat seen from another computer that may only look gets one line.
+- A run that rests says why in `cause` (`user`, `budget`, `limit`, `restart`, `failed`), and the page words its state from that, never from `why`. `still` marks an agent that gave no sign for `STILL` seconds: it is shown as stalled and nothing is stopped for it.
+- `reviews` in a chat's row counts plans that wait for the user. The sidebar mark and the notice come from it, because a waiting plan is not a permission request and `asks.js` does not show it.
 - A run stops at its plan (`review`) until the user starts it, always: from then on Parachute itself runs the plan's setup and check commands.
 - Each builder and side works in a Git worktree in `DATA/runs/<id>`, made from a commit of the folder as it is, with what is not committed yet, that no branch names. A folder without Git gets a repository there instead. The user's folder changes only by **Use this one**, which applies a patch and leaves it uncommitted.
 - An agent that only reads is held to that by its tools (Claude) or its bridge. Codex without a Windows sandbox asks about every command; `looks` says yes to a short list of reading commands within the folder and no to the rest, and nobody is asked. Agents of a run are not held to a project's folder limits, so a run is refused there, as it is in a chat without a folder.

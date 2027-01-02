@@ -7,7 +7,9 @@ import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
 import { start as dictate } from './voice.js';
 import { slash, clearing, models, efforts, modes, reaches, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
-import { runCard, NAMES as RUNS } from './runs.js';
+import { NAMES as RUNS, known } from './runs.js';
+import { chatRuns, runLine } from './runpanel.js';
+import { brief as orders, told, answer } from './told.js';
 import { questionCard } from './question.js';
 import { chooseFile } from './explorer.js';
 import { finder } from './find.js';
@@ -62,9 +64,10 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     !touch.matches && !row().plain && { label: 'Attach a file by its path', hint: 'no copy', run: guard(async () => { const p = await chooseFile(row().cwd); if (p) addPath({ name: base(p), path: p }); }) }, !row().plain && { label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
   const micB = ib('mic', 'Dictate (hold Ctrl+Space, or tap it for hands-free)', () => dictate(input, input._voice())), refbox = h('div.refs'), fbox = h('div.refs');
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; jump(bottom); } }, '↓ latest');
-  const box = h('div.composer', perms, offer, queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
+  const box = h('div.composer', perms, offer, h('div.rundocks'), queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
   const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { const to = above; stick = false; jump(() => to?.scrollIntoView({ block: 'start' })); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
-  let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false; const makes = maker(sid, away);
+  let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false; const makes = maker(sid, away), runs = away ? null : chatRuns({ sid, row, list, scroller, more: () => more(), hold: () => { stick = false; down.hidden = false; }, card: (p, a) => permCard(p, a) });
+  if (runs) box.querySelector('.rundocks').replaceWith(runs.dock);
 
   const bottom = () => { if (stick) scroller.scrollTop = scroller.scrollHeight; };
   /** Goes to a place at once. A flick still rolling would carry the chat on from there. It ends only when the box cannot scroll for a
@@ -99,11 +102,12 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     const cwd = row().cwd || '';
     if (ev.t === 'unsent') { refused.add(ev.of); typed.get(ev.of)?.remove(); return null; }
     if (ev.t === 'user' && refused.has(ev.seq)) return null;
-    if (ev.t === 'run') return runCard(ev, away);
+    if (ev.t === 'run') return away ? runLine(ev) : runs.box(ev);
+    if (ev.t === 'user' && ev.by && (row().run || told(ev.text))) return orders(ev, known.get(row().run));
     if (ev.t === 'turned') return h('p.msg.notice.turned', ev.text);
     if (ev.t === 'user' && !ev.ahead) makes.forget();
     if (ev.t === 'user') { const n = h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), words(h('span.ut'), ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent during a reply') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message')); typed.set(ev.seq, n); return n; }
-    if (ev.t === 'text') { makes.said(ev.text, p => abs(cwd, p)); const m = h('article.msg.md'); md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, who(row()) + '’s message')); return m; }
+    if (ev.t === 'text') { makes.said(ev.text, p => abs(cwd, p)); const m = h('article.msg.md'); row().run ? answer(m, ev.text, { cwd, paths: !away }) : md(m, ev.text, { cwd, paths: !away }); if (!away) m.append(replyB(ev.text, who(row()) + '’s message')); return m; }
     if (ev.t === 'think') return h('details.msg.think', h('summary', 'Thought'), words(h('div'), ev.text));
     if (ev.t === 'tool') {
       const d = h('details.msg.tool', { class: (ev.parent ? 'sub' : '') + (/^(AskUserQuestion|ExitPlanMode)$/.test(ev.name) || ev.parent ? '' : ' quiet'), data: { kind: ev.input?.command ? 'cmd' : EDITS.test(ev.name) ? 'edit' : AGENTS.test(ev.name) ? 'agent' : '' } }, h('summary', h('span.st', h('span.spin')), h('b', ev.name.replace(/^mcp__(.+?)__/, '$1: ')), h('span.arg', brief(ev, cwd))));
@@ -154,7 +158,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   function write(m) {
     if (m.start) { dropLive(); live = { kind: m.start, text: '', el: m.start === 'text' ? h('article.msg.md.live') : h('div.msg.livebar', h('span.spin'), m.start === 'thinking' ? 'thinking' : m.start === 'compacting' ? 'compacting the conversation' : 'preparing ' + (m.name || 'a tool')) }; list.append(live.el); bottom(); if (!m.d) return; }
     if (!live) return; live.text += m.d;
-    if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; md(live.el, live.text, { live: true, cwd: row().cwd, paths: true }); wait(); bottom(); }, 60);
+    if (live.kind === 'text' && !live.t) live.t = setTimeout(() => { if (!live) return; live.t = 0; (row().run ? answer : md)(live.el, live.text, { live: true, cwd: row().cwd, paths: true }); wait(); bottom(); }, 60);
   }
 
 
@@ -192,9 +196,10 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   // ---- permission requests and questions
   let news = [];                                          // requests that arrive while the chat loads
   const answered = new Set();
-  function permCard(p) {
+  /** `a`: the agent of a run that asks. Its chat shows the request too. */
+  function permCard(p, a) {
     if ([...perms.children].some(x => x.dataset.rid === p.rid)) return;
-    const ans = (allow, o = {}) => { wsSend({ do: 'answer', sid, rid: p.rid, allow, ...o }); c.remove(); input.focus(); };
+    const ans = (allow, o = {}) => { wsSend({ do: 'answer', sid: a?.sid || sid, rid: p.rid, allow, ...o }); c.remove(); input.focus(); };
     let c;
     if (p.tool === 'AskUserQuestion') {
       c = questionCard(p.input.questions || [], answers => ans(true, { updated: { ...p.input, answers } }), () => ans(false, { message: 'The user skipped the question. Use your judgment.' }));
@@ -210,6 +215,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
         h('div.row.end', h('button', { onclick: () => ans(false) }, 'Deny'), h('button', { onclick: guard(async () => { const r = await dialog({ title: 'Deny and explain', fields: [{ name: 'why', label: 'What to do instead', type: 'area', rows: 3 }], ok: 'Send' }); if (r) ans(false, { message: r.why }); }) }, 'Deny, and say why'),
           always && h('button', { title: always, onclick: () => ans(true, { always: true }) }, 'Allow, and ' + (always.length > 46 ? 'stop asking' : always)), h('button.primary', { onclick: () => ans(true) }, 'Allow')));
     }
+    if (a) c.prepend(h('small.muted', `From “${a.name}”, an agent of the ${RUNS[known.get(S.sessions.get(a.sid)?.run)?.kind || 'redteam'].toLowerCase()}`));
     if (p.agent) c.prepend(h('small.muted', p.agent_name ? `From the agent “${p.agent_name}”` : 'From an agent'));
     c.dataset.rid = p.rid; perms.append(c); bottom();
     if (p.tool === 'AskUserQuestion' && !touch.matches && !input.value && L.activeTab()?.id === tab.id && !el.hidden && (el.contains(document.activeElement) || document.activeElement === document.body)) c.focus({ preventScroll: true });
@@ -342,7 +348,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     drawNote(); load();
     return { show: bottom, find: finding.open, close() { dead = true; finding.gone(); off(); far.views.delete(sid); } };
   }
-  let msgs = [];                                          // the messages on screen, for the next look at this chat
+  let loaded = false, msgs = [];                                          // the messages on screen, for the next look at this chat
   const lay = events => { msgs = events; tools = new Map(); live = null; first = start(events); older.hidden = first <= 1; makes.forget(); put(list, ...laid(events)); };
   async function reload(kept) {
     news = []; if (kept) { lay(kept); bottom(); }
@@ -352,19 +358,19 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     if (kept && d.events.some(e => e.seq === last)) { for (const e of d.events) if (e.seq > last) { msgs.push(e); add(e); } dropLive(); }     // only what is new since then
     else lay(d.events);
     put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
-    if (d.row.status === 'idle') settle();
+    if (d.row.status === 'idle') settle(); runs.loaded(d.runs, !!loaded); loaded = true;
     if (d.live?.kind) { stream({ start: d.live.kind, name: d.live.name }); if (d.live.text) stream({ d: d.live.text }); }
     if (d.row.cleared && !d.events.some(e => e.t === 'user')) list.append(h('p.msg.hint.recover', 'Chat cleared. ', h('button.link', { onclick: guard(() => clearing(row(), 'recover')) }, 'Undo'), ' or /recover, until your next message.'));
     else if (!d.events.length) list.append(h('p.msg.hint', row().plain ? 'An ordinary chat. It sees what you attach and nothing else on this computer.' : row().cwd));
     L.retitle(tab.id, d.row.title); wait(); draw(); bottom();
   }
   const offs = [on('session', m => { if (m.sid === sid) { if (swapped(m.ev)) { stick = true; return guard(reload)(); } list.querySelector(m.ev.t === 'user' ? '.hint' : '.hint:not(.recover)')?.remove(); msgs.push(m.ev); add(m.ev); } }), on('leave', o => { if (el.getClientRects().length && msgs.length) o[sid] = msgs.slice(-400); }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
-    on('perm_done', m => { if (m.sid !== sid) return; answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); wait(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); wait(); draw(); }),
+    on('perm_done', m => { answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); wait(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); wait(); draw(); }),
     on('catalog', draw), on('settings', draw), on('context', m => { if (m.sid === sid) tick(); }), every(20000, tick), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
     on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
   reload(seenChat(sid)).catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
-  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => { grow(); bottom(); }, find: finding.open, close() { dead = true; clearTimeout(calmed); finding.gone(); offs.forEach(f => f()); } };
+  return { focus: () => { if (!touch.matches) input.focus({ preventScroll: true }); }, show: () => { grow(); runs.show(); bottom(); }, find: finding.open, close() { dead = true; clearTimeout(calmed); runs.close(); finding.gone(); offs.forEach(f => f()); } };
 } });
 L.register('chat', kind(false)); L.register('far', kind(true));
 

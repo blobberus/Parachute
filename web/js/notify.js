@@ -37,9 +37,10 @@ on('notify', async m => {
 addEventListener('visibilitychange', () => { if (document.hidden) return; const l = [...late.values()]; late.clear(); l.slice(-3).forEach(say); });
 // A phone's link sleeps with it. What ended meanwhile is known once it is back.
 on('ended', ids => { if (touch.matches) for (const id of ids.slice(-3)) say({ kind: 'done', sid: id, title: S.sessions.get(id).title, body: 'ended while you were away.' }); });
-/** In front of the app a line is enough. Requests have their own there already (asks.js), and a chat on screen speaks for itself. */
+/** In front of the app a line is enough. Requests for permission have their own there already (asks.js). A run that waits has not:
+    its chat is idle. A chat on screen speaks for itself. */
 function say(m) {
-  if (!m.home && (m.kind === 'ask' || (m.kind === 'done' && inSight(m.sid)))) return;
+  if (!m.home && (inSight(m.sid) && m.kind !== 'claude' || m.kind === 'ask' && S.sessions.get(m.sid)?.status === 'waiting')) return;
   const t = h('button.toast.ask.said', { onclick: () => { t.remove(); openChat(m.sid); } }, icon('chat'), h('span', h('b', m.title), ' ', m.body), h('b', 'Show')); $('#toasts').append(t); setTimeout(() => t.remove(), 9000);
 }
 function native(m) {
