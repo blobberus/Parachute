@@ -50,6 +50,41 @@ def test_a_running_chat_answers_for_the_limits():
     assert lim._chat("main") is None
 
 
+def test_an_ended_window_starts_from_nothing_and_a_slow_plan_holds_up_no_other(monkeypatch):
+    from server import limits
+    late, told, started = time.time() + 999, [], []
+    old, fresh = [{"name": "5-hour", "used": 100, "resets": time.time() - 5}], [{"name": "5-hour", "used": 2, "resets": late}]
+    monkeypatch.setattr(limits, "tidy", lambda r: r)
+
+    async def control(what, **k):
+        return old                                               # its program still has the answer from before the reset
+
+    async def read(claude, d):
+        started.append(d)
+        return fresh, {}
+    monkeypatch.setattr(limits, "read", read)
+
+    async def go():
+        hold = asyncio.Event()
+
+        async def all_limits(fresh, tell):
+            await hold.wait()
+        chat = SimpleNamespace(proc=SimpleNamespace(returncode=None), ran_as="two", ran_on="claude", status="idle", stopping=False, control=control)
+        mgr = SimpleNamespace(open={"x": chat}, account="two", claude="", db=SimpleNamespace(get=lambda k: [{"id": "two", "dir": "d"}]),
+                              hub=SimpleNamespace(send=lambda **m: told.append(m)), providers=SimpleNamespace(all_limits=all_limits, known_limits=dict))
+        lim = Limits(mgr)
+        lim.seen["two"] = {"at": 0, "limits": old}
+        now = lim.soon()                                         # at once, and true: the window is over
+        assert now["two"]["limits"] == [{"name": "5-hour", "used": 0, "resets": None}] and not started
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert started == ["d"] and [m["accounts"]["two"]["limits"] for m in told] == [fresh]      # told while the other provider is still asked
+        assert lim.soon()["two"]["limits"] == fresh and len(started) == 1
+        hold.set()
+        await lim.reading
+    asyncio.run(go())
+
+
 def test_stopping_does_not_wait_for_an_open_page():
     async def go():
         app, hub = web.Application(), SimpleNamespace(clients={})

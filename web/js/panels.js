@@ -6,8 +6,8 @@ import { devicesPage } from './devices.js';
 import * as L from './layout.js';
 import { storing } from './cache.js';
 import { FX, PATTERNS, COLORS, INKS, FONTS, BORDERS, tile, pattern, parse, pick, apply, refresh, current, tuned, changes, inkOf, hasFont, shape, contrast } from './theme.js';
-import { openFile, useAccount } from './chat.js';
-import { ready, nameOf, modelsOf, logins, laneName, planName, usual, mayInstall } from './providers.js';
+import { openFile, pickAccount } from './chat.js';
+import { ready, nameOf, modelsOf, logins, lanes, laneName, planOf, planName, usual, mayInstall } from './providers.js';
 import { EFFORTS } from './slash.js';
 import { updates } from './update.js';
 
@@ -26,31 +26,45 @@ export const meter = l => { const el = h('div.meter', { class: l.used >= 90 ? 'b
   h('i', { role: 'meter', 'aria-label': l.name + ' limit used', 'aria-valuenow': Math.round(l.used), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('b', { style: { width: Math.min(100, l.used) + '%' } }), h('u')), l.resets && h('small.muted', 'resets ' + when(l.resets), h('span.pace')));
   el.limit = l; setPace(el); return el; };
 const when = t => { const d = new Date(t * 1000), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + time; };
+/** What is left of a plan, as bars. Nothing for an account that is not signed in. */
+const limitsOf = k => { const x = S.limits[k]; return x ? h('div.lacc', x.limits?.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')) : null; };
 const CAUSES = { first: 'First message', idle: 'Paused too long', model: 'Switched model', compact: 'After compacting', other: 'Other' };
 const sum = (r, k) => r.reduce((s, x) => s + (x[k] || 0), 0);
 
 // ---- usage --------------------------------------------------------------------
 L.register('usage', { icon: 'usage', open(tab, el) {
-  const b = page(el), many = () => S.settings.accounts.length > 1 || ready().length > 1, mine = () => S.settings.accounts.find(a => a.id === S.settings.account)?.name; let days = 30, by = 'output', every = true;
+  const b = page(el), KINDS = ['output', 'cost', 'input', 'cache_read', 'cache_write'], picked = new Set(); let days = 30, by = 'output', at = '';
+  const many = () => lanes().length > 1, shown = k => !picked.size || picked.has(k);
   const load = guard(async () => {
-    const d = await api('usage?' + q({ days, account: every ? '' : S.settings.account })), all = d.days, today = new Date(), rows = [];
-    const key = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
-    const span = days || Math.max(7, Math.round((today - new Date((all[0]?.day || key(today)) + 'T00:00')) / 864e5) + 1), monthly = span > 120, unit = monthly ? 'month' : 'day';
-    if (monthly) {
+    const d = await api('usage?' + q({ days, account: [...picked].join() })), all = d.days, today = new Date(), rows = [];
+    const key = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`, none = day => ({ day, ...Object.fromEntries(KINDS.map(k => [k, 0])) });
+    const span = days || Math.max(7, Math.round((today - new Date((all[0]?.day || key(today)) + 'T00:00')) / 864e5) + 1), hourly = days === 1, monthly = span > 120, unit = hourly ? 'hour' : monthly ? 'month' : 'day';
+    if (hourly) for (let i = 23; i >= 0; i--) { const x = new Date(today - i * 36e5), k = `${key(x)} ${String(x.getHours()).padStart(2, '0')}`; rows.push(all.find(r => r.day === k) || none(k)); }
+    else if (monthly) {
       const by = new Map();
-      for (const r of all) { const k = r.day.slice(0, 7), m = by.get(k) || { day: k, output: 0, cost: 0 }; m.output += r.output; m.cost += r.cost; by.set(k, m); }
-      for (const x = new Date(all[0].day.slice(0, 7) + '-01T00:00'); x <= today; x.setMonth(x.getMonth() + 1)) { const k = key(x).slice(0, 7); rows.push(by.get(k) || { day: k, output: 0, cost: 0 }); }
-    } else for (let i = span - 1; i >= 0; i--) { const x = new Date(today); x.setDate(x.getDate() - i); const k = key(x); rows.push(all.find(r => r.day === k) || { day: k, output: 0, cost: 0 }); }
+      for (const r of all) { const k = r.day.slice(0, 7), m = by.get(k) || none(k); for (const x of KINDS) m[x] += r[x]; by.set(k, m); }
+      for (const x = new Date(all[0].day.slice(0, 7) + '-01T00:00'); x <= today; x.setMonth(x.getMonth() + 1)) { const k = key(x).slice(0, 7); rows.push(by.get(k) || none(k)); }
+    } else for (let i = span - 1; i >= 0; i--) { const x = new Date(today); x.setDate(x.getDate() - i); const k = key(x); rows.push(all.find(r => r.day === k) || none(k)); }
+    const named = r => { const [day, hour] = r.day.split(' '), x = new Date(`${day}${monthly ? '-01' : ''}T${hour || '00'}:00`), t = x => x.toLocaleTimeString([], { hour: 'numeric' }); return hourly ? `${x.toLocaleDateString([], { weekday: 'short' })} ${t(x)} to ${t(new Date(+x + 36e5))}` : x.toLocaleDateString([], monthly ? { month: 'long', year: 'numeric' } : { weekday: 'long', month: 'short', day: 'numeric' }); };
     const read = sum(all, 'cache_read'), fresh = sum(all, 'input') + sum(all, 'cache_write'), top = Math.max(...rows.map(r => r[by]), by === 'cost' ? .01 : 1), ask = d.kinds.find(k => k.kind === 'ask');
     const table = (title, list, name) => h('section', h('h2', title), figures(h('tr', h('th'), h('th.num', 'Tokens out'), h('th.num', 'Cost')), list.map(r => h('tr', h('td', name(r)), h('td.num', num(r.output)), h('td.num', usd(r.cost))))));
-    put(b, h('div.row', h('h1', 'Usage'), h('span.grow'), h('div.seg', [7, 30, 90, 0].map(n => h('button', { class: n === days ? 'on' : '', onclick: () => { days = n; load(); } }, n ? n + ' days' : 'All time')))),
-      plan, h('h2', 'Used in Parachute'), many() && h('div.seg', [[true, 'All accounts'], [false, mine()]].map(([k, n]) => h('button', { class: every === k ? 'on' : '', onclick: () => { every = k; load(); } }, n))), h('p.muted', 'At API list prices, which is not what a subscription bills.' + (ready().length > 1 ? ` ChatGPT and Gemini are under All accounts, estimated from their tokens${d.priced ? ` and the prices of ${new Date(d.priced * 1000).toLocaleDateString()}` : ''}.` : '')),
+    put(b, h('div.row', h('h1', 'Usage'), h('span.grow'), h('div.seg', [1, 7, 30, 90, 0].map(n => h('button', { class: n === days ? 'on' : '', onclick: () => { days = n; at = ''; load(); } }, n === 1 ? '24 hours' : n ? n + ' days' : 'All time')))),
+      filter, plan, h('h2', 'Used in Parachute'), h('p.muted', 'At API list prices, which is not what a subscription bills.' + (ready().length > 1 ? ` ChatGPT and Gemini are estimated from their tokens${d.priced ? ` and the prices of ${new Date(d.priced * 1000).toLocaleDateString()}` : ''}.` : '')),
       h('dl.kpis', [['Tokens out', num(sum(all, 'output'))], ['Cost at list price', usd(sum(all, 'cost'))], ['Input read from cache', read + fresh ? Math.round(100 * read / (read + fresh)) + '%' : '–'], ['Quick asks', ask ? `${ask.n} for ${usd(ask.cost)}` : '0']].map(([k, v]) => h('div', h('dt', k), h('dd', v)))),
       h('div.row', h('div.seg', [['output', 'Tokens out'], ['cost', 'Cost']].map(([k, n]) => h('button', { class: by === k ? 'on' : '', onclick: () => { by = k; load(); } }, n))), h('span.grow'), h('small.muted', `highest ${unit} ` + (by === 'cost' ? usd(top) : num(top)))),
-      h('div.bars', { role: 'img', 'aria-label': `${by} per ${unit}` }, rows.map(r => h('i', { title: `${r.day}: ${num(r.output)} tokens out, ${usd(r.cost)}`, style: { height: 100 * r[by] / top + '%' } }))), h('div.row', h('small.muted', rows[0].day), h('span.grow'), h('small.muted', monthly ? 'this month' : 'today')),
+      ...bars(rows, by, top, named), h('div.row', h('small.muted', named(rows[0])), h('span.grow'), h('small.muted', hourly ? 'this hour' : monthly ? 'this month' : 'today')),
       h('div.cols', table('Models', d.models, r => r.model.startsWith('local:') ? S.local?.models.find(m => m.id === r.model)?.name || 'Local model' : r.model.replace('claude-', '')), table('Chats', d.sessions, r => r.title), d.accounts.length > 1 ? table('Accounts', d.accounts, r => { const p = r.account.includes(':') ? r.account.split(':')[0] : 'claude'; return h('span.lname', { class: 'p-' + p }, icon(p), laneName(r.account)); }) : null),
       d.rebuilds && saved(d));
   });
+  /** The chart. The bar under the pointer, or the one that was clicked, is told in full below it. The arrow keys go from bar to bar. */
+  function bars(rows, by, top, named) {
+    const tell = h('div.bartell', { 'aria-live': 'polite' }), box = h('div.bars', { role: 'group', 'aria-label': by === 'cost' ? 'Cost over time' : 'Tokens over time' });
+    const show = r => { for (const x of box.children) x.classList.toggle('on', x.row === r); put(tell, r ? [h('b', named(r)), h('span', h('b', usd(r.cost)), ' at list price'), h('span', h('b', num(r.output)), ' tokens out'), h('span', h('b', num(r.input)), ' new in'), h('span', h('b', num(r.cache_read)), ' read from cache'), h('span', h('b', num(r.cache_write)), ' stored in cache')] : h('span.muted', 'Point at a bar for its cost and tokens. Click to keep it.')); };
+    const kept = () => rows.find(r => r.day === at), last = rows.length - 1;
+    put(box, rows.map((r, i) => { const x = h('button', { 'aria-label': `${named(r)}: ${usd(r.cost)}, ${num(r.output)} tokens out`, tabIndex: (at ? r.day === at : i === last) ? 0 : -1, onpointerenter: e => e.pointerType === 'mouse' && show(r), onfocus: () => show(r), onclick: () => { at = at === r.day ? '' : r.day; show(kept()); },
+      onkeydown: e => { const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: last }[e.key]; if (to === undefined) return; e.preventDefault(); box.children[to]?.focus(); } }, h('i', { style: { height: 100 * r[by] / top + '%' } })); x.row = r; return x; }));
+    box.onpointerleave = () => show(kept()); box.addEventListener('focusout', () => show(kept())); show(kept()); return [box, tell];
+  }
   /** What was stored in the cache again, and how many model calls a turn took. Counted from the update that added them. */
   function saved(d) {
     const price = l => l.reduce((s, r) => s + (storing(r.model, r.tokens) || 0), 0), by = Object.keys(CAUSES).map(k => [k, d.rebuilds.filter(r => r.cause === k)]).filter(x => x[1].length), again = d.rebuilds.filter(r => r.cause !== 'first'), turns = sum(d.efforts, 'n');
@@ -59,17 +73,19 @@ L.register('usage', { icon: 'usage', open(tab, el) {
       h('section', h('h2', 'Model calls'), h('p.muted', turns ? `${(sum(d.efforts, 'calls') / turns).toFixed(1)} calls a turn, and ${(sum(d.efforts, 'agent_calls') / turns).toFixed(1)} by agents. Each call rereads its whole context.` : 'None recorded yet.'),
         turns ? figures(h('tr', h('th', 'Effort'), h('th.num', 'Turns'), h('th.num', 'Calls a turn'), h('th.num', 'By agents')), d.efforts.map(r => h('tr', h('td', r.effort || 'automatic'), h('td.num', num(r.n)), h('td.num', (r.calls / r.n).toFixed(1)), h('td.num', (r.agent_calls / r.n).toFixed(1))))) : null));
   }
-  /** One provider's box: its mark and colour, then the limits of each of its accounts. A single account is named in the head. */
-  const lane = ([p, list]) => { const sub = ([n, x]) => h('small.muted', [n, planName(x?.plan)].filter(Boolean).join(', ')), one = list.length === 1;
-    return h('section.lane', { class: 'p-' + p }, h('div.lhead', icon(p), h('h3', nameOf(p)), one && (p !== 'claude' || S.settings.accounts.length > 1) ? sub(list[0]) : null),
-      list.map(([n, x]) => h('div.lacc', one ? null : h('h4', n, ' ', x?.plan ? h('small.muted', planName(x.plan)) : null), !x ? h('p.muted', h('span.spin'), ' Checking') : x.limits.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')))); };
+  /** One plan's box: the mark and colour of its provider, its account, and what is left. */
+  const lane = k => { const p = k.includes(':') ? k.split(':')[0] : 'claude', x = S.limits[k];
+    return h('section.lane', { class: 'p-' + p }, h('div.lhead', icon(p), h('h3', nameOf(p)), h('small.muted', [planOf(k).split(': ')[1], planName(x?.plan)].filter(Boolean).join(', '))), limitsOf(k) || h('div.lacc', h('p.muted', h('span.spin'), ' Checking'))); };
+  /** Which plans the page counts: all of them, or those picked. */
+  const filter = h('div.seg.plans', { role: 'group', 'aria-label': 'Show usage of' }), drawFilter = () => { filter.hidden = !many(); const b = (n, on, run) => h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => { run(); drawFilter(); limits(); load(); } }, n);
+    put(filter, b('All plans', !picked.size, () => picked.clear()), lanes().map(k => b(planOf(k), picked.has(k), () => picked.delete(k) || picked.add(k)))); };
   const plan = h('section'), limits = () => put(plan,
-    !!S.local?.models.length && h('section', h('h2', 'Local models'), h('p.muted', 'All time for this account'),
+    !picked.size && !!S.local?.models.length && h('section', h('h2', 'Local models'), h('p.muted', 'All time'),
       figures(h('tr', h('th', 'Model'), h('th.num', 'Parameters'), h('th.num', 'Output tokens')),
         S.local.models.map(m => h('tr', h('td', m.name), h('td.num', m.parameters || 'Unknown'), h('td.num', m.tokens.toLocaleString()))))), h('div.row', h('h2', 'Plan limits'), h('span.grow'), h('button', { onclick: guard(async e => { e.target.disabled = true; e.target.textContent = 'Checking'; try { await loadLimits(true); } finally { limits(); } }) }, 'Refresh')),
-    ...['claude', ...new Set(Object.keys(S.limits).filter(k => k.includes(':')).map(k => k.split(':')[0]))].map(p => p === 'claude' ? [p, S.settings.accounts.map(a => [a.name, S.limits[a.id]])] : [p, Object.keys(S.limits).filter(k => k.startsWith(p + ':')).map(k => [laneName(k).slice(nameOf(p).length + 2), S.limits[k]])]).filter(x => x[1].length).map(lane),
+    ...lanes().filter(shown).map(lane),
     h('p.muted', 'Counts everything on the account, also what is used outside of Parachute. Checking costs no tokens.'));
-  const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), offLocal = on('local', limits), off2 = on('limits', limits), off3 = on('account', () => { limits(); load(); }); limits(); load(); refreshLocal().catch(() => {}); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); off3(); offLocal(); } };
+  const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), offLocal = on('local', limits), off2 = on('limits', () => { drawFilter(); limits(); }); drawFilter(); limits(); load(); refreshLocal().catch(() => {}); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); offLocal(); } };
 } });
 
 // ---- skills --------------------------------------------------------------------
@@ -141,7 +157,7 @@ L.register('settings', { icon: 'gear', open(tab, el) {
     return field(nameOf(p), null, h('div.row.wrap', ms.length ? pickOne(nameOf(p) + ' model', ms.map(m => [m.value, m.displayName]), now?.value, v => save({ model: v, effort: ms.find(m => m.value === v)?.supportedEffortLevels?.includes(mine.effort) ? mine.effort : '' })) : h('span.muted', p === 'local' ? 'No local models found' : 'Its own default'), now?.supportedEffortLevels?.length ? pickOne(nameOf(p) + ' effort', [['', 'Automatic effort'], ...now.supportedEffortLevels.map(x => [x, x + ' effort'])], mine.effort || '', v => save({ effort: v })) : null)); };
   /** Where Claude Code compacts the default model by itself, as it says when asked. An older server cannot ask it. */
   const compacts = {}, usualCompact = () => {
-    const k = `${S.settings.account} ${S.settings.model}`; if (!(k in compacts)) { compacts[k] = null; api('compact-at').then(r => { compacts[k] = r.at; if (tabn === 'chats') draw(); }).catch(() => {}); }
+    const k = S.settings.model; if (!(k in compacts)) { compacts[k] = null; api('compact-at').then(r => { compacts[k] = r.at; if (tabn === 'chats') draw(); }).catch(() => {}); }
     return compacts[k] == null ? 'Default' : `Default (${compacts[k] ? num(compacts[k]) : 'off'})`;
   };
   const others = () => [...ready().filter(p => p !== 'claude'), ...(S.local?.models.length || S.settings.provider === 'local' ? ['local'] : [])];
@@ -162,7 +178,7 @@ L.register('settings', { icon: 'gear', open(tab, el) {
     field('Keep running when the window closes', 'So your phone can carry on.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.keep_running, 'aria-label': 'Keep running', onchange: e => saveSetting('keep_running', e.target.checked) })))];
   const accounts = () => { if (!acc) { api('accounts').then(a => { acc = a; draw(); }).catch(e => toast(e.message, true)); }
     const login = r => { acc = null; signInTab(r); };
-    return [S.providers && h('h2', 'Claude'), h('p.muted', 'Each account has its own chats, tabs, look and usage. Switching never signs you out, and work on the other account carries on. To move a chat, right-click it. Projects, folders and skills are shared.'), ...S.settings.accounts.map(a => { const s = acc?.find(x => x.id === a.id); return h('div.srow', h('div', h('b', a.name), h('p.muted', a.id === S.settings.account ? 'In use. ' : '', !s ? 'Checking' : s.signed_in ? [s.email, s.plan].filter(Boolean).join(', ') : 'Not signed in')), s && !s.signed_in ? h('button.primary', { onclick: guard(async () => login(await api('accounts/' + a.id, { login: true }, 'PATCH'))) }, 'Sign in') : s && a.id !== S.settings.account ? h('button', { onclick: () => useAccount(a.id) }, 'Use') : null, ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Rename', run: async () => { const r = await dialog({ title: 'Rename account', fields: [{ name: 'n', label: 'Name', value: a.name }], ok: 'Rename' }); if (r) await api('accounts/' + a.id, { name: r.n }, 'PATCH'); } }, { label: 'Sign in again', run: async () => login(await api('accounts/' + a.id, { login: true }, 'PATCH')) }, a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: 'Its sign-in and history folder goes to the Recycle Bin. Its chats move to Main, and its devices are unpaired.', ok: 'Remove', bad: true })) { await api('accounts/' + a.id, undefined, 'DELETE'); acc = null; draw(); } } }].filter(Boolean)))); }),
+    return [S.providers && h('h2', 'Claude'), h('p.muted', 'Each account is a plan with limits of its own. All of them share your chats, tabs, look and settings. Ctrl+S in a chat has the next account answer there, and new chats start on it. Switching never signs you out.'), ...S.settings.accounts.map(a => { const s = acc?.find(x => x.id === a.id); return h('section.lane.p-claude', h('div.srow', h('div', h('b', a.name), h('p.muted', S.settings.accounts.length > 1 && a.id === S.settings.account ? 'Used by new chats. ' : '', !s ? 'Checking' : s.signed_in ? [s.email, s.plan].filter(Boolean).join(', ') : 'Not signed in')), s && !s.signed_in ? h('button.primary', { onclick: guard(async () => login(await api('accounts/' + a.id, { login: true }, 'PATCH'))) }, 'Sign in') : s && a.id !== S.settings.account ? h('button', { onclick: () => pickAccount(a.id) }, 'Use for new chats') : null, ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Rename', run: async () => { const r = await dialog({ title: 'Rename account', fields: [{ name: 'n', label: 'Name', value: a.name }], ok: 'Rename' }); if (r) await api('accounts/' + a.id, { name: r.n }, 'PATCH'); } }, { label: 'Sign in again', run: async () => login(await api('accounts/' + a.id, { login: true }, 'PATCH')) }, a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: 'Its sign-in goes to the Recycle Bin. Its chats stay and go on with Main.', ok: 'Remove', bad: true })) { await api('accounts/' + a.id, undefined, 'DELETE'); acc = null; draw(); } } }].filter(Boolean)))), limitsOf(a.id)); }),
       h('div.row', h('button', { onclick: async () => { await addAccount(); acc = null; draw(); } }, 'Add an account'), h('button', { onclick: () => { acc = null; draw(); } }, 'Check again')), ...(S.providers ? ['chatgpt', 'gemini'].map(group) : [])]; };
   // ChatGPT and Gemini: a list of sign-ins that every account here may use.
   let state = null, asking = false;
@@ -172,10 +188,10 @@ L.register('settings', { icon: 'gear', open(tab, el) {
     if (!state) check(); const info = S.providers[p], list = logins(p), have = state?.find(x => x.provider === p)?.installed ?? info.installed, own = S.settings.login?.[p] || list[0]?.id;
     const go = async id => { if (!have && !await mayInstall(p)) return; const r = await api(`logins/${p}/${id}`, { login: true }, 'PATCH'); state = null; signInTab(r); };
     return h('section', h('h2', info.name), h('p.muted', ABOUT[p]), list.map(a => { const s = state?.find(x => x.provider === p && x.id === a.id), many = list.length > 1;
-      return h('div.srow', h('div', h('b', a.name), h('p.muted', many && a.id === own ? 'Used by new chats. ' : '', !s ? 'Checking' : !s.installed ? 'Its program is not installed yet' : s.signed_in ? [s.email !== a.name && s.email, planName(s.plan)].filter(Boolean).join(', ') || 'Signed in' : s.error || 'Not signed in')),
+      return h('section.lane', { class: 'p-' + p }, h('div.srow', h('div', h('b', a.name), h('p.muted', many && a.id === own ? 'Used by new chats. ' : '', !s ? 'Checking' : !s.installed ? 'Its program is not installed yet' : s.signed_in ? [s.email !== a.name && s.email, planName(s.plan)].filter(Boolean).join(', ') || 'Signed in' : s.error || 'Not signed in')),
         s && !s.signed_in ? h('button.primary', { onclick: guard(() => go(a.id)) }, s.installed ? 'Sign in' : 'Install') : many && a.id !== own ? h('button', { onclick: guard(() => saveSetting('login', { ...S.settings.login, [p]: a.id })) }, 'Use for new chats') : null,
         ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Rename', run: async () => { const r = await dialog({ title: 'Rename account', fields: [{ name: 'n', label: 'Name', value: a.name }], ok: 'Rename' }); if (r?.n.trim()) await api(`logins/${p}/${a.id}`, { name: r.n }, 'PATCH'); } }, { label: 'Sign in again', run: () => go(a.id) },
-          a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: `Its sign-in goes to the Recycle Bin. Chats that use it go on with ${list[0].name}.`, ok: 'Remove', bad: true })) { await api(`logins/${p}/${a.id}`, undefined, 'DELETE'); check(true); } } }].filter(Boolean)))); }),
+          a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: `Its sign-in goes to the Recycle Bin. Chats that use it go on with ${list[0].name}.`, ok: 'Remove', bad: true })) { await api(`logins/${p}/${a.id}`, undefined, 'DELETE'); check(true); } } }].filter(Boolean)))), limitsOf(`${p}:${a.id}`)); }),
       h('div.row', info.single ? null : h('button', { disabled: !have, onclick: guard(async () => { await addLogin(p); state = null; draw(); }) }, 'Add an account'), h('button', { onclick: () => { state = null; draw(); check(true); } }, 'Check again')));
   }
   let installing = false;
@@ -197,14 +213,14 @@ L.register('settings', { icon: 'gear', open(tab, el) {
       h('p.muted', 'Use Ctrl+Shift+M in a chat to switch between local and subscription models. Local chats support text only. Local turns are excluded from automatic handoffs to subscription providers.')];
   };
   const pages = { chats: ['Chats', chats], models: ['Local models', localModels], look: ['Look', look], accounts: ['Accounts', accounts], devices: ['Devices', () => { if (dev) dev.show(); else dev = devicesPage(devBox); return [devBox]; }], updates: ['Updates', () => updates(() => tabn === 'updates' && draw())] };
-  function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), S.settings.accounts.length > 1 && ['look', 'chats'].includes(tabn) ? h('p.muted', `These are for ${S.settings.accounts.find(a => a.id === S.settings.account)?.name}. Each account keeps its own look and chat defaults.${tabn === "chats" ? " Closing idle chats, notifications and running in the background are shared." : ""}`) : null, h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); b.scrollTop = 0; } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
+  function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); b.scrollTop = 0; } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
   refreshLocal().catch(() => {});
-  const offs = [on('local', () => ['chats', 'models'].includes(tabn) && draw()), on('settings', () => tabn !== 'devices' && draw()), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { if (tabn === t && t === 'devices') return; tabn = t; draw(); })]; draw(); return { show: () => tabn === 'devices' && dev?.show(), close: () => { dev?.close(); offs.forEach(f => f()); refresh(); } };          // a theme under the pointer was only a preview
+  const offs = [on('local', () => ['chats', 'models'].includes(tabn) && draw()), on('settings', () => tabn !== 'devices' && draw()), on('limits', () => tabn === 'accounts' && draw()), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { if (tabn === t && t === 'devices') return; tabn = t; draw(); })]; draw(); return { show: () => tabn === 'devices' && dev?.show(), close: () => { dev?.close(); offs.forEach(f => f()); refresh(); } };          // a theme under the pointer was only a preview
 } });
 const signInTab = r => { S.terms.push({ id: r.term, title: 'Sign in' }); L.open({ kind: 'term', key: r.term, title: 'Sign in' }, 'side'); toast('Finish signing in in the terminal and your browser'); };
 export const signIn = guard(async (id = 'main') => signInTab(await api('accounts/' + id, { login: true }, 'PATCH')));
 on('signin', signIn);
-const addAccount = guard(async () => { const r = await dialog({ title: 'Add an account', text: 'Claude’s own sign-in opens next. Then switch with the account button in the status line.', fields: [{ name: 'n', label: 'Name it', placeholder: 'Work' }], ok: 'Add' }); if (r?.n) signInTab(await api('accounts', { name: r.n })); });
+const addAccount = guard(async () => { const r = await dialog({ title: 'Add an account', text: 'Claude’s own sign-in opens next. Then Ctrl+S in a chat switches to it. Your chats stay the same.', fields: [{ name: 'n', label: 'Name it', placeholder: 'Work' }], ok: 'Add' }); if (r?.n) signInTab(await api('accounts', { name: r.n })); });
 on('addaccount', addAccount); on('openaccounts', () => openPage('settings', 'accounts'));
 const addLogin = guard(async p => { const r = await dialog({ title: `Add a ${nameOf(p)} account`, text: `${nameOf(p)}’s own sign-in opens next. The accounts you have stay signed in.`, fields: [{ name: 'n', label: 'Name it', placeholder: 'Work' }], ok: 'Add' }); if (r?.n.trim()) signInTab(await api('logins', { provider: p, name: r.n })); });
 on('addlogin', addLogin);

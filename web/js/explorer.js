@@ -1,8 +1,8 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
-import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, folderOf, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer, logo, remote, touch } from './util.js';
+import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, folderOf, join, ago, num, usd, samePath, isAbs, mobile, size, put, drawer, logo, remote, touch } from './util.js';
 import { S, on, emit, myChats, saveSetting, loadLimits, todayOf } from './store.js';
 import * as L from './layout.js';
-import { openFile, currentSession, chatMenu, useAccount } from './chat.js';
+import { openFile, currentSession, chatMenu } from './chat.js';
 import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
@@ -19,7 +19,6 @@ export function setFolder(p) { if (!p || p === S.plain || (folder && samePath(fo
 on('folder', p => { setFolder(p); });
 
 export async function newChat(o = {}) {
-  if (o.account && o.account !== S.settings.account) { await useAccount(o.account); if (o.account !== S.settings.account) return; }
   const cwd = o.cwd || folder || S.settings.recent_folders[0] || await chatFolder(); if (!cwd) return;
   const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); folded.delete(s.cwd.toLowerCase()); keepFolds(); emit('rows'); closeSide();      // it must not start out of sight
   L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here'); return s;
@@ -141,8 +140,7 @@ export function mount() {
   $('#side').addEventListener('keydown', e => { if (e.key === 'Escape' && picking()) { e.preventDefault(); e.stopPropagation(); stopPicking(); } });
   on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
   on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(() => { late = true; catchUp(); }, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
-  for (const c of ['local', 'limits', 'active', 'settings', 'account', 'rows', 'status']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
-  every(600000, askUse);
+  for (const c of ['local', 'limits', 'active', 'settings', 'rows', 'status']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
   // The file list is read again only while someone can see it.
   const catchUp = () => { if (late && !document.hidden && sideOpen()) { late = false; drawTree(); } };
   addEventListener('visibilitychange', catchUp); on('side', catchUp);

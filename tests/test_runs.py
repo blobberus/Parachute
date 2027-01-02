@@ -6,13 +6,11 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from aiohttp import web
 
-from server import acp, app, bridge, briefs, codex, copies, providers, runs, sessions, window
-from server.db import WHO, Store
+from server import acp, bridge, briefs, codex, copies, providers, runs, sessions, window
+from server.db import Store
 from server.hub import Hub
 
 FAKE = str(Path(__file__).with_name("fake_provider.py"))
@@ -525,27 +523,6 @@ def test_an_agent_without_a_sign_is_told_from_one_at_work(m, monkeypatch):
         assert r.live["Overseer"]["still"] == 0
         await r.pause()
         assert r.b["cause"] == "user"
-    play(m, go)
-
-
-def test_a_run_is_seen_by_its_account_only(m):
-    red_script(m)
-    ask = lambda rid: app.its_run(SimpleNamespace(app={"mgr": m}, match_info={"id": rid}))
-    own, other, window_ = (m.hub.add(object(), a) for a in ("main", "two", ""))
-
-    async def go():
-        r = m.runs.new(m.chat, "redteam", "x")
-        await until(r, "review", "paused")
-        await asyncio.sleep(.3)
-        said = lambda c: [x for x in map(json.loads, c.q._queue) if x["ch"] in ("run", "run_live", "session", "row")]
-        assert [x["run"]["state"] for x in said(own) if x["ch"] == "run"][-1] == "review" == [x["run"]["state"] for x in said(window_) if x["ch"] == "run"][-1]
-        assert said(other) == []
-        for who, there in (("", True), ("main", True), ("two", False)):
-            was = WHO.set(who)
-            try:
-                assert ask(r.id) is r if there else pytest.raises(web.HTTPNotFound, ask, r.id)
-            finally:
-                WHO.reset(was)
     play(m, go)
 
 

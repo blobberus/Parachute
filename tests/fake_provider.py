@@ -117,7 +117,7 @@ def chatgpt(m):
     if k == "account/read":
         ok({"account": {"type": "chatgpt", "email": "a@example.com", "planType": "plus"}})
     elif k == "account/rateLimits/read":
-        ok({"rateLimits": {"primary": {"usedPercent": 100 if full() else 12, "windowDurationMins": 300, "resetsAt": 99}, "secondary": None}})
+        ok({"rateLimits": {"primary": {"usedPercent": 100 if full() else 12, "windowDurationMins": 300, "resetsAt": int(time.time()) + 9999}, "secondary": None}})
     elif k == "model/list":
         ok({"data": [{"model": "gpt-big", "displayName": "GPT-Big", "description": "", "supportedReasoningEfforts": [{"reasoningEffort": e} for e in ("low", "medium", "ultra")],
                       "defaultReasoningEffort": "low", "isDefault": True, "hidden": False}]})

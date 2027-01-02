@@ -1,4 +1,4 @@
-"""Phones belong to one account; other computers only look. Two servers here play two computers."""
+"""Phones see every chat; other computers only look. Two servers here play two computers."""
 import asyncio
 import json
 import os
@@ -14,7 +14,7 @@ from aiohttp import ClientSession, web
 from conftest import DATA, PORT, Client
 
 from server import files, peers, phone
-from server.db import WHO, Store
+from server.db import Store
 from server.hub import Hub
 from server.sessions import Manager
 
@@ -166,12 +166,9 @@ def test_codes_are_for_one_kind_of_device(anon, code):
     assert anon("POST", "/api/peer/pair", {"code": view}).status == 403
 
 
-def test_other_accounts_are_not_shown(anon, code, chat):
-    c = Client()
-    c.cookie = "parachute=" + anon("POST", "/api/peer/pair", {"code": code(role="view", account="two")}).json["token"]
-    assert c("GET", "/api/peer/news").json["chats"] == []
-    assert c("GET", f"/api/peer/chats/{chat}/events").status == 404
-    assert c("GET", f"/api/peer/chats/{chat}/transcript").status == 404
+def test_a_chat_that_is_not_there_is_not_found(viewer):
+    for what in ("events", "transcript", "files"):
+        assert viewer("GET", f"/api/peer/chats/{uuid.uuid4()}/{what}").status == 404
 
 
 def test_news_sends_only_what_changed(api, viewer, chat, tmp_path):
@@ -256,58 +253,42 @@ def test_look_and_copy(api, code, here, tmp_path, monkeypatch):
     assert here.peers.listing() == []
 
 
-def test_a_phone_sees_its_own_account_only(tmp_path):
+def test_every_device_sees_the_chats_of_all_accounts(tmp_path):
     db = Store(tmp_path / "t.db")
     db.set("accounts", [{"id": "main", "name": "Main", "dir": str(tmp_path)}, {"id": "two", "name": "Two", "dir": str(tmp_path)}])
-    db.adopt("two")
     hub = Hub()
     m = Manager(db, hub, "claude")
     a, b = m.create(tmp_path)["id"], m.create(tmp_path, "two")["id"]
 
     async def go():
-        desk, phone = hub.add("desk"), hub.add("phone", "two")
+        desk, phone = hub.add("desk"), hub.add("phone", "its-hash")
         read = lambda c: [json.loads(c.q.get_nowait()) for _ in range(c.q.qsize())]
         m.push_session(a), m.push_session(b)
-        assert [x["row"]["id"] for x in read(desk)] == [a, b] and [x["row"]["id"] for x in read(phone)] == [b]
+        assert [x["row"]["id"] for x in read(desk)] == [x["row"]["id"] for x in read(phone)] == [a, b]
         hub.send(ch="live", sid=b, d="x")
         assert not read(desk) and not read(phone)                        # nobody has it on screen
-        phone.watch = {a, b}
+        phone.watch = {b}
         hub.send(ch="live", sid=a, d="x"), hub.send(ch="live", sid=b, d="y")
         assert [x["d"] for x in read(phone)] == ["y"]
-        t = WHO.set("two")
-        try:
-            assert [r["id"] for r in m.views()] == [b] and m.account == "two"
-            db.set("theme", "phone-theme")
-            assert m.view(m.create(tmp_path)["id"])["account"] == "two"
-            assert [x["id"] for x in db.settings()["accounts"]] == ["two"]
-        finally:
-            WHO.reset(t)
-        read(desk), read(phone)
-        m.tell_settings()
-        assert read(desk)[0]["settings"]["theme"] != "phone-theme" and read(phone)[0]["settings"]["theme"] == "phone-theme"
-        await m.get(b).configure(account="main")                         # moved away: the phone drops it
-        assert [x["ch"] for x in read(phone)] == ["gone"]
+        await m.get(b).configure(account="main")                         # another plan answers: nobody loses the chat
+        assert "gone" not in [x["ch"] for x in read(phone)]
     asyncio.run(go())
 
 
-def test_waiting_for_news(tmp_path):
+def test_waiting_for_news():
     async def go():
         hub = Hub()
-        hub.owner = lambda sid: sid[0]
         v = hub.ver
-        assert hub.news("a", 0) is None and hub.news("a", v + 9) is None and hub.news("a", v) == []
-        w = asyncio.ensure_future(hub.wait("a", v, 5))
+        assert hub.news(0) is None and hub.news(v + 9) is None and hub.news(v) == []
+        w = asyncio.ensure_future(hub.wait(v, 5))
         await asyncio.sleep(0.01)
-        hub.send(ch="session", sid="b1")                                 # another account's chat wakes nobody
-        await asyncio.sleep(0.01)
-        assert not w.done()
         hub.send(ch="live", sid="a1", d="word")
         await asyncio.sleep(0.01)
         assert not w.done()
         hub.send(ch="session", sid="a1")
         await asyncio.wait_for(w, 1)
-        assert hub.news("a", v) == ["a1"]
-        await asyncio.wait_for(hub.wait("a", hub.ver, 0.05), 1)
+        assert hub.news(v) == ["a1"]
+        await asyncio.wait_for(hub.wait(hub.ver, 0.05), 1)
     asyncio.run(go())
 
 

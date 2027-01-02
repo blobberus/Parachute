@@ -184,10 +184,10 @@ class Session:
         """off, ask or auto. The setting rules over the chat: turned off there, it is off everywhere at once."""
         row = row or self.row
         v = row.get("reach")
-        return v if v in ("ask", "auto") and self.m.db.get("reach", row["account"]) != "off" else "off"
+        return v if v in ("ask", "auto") and self.m.db.get("reach") != "off" else "off"
 
     def rules(self, row):
-        return saving.RULES if self.m.db.get("save_tokens", row["account"]) else ""
+        return saving.RULES if self.m.db.get("save_tokens") else ""
 
     def recall(self, after):
         """The conversation after an event, for a provider that was not there. Not the message being sent."""
@@ -229,7 +229,7 @@ class Session:
             a += ["--tools", LEAN_TOOLS]
         if (SKILL_PLUGIN / ".claude-plugin" / "plugin.json").exists():
             a += ["--plugin-dir", str(SKILL_PLUGIN)]
-        get = lambda k: self.m.db.get(k, row["account"])
+        get = self.m.db.get
         a += projects.session_args(row["cwd"], self.rules(row))
         if (n := get("autocompact")) + saving.COMPACT_ROOM >= 100_000:       # the least the CLI takes
             a += ["--autocompact", str(int(n) + saving.COMPACT_ROOM)]
@@ -459,7 +459,7 @@ class Session:
         ttl = 300 if new.get("ephemeral_5m_input_tokens") and not new.get("ephemeral_1h_input_tokens") else \
             saving.HOUR if new.get("ephemeral_1h_input_tokens") else row["cache_ttl"]
         self.cache(context=ctx, called=now, cached=now, cache_ttl=ttl, cache_model=model, compacted=0)
-        if not row["window"] and self.ran_on == "claude" and not self.m.db.get("autocompact", row["account"]):
+        if not row["window"] and self.ran_on == "claude" and not self.m.db.get("autocompact"):
             asyncio.ensure_future(self.size())
 
     async def size(self):
@@ -580,11 +580,6 @@ class Session:
             return True
         return self.next()
 
-    def follow(self, account):
-        """The chat is in another account's list now. A window that shows it goes along; one busy elsewhere is left alone."""
-        if any(self.id in c.watch and not c.account for c in self.m.hub.clients.values()):
-            self.m.use(account)
-
     async def move(self, to):
         """A switch that Claude or a limit set off, and then on with the work."""
         to = dict(to)
@@ -594,8 +589,6 @@ class Session:
         except Exception as e:
             self.record(t="notice", level="error", text=str(e) or repr(e))
             return
-        if "account" in to:
-            self.follow(to["account"])
         if not self.turn and (not go or not self.go_on()):
             self.next()
         self.settle()
@@ -760,8 +753,6 @@ class Session:
             if to := self.m.wish(text, row):                 # the one it is said to cannot read it, so it is done here
                 try:
                     await self.configure(**to)
-                    if "account" in to:
-                        self.follow(to["account"])
                 except (ValueError, RuntimeError) as e:
                     self.record(t="notice", level="error", text=str(e))
                     held = True
@@ -882,14 +873,10 @@ class Session:
         row = self.row
         limited = row["limit_until"] > time.time()
         turned = self.turn_to(row, f)
-        old = self.m.owner(self.id)
-        moved = f.get("account", old) != old
+        moved = f.get("account", row["account"]) != row["account"]
         if limited and (turned or moved or "model" in f):       # another limit counts there, if any
             f["limit_until"] = 0
         self.m.db.update(self.id, **f, **({"cached": 0} if moved else {}))      # another account cannot read this one's cache
-        if moved:
-            self.m.owners.pop(self.id, None)
-            self.m.hub.send(old, ch="gone", sid=self.id)          # its old account's phones no longer list it
         if turned:
             self.record(t="turned", was=row["provider"], provider=f["provider"], text=turned)
         runs = self.proc and self.proc.returncode is None
@@ -929,7 +916,7 @@ class Session:
                 return ""
             f["login"] = ""
         else:
-            f["login"] = f.get("login") or (row["login"] if p == row["provider"] else self.m.providers.usual(p, row["account"]))
+            f["login"] = f.get("login") or (row["login"] if p == row["provider"] else self.m.providers.usual(p))
             name = self.m.providers.login(p, f["login"])["name"]
             if (p, f["login"]) == (row["provider"], row["login"]):
                 f.pop("login"), f.pop("provider", None)
@@ -951,7 +938,7 @@ class Session:
         if new == "local:" and "seed" in here:
             f["seed"] = here.pop("seed")
         same = p == row["provider"] and {"model": row["model"], "effort": row["effort"]}       # another login of the same provider
-        model, effort = self.m.providers.default(p, row["account"])
+        model, effort = self.m.providers.default(p)
         f.setdefault("model", (same or here).get("model") or model)
         f.setdefault("effort", (same or here).get("effort") or effort)
         f.update(here.get("was") or dict.fromkeys(CONTEXT, 0) | {"cache_ttl": saving.HOUR, "cache_model": ""})
@@ -1032,11 +1019,10 @@ class Session:
 class Manager:
     def __init__(self, db, hub, claude):
         self.db, self.hub, self.claude = db, hub, claude
-        self.open, self.owners = {}, {}
+        self.open = {}
         self.queue = {}                          # chat -> messages waiting for its turn to end, kept in the database too
         for r in db.all("select * from queue order by id"):
             self.queue.setdefault(r["sid"], []).append({**json.loads(r["body"]), "id": r["id"]})
-        hub.owner = self.owner
         self.catalog = {"models": [], "commands": [], "agents": []}
         self.notifier = Notifier(db, hub)
         self.providers = providers.Providers(self)
@@ -1053,30 +1039,18 @@ class Manager:
 
     @property
     def account(self):
-        """The account in use: its chats are the ones on show, and new chats start on it."""
+        """The Claude account new chats start on. An account only says whose plan answers: every chat is listed, whichever it uses."""
         aid = self.db.get("account")
         return aid if any(a["id"] == aid for a in self.db.get("accounts")) else "main"
 
     def use(self, aid):
-        """Shows another account's chats, tabs and settings. Chats stay with their account and keep working."""
+        """New chats start on this account from now on."""
         self.account_dir(aid)
         self.db.set("account", aid)
         self.tell_settings()
-        self.hub.send("", ch="account", id=aid)
-
-    def owner(self, sid):
-        """The account of a chat. Kept in memory, as it is asked for every word that streams."""
-        if sid not in self.owners:
-            r = self.db.one("select account from sessions where id=?", sid)
-            if not r:
-                return ""
-            self.owners[sid] = r["account"]
-        return self.owners[sid]
 
     def tell_settings(self):
-        """Every device hears about its own account's settings."""
-        for a in {c.account for c in self.hub.clients.values()}:
-            self.hub.send(a, ch="settings", settings=self.db.settings(a))
+        self.hub.send(ch="settings", settings=self.db.settings())
 
     def config_dir(self, aid):
         return Path(self.account_dir(aid) or Path.home() / ".claude")
@@ -1105,7 +1079,6 @@ class Manager:
             if row["cleared"] and (path := kept({**row, **(was := json.loads(row["cleared"]))})):
                 self.db.update(row["id"], cleared=json.dumps({**was, "resume_path": path}))
             self.db.update(row["id"], account="main")
-            self.owners.pop(row["id"], None)
 
     def learn(self, info):
         cat = {"models": info.get("models", []),
@@ -1154,8 +1127,7 @@ class Manager:
         self.account_dir(account)
         sid = sid or str(uuid.uuid4())
         now = time.time()
-        self.owners.pop(sid, None)
-        g = lambda k: self.db.get(k, account)
+        g = self.db.get
         here = {} if o.get("provider") or o.get("model") else projects.start(cwd)          # a project's exception from the settings
         p = o.get("provider") or (providers.of(o["model"]) if o.get("model") else here.get("provider") or g("provider"))
         if p not in providers.NAMES or p not in ("claude", "local") and not self.providers.known.get(p, {}).get("ready"):
@@ -1164,8 +1136,8 @@ class Manager:
             p = "claude"
         login = o.get("login") or here.get("login") or ""
         if p in ("claude", "local") or all(x["id"] != login for x in self.providers.logins(p)):
-            login = "" if p in ("claude", "local") else self.providers.usual(p, account)
-        model, effort = self.providers.default(p, account)
+            login = "" if p in ("claude", "local") else self.providers.usual(p)
+        model, effort = self.providers.default(p)
         model = o.get("model") or here.get("model") or model
         if model and (providers.of(model) == "local") != (p == "local"):
             raise ValueError("Select the model with its provider.")
@@ -1212,7 +1184,7 @@ class Manager:
             g, keep = self.db.get, False
             p = g("provider")
             p = p if p in ("claude", "local") or self.providers.known.get(p, {}).get("ready") else "claude"
-            model, effort = self.providers.default(p, self.account)
+            model, effort = self.providers.default(p)
             src = {"title": source or "a file", "cwd": cwd, "account": self.account, "provider": p, "login": "", "model": model, "effort": effort, **{k: g(k) for k in ("mode", "lean", "autocontinue", "reach")}}
         else:
             src = self.db.one("select * from sessions where id=?", sid)
@@ -1324,10 +1296,10 @@ class Manager:
                                           for p in (self.config_dir(a["id"]) / "projects").glob(f"*/{old}{end}"))]
         asyncio.get_running_loop().run_in_executor(None, discard, [p for p in found if p.exists()])     # the message does not wait for it
 
-    def saw(self, sids, account=""):
+    def saw(self, sids):
         """Chats that are being looked at: their replies are no longer new. One marked as unread by hand (2) stays so until it is opened."""
         for sid in sids:
-            if account in ("", self.owner(sid)) and self.db.one("select 1 x from sessions where id=? and unseen=1", sid):
+            if self.db.one("select 1 x from sessions where id=? and unseen=1", sid):
                 self.db.update(sid, unseen=0)
                 self.push_session(sid)
 
@@ -1358,9 +1330,12 @@ class Manager:
         self.push_session(new)
         return self.view(new)
 
-    def listed(self, sid, account):
-        """Whether an account's list has this chat: not deleted, archived, moved away or an agent of a run."""
-        return bool(self.db.one("select 1 x from sessions where id=? and account=? and archived=0 and run=''", sid, account))
+    def has(self, sid):
+        return bool(self.db.one("select 1 x from sessions where id=?", sid))
+
+    def listed(self, sid):
+        """Whether the list has this chat: not deleted, archived or an agent of a run."""
+        return bool(self.db.one("select 1 x from sessions where id=? and archived=0 and run=''", sid))
 
     def view(self, sid):
         return self.dress(self.db.one("select * from sessions where id=?", sid), self.db.totals(sid))
@@ -1383,12 +1358,12 @@ class Manager:
         return row
 
     def views(self):
-        """The newest 200 of each account, so a busy one does not push out the chats of another. The agents of runs come on top: the
-        page does not list them, but shows one that needs an answer."""
+        """The newest chats: 200, and as many more for each further account, as their chats share this list. The agents of runs come on
+        top: the page does not list them, but shows one that needs an answer."""
         spent, none = self.db.all_totals(), dict.fromkeys(("input", "output", "cache_read", "cache_write", "cost"), 0)
-        return [self.dress(r, spent.get(r["id"], none)) for a in self.db.settings()["accounts"] for r in
-                [*self.db.all("select * from sessions where archived=0 and run='' and account=? order by pinned desc, updated desc limit 200", a["id"]),
-                 *self.db.all("select * from sessions where archived=0 and run<>'' and account=? order by updated desc limit 60", a["id"])]]
+        return [self.dress(r, spent.get(r["id"], none)) for r in
+                [*self.db.all("select * from sessions where archived=0 and run='' order by pinned desc, updated desc limit ?", 200 * len(self.db.get("accounts"))),
+                 *self.db.all("select * from sessions where archived=0 and run<>'' order by updated desc limit 60")]]
 
     def push_session(self, sid):
         if self.db.one("select 1 from sessions where id=?", sid):        # its program can end just after the chat was deleted
@@ -1419,7 +1394,7 @@ class Manager:
     def summaries_due(self):
         now = time.time()
         rows = self.db.all("select * from sessions where archived=0 and run='' and provider!='local' and started=1 and context>=? and cached>?", saving.BIG, now - saving.LATEST)
-        return [r["id"] for r in rows if saving.due(r, now) and self.db.get("summaries", r["account"]) and self.get(r["id"]).quiet]
+        return [r["id"] for r in rows if saving.due(r, now) and self.db.get("summaries") and self.get(r["id"]).quiet]
 
     async def summarise(self):
         """One after the other. Each is looked at again when its turn comes, as the user may be back by then."""
@@ -1460,7 +1435,6 @@ class Manager:
         for x in transcripts(row):
             (KEPT / f"{uuid.UUID(x)}.jsonl").unlink(missing_ok=True)
         self.hub.send(ch="gone", sid=sid)
-        self.owners.pop(sid, None)
 
     async def close(self):
         await self.runs.close()

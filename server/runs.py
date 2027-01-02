@@ -87,10 +87,9 @@ class Run:
         self.due = self.due or asyncio.get_running_loop().call_later(.15, self.tell)      # several changes at once make one message
 
     def tell(self, **msg):
-        """To the windows of its account."""
         if not msg:
             self.due, msg = None, {"ch": "run", "run": self.view()}
-        self.m.hub.send(None if self.m.owner(self.chat) else "", sid=self.chat, **msg)
+        self.m.hub.send(sid=self.chat, **msg)
 
     def view(self):
         b = {k: v for k, v in self.b.items() if k not in ("done", "asked", "context", "rules", "git")}
@@ -272,7 +271,7 @@ class Run:
         for a in b["agents"].values():               # a message starts one again
             if a["sid"] in self.m.open and self.session(a).quiet:
                 asyncio.ensure_future(self.session(a).stop())
-        if not self.m.owner(self.chat):
+        if not self.m.has(self.chat):
             return
         s = self.m.get(self.chat)
         s.record(t="run", id=self.id, kind=self.kind, title=b["title"], text=line)
@@ -366,7 +365,7 @@ class Run:
 
     async def judge(self, a, why, steps):
         out, account = "", self.b["account"]
-        async for x in ask.ask(self.m.claude, self.m.db.get("ask_model", account), self.m.account_dir(account), "monitor",
+        async for x in ask.ask(self.m.claude, self.m.db.get("ask_model"), self.m.account_dir(account), "monitor",
                                {"text": briefs.digest(a, why, steps, self.b["options"]["watch"]), "question": "Is it fine?"}):
             if isinstance(x, dict):
                 self.m.db.add_turn(a["sid"], account, "ask", x)
@@ -709,7 +708,7 @@ class Runs:
         ready = [row["provider"], *(p for p in NAMES if p != row["provider"] and (p == "claude" or self.m.providers.known.get(p, {}).get("ready")))]
 
         def who(p):
-            model, effort = (row["model"], row["effort"]) if p == row["provider"] else self.m.providers.default(p, row["account"])
+            model, effort = (row["model"], row["effort"]) if p == row["provider"] else self.m.providers.default(p)
             return {"provider": p, "model": model, "effort": effort}
         own = who(row["provider"])
         if kind == "redteam":
@@ -940,7 +939,7 @@ async def suggest(s, a):
         raise ValueError("Give a kind, redteam or swarm, and a task.")
     if row["run"] or s.auto:
         raise ValueError("Only the user can start a run here.")
-    if not m.db.get("offer_runs", row["account"]):
+    if not m.db.get("offer_runs"):
         raise ValueError("The user turned off suggestions of runs. They can still type /redteam or /swarm.")
     if s.offered:
         raise ValueError("You already suggested a run since the user last wrote. Go on without one.")

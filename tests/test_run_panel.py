@@ -507,6 +507,70 @@ def test_minimize_usage_box_to_most_relevant_bar(app, page):
     assert u.locator(".meter").count() == 4
 
 
+def two_accounts(app):
+    """A second Claude account beside Main, signed in as far as the page is told."""
+    import sqlite3
+    c = sqlite3.connect(app.data / "parachute.db", isolation_level=None)
+    c.execute("insert or replace into kv values('accounts',?)", (json.dumps([{"id": "main", "name": "Main", "dir": ""}, {"id": "two", "name": "Work", "dir": str(app.data / "two")}]),))
+    return c
+
+
+def test_usage_by_plan_and_by_day(app, page):
+    c, now, soon = two_accounts(app), time.time(), int(time.time()) + 2
+    c.execute("delete from turns")
+    c.executemany("insert into turns values('',?,?,'ask','haiku',?,?,2000,30,?)", [(now, "main", 11, 1500, 1.25), (now, "two", 7, 700, .5)])
+    try:
+        sid = app.chat()
+        g = page(sid)
+        g.route("**/api/limits*", lambda r: r.fulfill(json={"accounts": {"main": {"plan": "max", "limits": [{"name": "5-hour", "used": 100, "resets": soon}]}, "two": {"plan": "pro", "limits": [{"name": "5-hour", "used": 20, "resets": soon + 9000}]}}, "today": {}}))
+        g.reload()
+        g.locator(".uopen").click()
+        p = g.locator(".k-usage")
+        p.locator(".lane .lhead", has_text="Work, Pro").wait_for()
+        assert [x.split("\n")[:2] for x in p.locator(".lane .lhead").all_inner_texts()] == [["Claude", "Main, Max"], ["Claude", "Work, Pro"]]
+        bar, tell = p.locator(".bars > button").last, p.locator(".bartell")
+        bar.hover()
+        assert "$1.75" in tell.inner_text() and "2.2k tokens out" in tell.inner_text() and "4.0k read from cache" in tell.inner_text()
+        press(p, "Claude: Work")
+        g.wait_for_function("() => document.querySelectorAll('.k-usage .lane').length === 1 && document.querySelector('.k-usage .kpis').innerText.includes('700')")
+        p.locator(".bars > button").last.click()
+        g.mouse.move(0, 0)
+        assert "$0.50" in tell.inner_text() and "700 tokens out" in tell.inner_text()          # a clicked bar stays told
+        press(p, "24 hours")
+        g.wait_for_function("() => document.querySelectorAll('.k-usage .bars > button').length === 24")
+        p.locator(".bars > button").last.hover()
+        assert "700 tokens out" in tell.inner_text() and " to " in tell.locator("b").first.inner_text()
+        g.wait_for_function("() => document.querySelector('.usebox .meter .num').textContent === '0%'", timeout=20000)      # the window ended: not 100% for ever
+    finally:
+        c.execute("delete from kv where k='accounts'")
+        c.execute("delete from turns where model='haiku'")
+        c.close()
+
+
+def test_accounts_share_their_chats(app, page):
+    c = two_accounts(app)
+    try:
+        a, b = app.chat("Chat of Main"), app.chat("Chat of Work")
+        app("PATCH", f"/api/sessions/{b}", {"account": "two"})
+        g = page(a)
+        g.route("**/api/accounts/*/use", lambda r: r.fulfill(json={"signed_in": True, "settings": {**app("GET", "/api/boot")["settings"]}}))
+        rows = g.locator(".chats .sess")
+        rows.filter(has_text="Chat of Work").wait_for()
+        assert rows.filter(has_text="Chat of Main").count() == 1 and g.locator("#status .acct").inner_text() == "Main"
+        g.keyboard.press("Control+s")
+        g.locator("#status .acct", has_text="Work").wait_for()
+        assert app("GET", f"/api/sessions/{a}/events")["row"]["account"] == "two" and rows.filter(has_text="Chat of Main").count() == 1
+        g.keyboard.press("Control+s")
+        g.locator("#status .acct", has_text="Main").wait_for()
+        g.evaluate("import('/js/panels.js').then(m => m.openPage('settings', 'accounts'))")
+        g.locator(".k-settings .lane.p-claude").nth(1).wait_for()
+        assert g.locator(".k-settings .lane.p-claude").count() == 2
+    finally:
+        c.execute("delete from kv where k='accounts'")
+        c.execute("update sessions set account='main'")
+        c.close()
+
+
 def test_agent_map_shows_function_working_on_short_summaries_and_asks_orchestrator(app, page):
     sid = app.chat("Auth audit")
     app.say(("hello", "ready", 0), ("Working on: Reading server/phone.py", "ORCHESTRATOR-STATUS: Scout is reading phone.py and Builder asked about lockout.", 0))

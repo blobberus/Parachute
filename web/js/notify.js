@@ -1,8 +1,7 @@
 // Notifications. The server decides whether one is due (server/notify.py); this shows it and opens the chat it is about.
 import { home, toast, guard, h, icon, $, remote, touch } from './util.js';
-import { S, on, mine, keepSeen, forgetSeen, settled, look, toldLooking } from './store.js';
+import { S, on, keepSeen, forgetSeen, settled, look, toldLooking } from './store.js';
 import * as L from './layout.js';
-import { useAccount } from './chat.js';
 import { inSight } from './asks.js';
 
 export const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
@@ -14,8 +13,7 @@ export async function goTo(id, chat, keep = true) {
 export const goHome = chat => goTo('', chat);
 export const openChat = guard(async sid => {
   const s = S.sessions.get(sid); if (!s) return remote && goHome(sid);
-  if (!mine(s)) await useAccount(s.account);
-  if (mine(s)) { document.body.classList.remove('side-open'); L.open({ kind: 'chat', key: sid, title: s.title }); }
+  document.body.classList.remove('side-open'); L.open({ kind: 'chat', key: sid, title: s.title });
 });
 const late = new Map();            // chat id -> news that came while this phone showed something else
 on('notify', async m => {

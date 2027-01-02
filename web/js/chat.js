@@ -280,7 +280,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       mine && !r.plain && h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
       !local && (S.settings.reach || 'off') !== 'off' && h('button.chip', { title: 'Web reach (/reach): reading YouTube captions in this chat', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, reaches(r)) }, { ask: 'reach asks', auto: 'reach auto' }[r.reach] || 'reach off'),
       !local && !r.plain && h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
-      !mine && !local ? h('button.chip', { title: `The ${ai} account this chat uses (Ctrl+S for the next)`, onclick: e => menu(e.currentTarget, [...loginItems(r), null, { label: 'Manage accounts', run: () => emit('openaccounts') }]) }, laneName(laneOf(r)).split(': ')[1]) : S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
+      !local && (!mine || accounts().length > 1) ? h('button.chip', { title: `The ${ai} account this chat uses (Ctrl+S for the next)`, onclick: e => menu(e.currentTarget, [...loginItems(r), null, { label: 'Manage accounts', run: () => emit('openaccounts') }]) }, laneName(laneOf(r)).split(': ').pop()) : null,
       ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Find in this chat', hint: touch.matches ? '' : 'Ctrl+F', run: () => finding.open() }, { label: 'Files from this chat', hint: 'open or download', run: () => chatFiles(sid) },
         !local && r.provider !== 'gemini' && { label: 'Compact now', hint: 'summarise to free context', run: () => compact(r) }, { label: 'What fills the context', run: () => contextView(sid) },
         { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(sid) }, { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
@@ -418,32 +418,26 @@ on('active', t => { if (t?.kind === 'chat') recent = t.id; });
 const lastChat = () => { const c = L.allTabs().filter(t => t.kind === 'chat'); return (c.find(t => t.id === recent) || c[0])?.id; };
 export const currentSession = () => { const t = L.allTabs().find(t => t.id === lastChat()); return t && S.sessions.get(t.key); };
 
-/** Shows another account: its own chats, tabs and settings. Work on this one carries on. */
-export const useAccount = guard(async id => {
-  const a = accounts().find(x => x.id === id); if (!a || id === S.settings.account) return;
-  const r = await api(`accounts/${id}/use`, {});
-  if (!r.signed_in) { if (await dialog({ title: `${a.name} is not signed in`, text: 'Sign in once, then switch. You stay on the current account until then.', ok: 'Sign in' })) emit('signin', id); return; }
-  return arrived(a, r);
+/** Has another Claude account answer in this chat from the next message on. New chats start on it too. Without a chat, only those. */
+const arrived = async (a, r, chat) => {
+  S.settings = r.settings; emit('settings', {}); if (chat) await api('sessions/' + chat.id, { account: a.id }, 'PATCH');
+  toast(chat ? `This chat is now on ${a.name}` : `New chats are now on ${a.name}`);
+};
+export const pickAccount = guard(async (id, chat) => {
+  const a = accounts().find(x => x.id === id), r = await api(`accounts/${id}/use`, {});
+  if (r.signed_in) return arrived(a, r, chat);
+  if (await dialog({ title: `${a.name} is not signed in`, text: 'Sign in once, then switch. You stay on the current account until then.', ok: 'Sign in' })) emit('signin', id);
 });
-const arrived = async (a, r) => {
-  if (S.visit?.length) { await load(); emit('account', {}); toast('Now on ' + a.name); return; }              // a device that belongs to one account sees only that one's chats
-  S.settings = r.settings; emit('settings', {}); emit('account', {}); emit('rows'); toast('Now on ' + a.name); };
-/** The next account that is signed in (Ctrl+S). With none, it offers to sign in to the next one. */
+/** The next account of the same provider that is signed in (Ctrl+S). With none, it offers to sign in to the next one. */
 let turning = false;
 export const nextAccount = guard(async () => {
   const cur = currentSession(); if (cur && !isClaude(cur) && cur.provider !== 'local') return nextLogin(cur);
-  const all = accounts(), i = all.findIndex(x => x.id === S.settings.account), rest = [...all.slice(i + 1), ...all.slice(0, i)];
-  if (!rest.length) return remote ? toast('The other computer ties this one to a single account. To change it, open Settings, Devices there and choose “Move to” in the menu beside this computer.') : emit('addaccount');
+  const chat = cur && isClaude(cur) ? cur : null, all = accounts(), i = all.findIndex(x => x.id === (chat ? chat.then?.account || chat.account : S.settings.account)), rest = [...all.slice(i + 1), ...all.slice(0, Math.max(0, i))];
+  if (!rest.length) return remote ? toast('The other computer has one Claude account.') : emit('addaccount');
   if (turning) return; turning = true;
-  try { for (const a of rest) { const r = await api(`accounts/${a.id}/use`, {}); if (r.signed_in) return arrived(a, r); } } finally { turning = false; }
-  return useAccount(rest[0].id);
+  try { for (const a of rest) { const r = await api(`accounts/${a.id}/use`, {}); if (r.signed_in) return await arrived(a, r, chat); } } finally { turning = false; }
+  return pickAccount(rest[0].id, chat);
 });
-/** Gives one chat to another account, whose list it is in from then on. */
-export async function switchAccount(sid, a) {
-  const r = S.sessions.get(sid); if (!r || r.account === a.id) return;
-  if (r.started) { const ok = await dialog({ title: `Move this chat to ${a.name}?`, text: 'The whole conversation, including files Claude has read, is sent to that account from now on. It leaves this list and its tab closes. The first message re-reads it, which costs more than usual.', ok: 'Move' }); if (!ok) return; }
-  await api('sessions/' + sid, { account: a.id }, 'PATCH'); toast('Moved to ' + a.name);
-}
 /** Opens a new chat beside this one that knows what it knows, or only a highlighted passage (o.keep false). */
 export async function parallel(sid, o = {}) {
   const s = await api(`sessions/${sid}/parallel`, o); S.sessions.set(s.id, s); if (o.draft) localStorage.setItem('draft-' + s.id, o.draft);
@@ -458,7 +452,7 @@ export function chatMenu(s) {
     { label: s.unseen ? 'Mark as read' : 'Mark as unread', run: async () => { const unread = !s.unseen, r = await api('sessions/' + s.id, { unread }, 'PATCH'); if (!!r.unseen !== unread) toast('Restart Parachute to mark chats.'); } },
     { label: 'Open beside', run: async () => { const t = tab(); if (t) L.beside(t.id); else L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, !s.plain && { label: 'See its agents', run: () => openAgents(s.id) }, null,
     { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: s.title }], ok: 'Rename' }); if (x) await api('sessions/' + s.id, { title: x.t }, 'PATCH'); } },
-    ...S.settings.accounts.filter(a => a.id !== s.account).slice(0, 4).map(a => ({ label: 'Move to ' + a.name, run: () => switchAccount(s.id, a) })),
+    ...(isClaude(s) ? accounts().filter(a => a.id !== s.account).slice(0, 4).map(a => ({ label: 'Answer with ' + a.name, hint: 'its plan pays from now on', run: guard(async () => { await api('sessions/' + s.id, { account: a.id }, 'PATCH'); toast(`“${s.title}” is now on ${a.name}`); }) })) : []),
     { label: 'Archive', hint: 'hide, keep the record', run: async () => { const t = tab(); if (t) await L.close(t.id); await api('sessions/' + s.id, { archived: true }, 'PATCH'); } },
     { label: 'Delete', hint: touch.matches ? '' : 'Ctrl: without asking', bad: true, ctrl: () => gone(s), run: async () => { if (await dialog({ title: `Delete "${s.title}"?`, text: 'Removes Parachute’s record of it. The transcript its program keeps stays until it expires.', ok: 'Delete', bad: true })) await gone(s); } }].filter(Boolean);
 }

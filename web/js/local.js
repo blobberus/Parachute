@@ -5,19 +5,12 @@ import { openPage } from './panels.js';
 import { ready, usual, providerOf } from './providers.js';
 
 let pending;
-on('account', () => {
-  S.local = null;
-  emit('local');
-  refreshLocal().catch(() => {});
-});
 on('settings', () => {
   if (S.settings.provider === 'local' && !S.local) refreshLocal().catch(() => {});
 });
 on('resync', () => { progress.clear(); emit('local'); });
 export function refreshLocal() {
-  const account = S.settings.account;
   return pending ||= api('local-models').then(data => {
-    if (account !== S.settings.account) { pending = null; return refreshLocal(); }
     const changed = JSON.stringify(S.local) !== JSON.stringify(data);
     S.local = data;
     if (changed) emit('local');

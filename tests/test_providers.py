@@ -121,8 +121,7 @@ def test_local_default_switch_stream_history_and_account_totals(m, monkeypatch):
         other = m.get(m.create(m.work, "two", model="local:first")["id"])
         await say(other, "private")
         assert seen[-1][1] == [{"role": "user", "content": "private"}]
-        assert m.db.local_usage("main") == {"local:first": 2, "local:second": 2}
-        assert m.db.local_usage("two") == {"local:first": 2}
+        assert m.db.local_usage() == {"local:first": 4, "local:second": 2}
         assert not m.log() and not m.began
         await s.configure(provider="claude")
         assert s.row["provider"] == "claude" and not s.row["model"].startswith("local:")
@@ -467,19 +466,6 @@ def test_a_chat_from_another_computer_without_a_transcript_brings_its_record(m):
         await say(s, "more")
         assert sent(m)[-1] == "more"
     run(m, go)
-
-
-def test_a_device_may_visit_another_account(tmp_path):
-    from server.phone import Auth
-    db = Store(tmp_path / "t.db")
-    a = Auth(db)
-    token = a.redeem(a.code("Phone", account="main"), "full", "P")
-    d = a.check(token)
-    assert d["account"] == "main"
-    a.visit(d["hash"], "two")
-    assert a.check(token)["account"] == "two" and db.one("select account from devices")["account"] == "main"      # until a restart
-    a.change(d["hash"], account="main")                                 # moved by hand, under Devices
-    assert a.check(token)["account"] == "main"
 
 
 def test_defaults_and_a_projects_exception(m, tmp_path, monkeypatch):

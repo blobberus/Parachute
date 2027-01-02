@@ -169,8 +169,6 @@ def test_replies_nobody_saw(chat):
         unseen = lambda: m.view(chat.id)["unseen"]
         await talk(chat, "one")
         assert unseen() == 1
-        m.saw([chat.id], "other")                                    # a device of another account
-        assert unseen() == 1
         m.saw([chat.id])
         assert unseen() == 0
         assert json.loads([c.q.get_nowait() for _ in range(c.q.qsize())][-1])["row"]["unseen"] == 0

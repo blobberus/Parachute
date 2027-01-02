@@ -58,7 +58,6 @@ export const copyHome = guard(async s => {
   if (r.folder) r = await home(`peers/${remote}/copy`, { sid: s.id, cwd: localStorage.folder || (await home('boot')).home });
   goHome(r.row.id);
 });
-on('settings', () => { if (S.device && !S.settings.accounts.some(a => a.id === S.settings.account)) useDevice(); });
 export function deviceMenu(at) {
   if (!S.peers.length) return openPage('devices');
   menu(at, [{ head: 'Show the chats of' }, { label: HOME, hint: 'this computer', on: !S.device && !remote, run: () => useDevice() }, ...S.peers.map(p => ({ label: p.name, hint: p.id in roles ? roles[p.id] ? 'full control' : 'view only' : '', on: p.id === (remote || S.device), run: () => useDevice(p.id) })), null, { label: 'Manage devices', run: () => openPage('devices') }]);
@@ -111,7 +110,7 @@ export function farList(close) {
     h('button', { title: s.title, onclick: () => { close(); openFar(s); } }, mark(s), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'asks there' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, farMenu(s))));
   return [h('div.farhead', h('b', deviceName()), h('small.muted', 'View only. Right-click a chat to copy it to yours.'), far.control ? h('button.link', { onclick: () => { const id = S.device; useDevice(); delete roles[id]; useDevice(id); } }, 'It allows full control. Use it') : null, h('button.link', { onclick: () => useDevice() }, `Back to ${HOME}`)),
     far.state && far.state !== 'loading' ? h('p.err', far.state) : null, far.state === 'loading' && !all.length ? h('p.muted', h('span.spin'), ' Connecting') : null,
-    ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => group(S.device + '/' + k, k ? folderOf(list[0]) : 'Pinned', list, () => list.slice(0, 30).map(row), { title: k && list[0].cwd })), !all.length && !far.state ? h('p.muted', 'No chats there on this account.') : null];
+    ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => group(S.device + '/' + k, k ? folderOf(list[0]) : 'Pinned', list, () => list.slice(0, 30).map(row), { title: k && list[0].cwd })), !all.length && !far.state ? h('p.muted', 'No chats there.') : null];
 }
 /** Brings a chat's whole history here as a new chat. The original stays as it is. */
 export const copyHere = guard(async (s, cwd) => {
@@ -128,7 +127,6 @@ export function devicesPage(b) {
   }
   let their = {};
   let d = null, shown = null, link = null, push = false;
-  const acct = id => S.settings.accounts.find(a => a.id === id)?.name || 'This computer', many = () => S.settings.accounts.length > 1;
   const ask = () => Promise.all(d.peers.filter(p => p.online).map(async p => { their[p.id] = await roleOf(p.id).catch(() => null); })).then(draw);
   const control = guard(async on => {
     if (on && !await dialog({ title: 'Give full control?', text: 'Computers connected to this one can then send prompts, approve requests, change files and run commands here, as if you sat at it. Only turn this on for your own computers.', ok: 'Give full control' })) return;
@@ -138,9 +136,9 @@ export function devicesPage(b) {
   const name = async (was, run) => { const r = await dialog({ title: 'Rename', fields: [{ name: 'n', label: 'Name', value: was }], ok: 'Rename' }); if (r?.n) await run(r.n); };
   const row = (ic, title, about, ...end) => h('div.srow', h('div.drow', icon(ic), h('div', h('b', title), h('p.muted', about))), ...end);
   const more = items => ib('more', 'More', e => menu(e.currentTarget, items.filter(Boolean)));
-  const device = x => row(x.role === 'view' ? 'screen' : 'phone', x.name + (x.hash === d.me ? ' (this one)' : ''), [x.role === 'view' && !S.settings.peer_control ? 'only looks at chats' : 'full control', x.account !== S.settings.account && x.account && `on ${acct(x.account)}`, `last used ${ago(x.seen) === 'now' ? 'now' : ago(x.seen) + ' ago'}`].filter(Boolean).join(', '),
+  const device = x => row(x.role === 'view' ? 'screen' : 'phone', x.name + (x.hash === d.me ? ' (this one)' : ''), [x.role === 'view' && !S.settings.peer_control ? 'only looks at chats' : 'full control', `last used ${ago(x.seen) === 'now' ? 'now' : ago(x.seen) + ' ago'}`].filter(Boolean).join(', '),
     h('button', { onclick: guard(async () => { if (await dialog({ title: `Remove ${x.name}?`, text: 'It loses access at once and has to be connected again to get back in.', ok: 'Remove', bad: true })) await act({ op: 'revoke', hash: x.hash }); }) }, 'Remove'),
-    more([{ label: 'Rename', run: () => name(x.name, n => act({ op: 'rename', hash: x.hash, name: n })) }, ...(x.account ? S.settings.accounts.filter(a => a.id !== x.account).map(a => ({ label: 'Move to ' + a.name, hint: 'shows that account’s chats', run: () => act({ op: 'move', hash: x.hash, account: a.id }) })) : [])]));
+    more([{ label: 'Rename', run: () => name(x.name, n => act({ op: 'rename', hash: x.hash, name: n })) }]));
   const pairPhone = guard(async () => { const r = await api('devices', { op: 'code' }); link = null; shown = r; draw(); });
   const pairPc = guard(async () => { const r = await api('devices', { op: 'code', role: 'view' }); shown = null; link = r.url; draw(); copy(r.url); });
   // A link that does not work brings the dialog back with the reason in it, so it can be put right there.
@@ -154,8 +152,8 @@ export function devicesPage(b) {
     toast('Connected'); S.peers = d.peers; emit('peers'); useDevice(id);
   });
   function draw() {
-    const l = d?.link, on = l?.on, mine = (d?.devices || []).filter(x => x.account && x.account === S.settings.account), others = (d?.devices || []).filter(x => x.account && x.account !== S.settings.account), here = (d?.devices || []).filter(x => !x.account);
-    put(b, h('p.muted', many() ? `These belong to ${acct(S.settings.account)}. Each account has its own devices, and a device sees only its account’s chats.` : 'Your phone works here as if you sat at this computer. You choose below what other computers may do.'),
+    const l = d?.link, on = l?.on, mine = (d?.devices || []).filter(x => x.account), here = (d?.devices || []).filter(x => !x.account);
+    put(b, h('p.muted', 'Your phone works here as if you sat at this computer. You choose below what other computers may do.'),
       !d ? h('p.muted', h('span.spin'), ' Checking Tailscale') : [
         h('section', h('h2', HOME), row('screen', 'This computer', l.available ? on ? `Reachable from your own Tailscale network at ${l.host}` : 'Not reachable from other devices' : l.why || 'Tailscale is not running.',
           l.available && local ? h('label.switch', h('input', { type: 'checkbox', checked: on, 'aria-label': 'Let paired devices connect', onchange: guard(async e => { try { await api('devices', { op: 'link', on: e.target.checked }); } finally { shown = link = null; await load(); } }) })) : null),
@@ -173,10 +171,9 @@ export function devicesPage(b) {
           h('div.row.wrap', h('button', { onclick: join }, 'Connect a computer'), h('button', { disabled: !on, onclick: pairPc }, 'Let a computer look at this one')),
           link ? h('div.linkbox', h('p', 'Paste this link in Parachute on the other computer: Settings, Devices, Connect a computer. A browser cannot open it. It works once, for 5 minutes.'), h('div.row', h('input', { type: 'text', readOnly: true, value: link, 'aria-label': 'Link', onfocus: e => e.target.select() }), h('button', { onclick: () => copy(link) }, 'Copy'))) : null,
           mine.some(x => x.role === 'view') ? h('div', h('p.muted', S.settings.peer_control ? 'These can use this computer:' : 'These can look at the chats here:'), mine.filter(x => x.role === 'view').map(device)) : null),
-        others.length ? h('section', h('h2', 'On other accounts'), others.map(device)) : null,
         here.some(x => x.hash !== d.me) ? h('section', h('h2', 'Signed in on this computer'), here.filter(x => x.hash !== d.me).map(device)) : null]);
   }
   draw(); guard(load)();
-  const offs = [on('settings', draw), on('account', () => { shown = link = null; guard(load)(); }), on('peers', draw)];
+  const offs = [on('settings', draw), on('peers', draw)];
   return { show: () => d && guard(load)(), close: () => offs.forEach(f => f()) };
 }

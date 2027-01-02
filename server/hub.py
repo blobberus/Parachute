@@ -7,9 +7,9 @@ NEWS = {"row", "gone", "session", "status", "perm", "perm_done"}      # what a c
 
 
 class Client:
-    def __init__(self, account="", device=""):
+    def __init__(self, device=""):
         self.q = asyncio.Queue(maxsize=2000)
-        self.account, self.device = account, device        # account: the only one it sees, "" for all
+        self.device = device
         self.focus = False                                  # the user is looking at this window
         self.watch = set()                                  # chats on its screen: only these stream word by word
 
@@ -17,12 +17,11 @@ class Client:
 class Hub:
     def __init__(self):
         self.clients = {}
-        self.owner = lambda sid: ""                         # chat id -> its account, set by the Manager
         self.start = self.ver = int(time.time() * 1000)     # never repeats a number of an earlier run
-        self.touched, self.bells = {}, {}                   # account -> {chat id: version}, account -> Event
+        self.touched, self.bell = {}, None                  # chat id -> version, and the Event that computers looking on wait for
 
-    def add(self, ws, account="", device=""):
-        c = self.clients[ws] = Client(account, device)
+    def add(self, ws, device=""):
+        c = self.clients[ws] = Client(device)
         return c
 
     def drop(self, ws):
@@ -46,38 +45,35 @@ class Hub:
             self.drop(ws)
             asyncio.ensure_future(ws.close())
 
-    def send(self, to=None, **msg):
-        """`to` limits it to devices of that account, "" meaning the windows on this computer."""
+    def send(self, **msg):
         ch, sid = msg["ch"], msg.get("sid") or (msg.get("row") or {}).get("id")
-        who = self.owner(sid) if sid else ""
-        if ch in NEWS and sid and to != "":
-            self.ring(sid, [to or who] if to or who else list(self.bells))
+        if ch in NEWS and sid:
+            self.ring(sid)
         data = None
         for ws, c in list(self.clients.items()):
-            if c.account != to if to is not None else c.account and who and c.account != who:
-                continue
             if ch == "live" and sid not in c.watch:
                 continue
             data = data or json.dumps(msg, ensure_ascii=False)
             self.put(ws, c, data)
 
     # ---- other computers looking on (server/peers.py) ----
-    def ring(self, sid, accounts):
+    def ring(self, sid):
         self.ver += 1
-        for a in accounts:
-            self.touched.setdefault(a, {})[sid] = self.ver
-            if b := self.bells.pop(a, None):
-                b.set()
+        self.touched[sid] = self.ver
+        if self.bell:
+            self.bell.set()
+            self.bell = None
 
-    def news(self, account, ver):
-        """Chats of an account that changed after `ver`, or None when that is unknown and all must be read."""
+    def news(self, ver):
+        """Chats that changed after `ver`, or None when that is unknown and all must be read."""
         if not self.start <= ver <= self.ver:
             return None
-        return [s for s, v in self.touched.get(account, {}).items() if v > ver]
+        return [s for s, v in self.touched.items() if v > ver]
 
-    async def wait(self, account, ver, timeout):
-        if self.news(account, ver) == []:
+    async def wait(self, ver, timeout):
+        if self.news(ver) == []:
+            self.bell = self.bell or asyncio.Event()
             try:
-                await asyncio.wait_for(self.bells.setdefault(account, asyncio.Event()).wait(), timeout)
+                await asyncio.wait_for(self.bell.wait(), timeout)
             except asyncio.TimeoutError:
                 pass

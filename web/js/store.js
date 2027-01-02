@@ -6,9 +6,8 @@ const subs = {};
 export const on = (ch, fn) => { (subs[ch] ||= new Set()).add(fn); return () => subs[ch].delete(fn); };
 export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
 
-/** Chats belong to an account. All are known here, so one that needs an answer can say so; only these are listed. */
-export const mine = s => s?.account === S.settings.account;
-export const myChats = () => [...S.sessions.values()].filter(s => mine(s) && !s.run);      // the agents of a run are shown there
+/** The chats the sidebar lists, whichever account answers in them. */
+export const myChats = () => [...S.sessions.values()].filter(s => !s.run);      // the agents of a run are shown there
 
 let ws, tries = 0, queue = [], want = [], told = '', heard = 0, timer;
 const sent = new Map();                                 // messages the server has not confirmed: they show as sending, and go again on a new link
@@ -55,7 +54,7 @@ export async function load() {
 }
 function take(b) {
   Object.assign(S, b, { sessions: new Map(b.sessions.map(s => [s.id, s])) });
-  emit('settings', {}); emit('rows'); emit('themes', {});             // which account comes first: its tabs are kept by it
+  emit('settings', {}); emit('rows'); emit('themes', {});
   emit('catalog', {}); emit('terms', {});
 }
 
@@ -119,6 +118,7 @@ export function connect() {
     else if (m.ch === 'catalog') S.catalog = m.catalog;
     else if (m.ch === 'providers') { const n = o => Object.values(o || {}).filter(p => p.ready).length, more = n(m.providers) > n(S.providers); S.providers = m.providers; emit('catalog', {}); if (more) loadLimits().catch(() => {}); }
     else if (m.ch === 'terms') S.terms = m.terms;
+    else if (m.ch === 'limits') S.limits = { ...S.limits, ...tidy(m.accounts) };
     else if (m.ch === 'error') S.stale !== false && /^'\w+'$/.test(m.text) || toast(m.text, true);
     emit(m.ch, m);
   };
@@ -139,13 +139,22 @@ const spanOf = name => {
   return s === 'hourly' ? 60 : s === 'daily' ? 1440 : s === 'weekly' ? 10080 : s === 'monthly' ? 43200 : Infinity;
 };
 const sortLimits = list => list ? [...list].sort((a, b) => { const sa = spanOf(a.name), sb = spanOf(b.name); return sa !== sb ? sa - sb : a.name.includes(', ') - b.name.includes(', '); }) : list;
-/** Plan limits and today's totals for every account. Reading them spends no tokens. */
+/** A window that has ended starts again from nothing, also before the next reading says so. */
+const lapse = all => { let n = 0; for (const x of Object.values(all || {})) for (const l of x?.limits || []) if (l.resets && l.resets * 1000 <= Date.now()) { l.used = 0; l.resets = null; n++; } return n; };
+const tidy = all => { lapse(all); for (const x of Object.values(all || {})) if (x?.limits) x.limits = sortLimits(x.limits); return all; };
 /** What an account has used today in Parachute. */
 export const todayOf = id => S.today && (S.today[id] || { output: 0, cost: 0 });
+let readAt = 0;
+/** Plan limits and today's totals for every account. Reading them spends no tokens. The answer is what the server knows; what it
+    reads meanwhile follows as `limits` messages. With `fresh` it waits for every plan. */
 export async function loadLimits(fresh) {
-  const r = await api('limits' + (fresh ? '?fresh=1' : ''));
-  for (const x of Object.values(r.accounts || {})) if (x?.limits) x.limits = sortLimits(x.limits);
-  S.limits = r.accounts; S.today = r.today; emit('limits');
+  readAt = Date.now(); const r = await api('limits' + (fresh ? '?fresh=1' : ''));
+  S.limits = tidy(r.accounts); S.today = r.today; emit('limits');
 }
+
+every(15000, () => {
+  const ended = lapse(S.limits), rest = Date.now() - readAt; if (ended) emit('limits');
+  if (readAt && (ended || rest > ([...S.sessions.values()].some(s => s.status !== 'idle') ? 30000 : 120000))) loadLimits().catch(() => {});
+});
 
 export const saveSetting = (k, v) => { S.settings[k] = v; return api('settings', { [k]: v }, 'PATCH'); };

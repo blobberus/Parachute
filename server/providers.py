@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import acp, codex, projects, window
 from .local_chat import LocalChat
+from .limits import current, over
 from .config import ACCOUNTS, NAMES, NO_WINDOW, SKILL_PLUGIN, child_env
 
 INSTALL = {"chatgpt": "irm https://chatgpt.com/codex/install.ps1 | iex", "gemini": "irm https://antigravity.google/cli/install.ps1 | iex"}
@@ -107,7 +108,7 @@ class Providers:
     async def look(self, p, lid, fresh=False):
         """{signed_in, email, plan, limits, models} of a login, asked at most every 5 minutes. Costs no tokens."""
         k, now = f"{p}:{lid}", time.time()
-        if (x := self.seen.get(k)) and now - x["at"] < (10 if fresh else 300):
+        if (x := self.seen.get(k)) and now - x["at"] < (10 if fresh else 30 if over(x.get("limits") or []) else 300):
             return x
         if not (t := self.asking.get(k)):
             t = self.asking[k] = asyncio.ensure_future(self._look(p, lid))
@@ -121,7 +122,8 @@ class Providers:
             else:
                 out = {"installed": True, **await asyncio.wait_for((codex if p == "chatgpt" else acp).look(self.argv(p), self.env(p, lid)), 25)}
         except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as e:
-            out = {"signed_in": bool(self.seen.get(f"{p}:{lid}", {}).get("signed_in")), "installed": True, "error": str(e) or "Timed out", "limits": []}
+            out = {"signed_in": bool(self.seen.get(f"{p}:{lid}", {}).get("signed_in")), "installed": True, "error": str(e) or "Timed out",
+                   "limits": [x for x in self.seen.get(f"{p}:{lid}", {}).get("limits") or [] if (x["resets"] or 0) > time.time()]}
         self.seen[f"{p}:{lid}"] = out = {"at": time.time(), **out}
         if out.get("models"):
             self.learn(p, out["models"])
@@ -151,27 +153,41 @@ class Providers:
         k = f"{p}:{lid}"
         s = next((s for s in self.m.open.values() if s.ran_on == k and s.proc and s.proc.returncode is None and s.status != "starting" and not s.stopping), None)
         old = self.seen.get(k)
-        if s and old and old.get("signed_in") and time.time() - old["at"] > 10:
+        if s and old and old.get("signed_in"):
+            if time.time() - old["at"] < (10 if p == "chatgpt" else 45):       # for Gemini even a running chat starts a process to ask
+                return old
             try:
                 rows = (await s.control("get_usage", timeout=10))["windows"]
-                self.seen[k] = {**old, "at": time.time(), "limits": rows, "error": ""}
-                return self.seen[k]
+                if not over(rows):
+                    self.seen[k] = {**old, "at": time.time(), "limits": rows, "error": ""}
+                    return self.seen[k]
             except (RuntimeError, OSError, KeyError, asyncio.TimeoutError):
                 pass
         return await self.look(p, lid, fresh)
 
-    async def all_limits(self, fresh=False):
-        """For the usage bar: every login that is signed in."""
-        ks = [(p, x["id"]) for p in INSTALL if self.known.get(p, {}).get("ready") for x in self.logins(p)]
-        got = await asyncio.gather(*(self.limits(p, i, fresh) for p, i in ks))
-        return {f"{p}:{i}": {"at": r["at"], "limits": r.get("limits") or [], "plan": r.get("plan") or "", **({"error": r["error"]} if r.get("error") else {})}
+    def lanes(self):
+        return [(p, x["id"]) for p in INSTALL if self.known.get(p, {}).get("ready") for x in self.logins(p)]
+
+    async def all_limits(self, fresh=False, tell=lambda k: None):
+        """Reads every login that is ready, and says of each when it is done."""
+        async def one(p, i):
+            await self.limits(p, i, fresh)
+            tell(f"{p}:{i}")
+        await asyncio.gather(*(one(p, i) for p, i in self.lanes()))
+        return self.known_limits()
+
+    def known_limits(self):
+        """For the usage bar: every login that is signed in, as last read."""
+        ks = self.lanes()
+        got = [self.seen.get(f"{p}:{i}") or {} for p, i in ks]
+        return {f"{p}:{i}": {"at": r["at"], "limits": current(r.get("limits") or []), "plan": r.get("plan") or "", **({"error": r["error"]} if r.get("error") else {})}
                 for (p, i), r in zip(ks, got) if r.get("signed_in")}
 
-    def default(self, p, account=""):
+    def default(self, p):
         """(model, effort) a provider starts with, chosen in Settings or else its own default."""
         if p == "claude":
-            return self.m.db.get("model", account), self.m.db.get("effort", account)
-        mine, all_ = (self.m.db.get("models", account) or {}).get(p) or {}, self.known.get(p, {}).get("models") or []
+            return self.m.db.get("model"), self.m.db.get("effort")
+        mine, all_ = (self.m.db.get("models") or {}).get(p) or {}, self.known.get(p, {}).get("models") or []
         if p == "local":
             return mine.get("model") or "", ""
         m = next((x for x in all_ if x["value"] == mine.get("model")), None) or next((x for x in all_ if x.get("default")), None) or (all_ or [{}])[0]
@@ -183,9 +199,9 @@ class Providers:
         all_ = self.m.catalog["models"] if p == "claude" else self.known.get(p, {}).get("models") or []
         return next((x["displayName"].replace(" (recommended)", "") for x in all_ if x["value"] == model), model or "its default model")
 
-    def usual(self, p, account=""):
-        """The login new chats of an account use."""
-        want, all_ = (self.m.db.get("login", account) or {}).get(p), self.logins(p)
+    def usual(self, p):
+        """The login new chats use."""
+        want, all_ = (self.m.db.get("login") or {}).get(p), self.logins(p)
         return next((x["id"] for x in all_ if x["id"] == want), all_[0]["id"] if all_ else "main")
 
     # ---- a chat ----

@@ -9,9 +9,9 @@ const kinds = {};
 /** register('file', {title(tab), icon, open(tab, el) -> {focus, close, canClose, show}}) */
 export const register = (k, d) => { kinds[k] = d; };
 let root = null, active = null, seq = 1;
-let space = '';                     // the account whose tabs are on show
+let space = '';                     // whose tabs are on show: this computer's (main) or another's (main~id)
 let okay = () => true;               // whether a tab can be shown: its chat may be gone
-const away = new Map();             // the tabs of the others: account -> {root, active}. Their views stay alive, hidden
+const away = new Map();             // the tabs of the others: space -> {root, active}. Their views stay alive, hidden
 const views = new Map();            // tab id -> {el, api}
 const area = () => $('#panes');
 const gap = () => tablet.matches ? Math.max(14, S.settings.style?.gap || 0) : shape().gap, bar = () => tablet.matches ? 44 : 33;      // a finger needs 14 pixels to take hold
@@ -77,7 +77,7 @@ export async function closePane(id) {
 }
 const closed = [];
 function remember(tabs, pane) { const keep = tabs.filter(t => !['blank', 'term'].includes(t.kind)).map(({ kind, key, title, path }) => ({ kind, key, title, path })); if (keep.length) closed.push({ space, tabs: keep, pane }); }
-/** Brings back what was closed last on this account: a tab, or a pane with all its tabs. Terminals are gone for good. */
+/** Brings back what was closed last on this computer: a tab, or a pane with all its tabs. Terminals are gone for good. */
 export function reopen() { for (let i = closed.length - 1; i >= 0; i--) if (closed[i].space === space) { const [{ tabs, pane }] = closed.splice(i, 1), back = tabs.filter(okay); if (!back.length) continue; back.forEach((t, n) => open(t, pane && !n ? 'right' : 'here')); return; } }
 /** Shows the nth tab of this pane, or the last one. */
 export const nth = n => { const t = active && (n === 9 ? active.tabs.at(-1) : active.tabs[n - 1]); if (t) show(t.id); };
@@ -309,7 +309,7 @@ const key = () => 'parachute-layout' + (space === 'main' ? '' : '@' + space);
 const slim = n => n.kids ? { dir: n.dir, sizes: n.sizes, kids: n.kids.map(slim) } : { cur: n.tabs.findIndex(t => t.id === n.cur), on: n === active, tabs: n.tabs.map(({ kind, key, title, path }) => ({ kind, key, title, path })) };
 let ready = false;      // the first redraw comes before restore() and must not save an empty layout
 export function save() { if (!ready) return; try { localStorage.setItem(key(), root ? JSON.stringify(slim(root)) : ''); } catch { /* storage full or blocked */ } }
-/** Shows an account's own tabs. The ones it had before are kept as they were, unsaved text and all. */
+/** Shows a computer's own tabs. The ones it had before are kept as they were, unsaved text and all. */
 export function use(account, ok) {
   okay = ok; if (account === space) return;
   const start = !space; if (!start) { save(); away.set(space, { root, active }); }
@@ -319,7 +319,7 @@ export function use(account, ok) {
 }
 /** Forgets the tabs of a computer that was disconnected. */
 export function forget(s) { const a = away.get(s); away.delete(s); for (const t of a?.root ? leaves(a.root).flatMap(l => l.tabs) : []) { const v = views.get(t.id); v?.api?.close?.(); v?.el.remove(); views.delete(t.id); } localStorage.removeItem('parachute-layout@' + s); }
-/** Drops tabs whose chat was deleted, archived or moved to another account. */
+/** Drops tabs whose chat was deleted or archived. */
 export function sweep(ok) {
   const gone = allTabs().filter(t => !ok(t)); if (!gone.length) return;
   for (const t of gone) { const p = paneOf(t.id), v = views.get(t.id); p.tabs = p.tabs.filter(x => x !== t); if (p.cur === t.id) p.cur = p.tabs[0]?.id; v?.api?.close?.(); v?.el.remove(); views.delete(t.id); if (!p.tabs.length) prune(p); }

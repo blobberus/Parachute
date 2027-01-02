@@ -7,7 +7,7 @@ import { openPage, meter } from './panels.js';
 import { openAgents } from './agents.js';
 import { resumeOrNew, startRun } from './runs.js';
 import { parse, pick } from './theme.js';
-import { useAccount, contextView, parallel, handoff } from './chat.js';
+import { contextView, parallel, handoff } from './chat.js';
 import { localChoices, refreshLocal } from './local.js';
 import { switchModel } from './cache.js';
 import { isClaude, who, laneOf, modelsOf, providerOf, providerItems, loginItems, accounts, alongside, laneName, left } from './providers.js';
@@ -43,7 +43,7 @@ export const COMMANDS = {
   swarm: { ...FOLDER, hint: 'several build it, the best is kept', arg: true, run: (r, text) => text ? startRun(r.id, 'swarm', text) : resumeOrNew(r.id, 'swarm') },
   parallel: { hint: 'branch this chat and carry on in both', run: r => parallel(r.id) },
   mode: { hint: 'what Claude may do without asking', items: modes },
-  account: { hint: 'its own chats, tabs and settings', items: r => [...(isClaude(r) ? accounts().map(a => ({ label: a.name, on: a.id === S.settings.account, run: () => useAccount(a.id) })) : loginItems(r)), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
+  account: { hint: 'whose plan answers in this chat', items: r => [...loginItems(r), { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }] },
   tools: { ...FOLDER, hint: 'lean or all tools', items: r => [{ label: 'Lean', hint: 'about 10,000 fewer tokens at the start', on: !!r.lean, run: () => set(r, 'lean', true) }, { label: 'All', hint: 'adds scheduling, worktrees, monitors and more', on: !r.lean, run: () => set(r, 'lean', false) }] },
   reach: { hint: 'read YouTube captions in this chat', items: reaches },
   theme: { hint: 'change the look', items: () => S.themes.map(t => ({ label: parse(t.text).name || t.id, on: t.id === S.settings.theme, run: () => pick(t.id) })) },

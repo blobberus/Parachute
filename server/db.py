@@ -3,11 +3,8 @@ import json
 import sqlite3
 import time
 from contextlib import contextmanager
-from contextvars import ContextVar
 
-from .config import DB, DEFAULTS, OWN
-
-WHO = ContextVar("who", default="")         # the account of the paired device this request came from, "" on this computer
+from .config import DB, DEFAULTS
 
 SCHEMA = """
 create table if not exists kv(k text primary key, v text);
@@ -82,13 +79,10 @@ class Store:
             self.run("alter table devices add column push text default ''")           # where its notifications go
         if self.get("effects").get("weave") is False and not self.one("select 1 x from kv where k='pattern'"):
             self.set("pattern", {**DEFAULTS["pattern"], "kind": "none"})       # it used to be an on-off effect
-
-        for a in self.get("accounts"):
-            self.adopt(a["id"])
         self.split()
 
     def split(self):
-        """Once: chats used to follow the account in use. Each now belongs to the account that last answered in it."""
+        """Once: chats used to follow the account in use. Each now goes on with the account that last answered in it."""
         if self.one("select 1 x from kv where k='chats_split'"):
             return
         ids = [a["id"] for a in self.get("accounts")]
@@ -107,41 +101,16 @@ class Store:
     def run(self, q, *a):
         self.c.execute(q, a)
 
-    # settings
-    def key(self, k, account=""):
-        """Main keeps the plain names, so settings from before accounts had their own still apply to it."""
-        account = account or (self.get("account") if k in OWN else "")
-        return f"{k}@{account}" if k in OWN and account != "main" else k
-
-    def adopt(self, account):
-        """A new account starts with a copy of the settings in use, and changes on its own from there."""
-        for k in OWN:
-            if account != "main" and not self.one("select 1 x from kv where k=?", f"{k}@{account}"):
-                self.run("insert into kv values(?,?)", f"{k}@{account}", json.dumps(self.get(k)))
-
-    def forget(self, account):
-        for k in OWN:
-            self.run("delete from kv where k=?", f"{k}@{account}")
-
-    def get(self, k, account=""):
-        if k == "account" and WHO.get():
-            return WHO.get()
-        r = self.one("select v from kv where k=?", self.key(k, account))
+    # settings: one set for the computer, whichever accounts its chats use. Rows named `name@account` are from when each had its own.
+    def get(self, k):
+        r = self.one("select v from kv where k=?", k)
         return json.loads(r["v"]) if r else DEFAULTS.get(k)
 
     def set(self, k, v):
-        self.run("insert or replace into kv values(?,?)", self.key(k), json.dumps(v))
+        self.run("insert or replace into kv values(?,?)", k, json.dumps(v))
 
-    def settings(self, account=None):
-        """As the device that asks sees them, or one of `account`: only its own account. "" is this computer."""
-        t = WHO.set(WHO.get() if account is None else account)
-        try:
-            out = {k: self.get(k) for k in DEFAULTS}
-            if WHO.get():
-                out["accounts"] = [a for a in out["accounts"] if a["id"] == WHO.get()]
-            return out
-        finally:
-            WHO.reset(t)
+    def settings(self):
+        return {k: self.get(k) for k in DEFAULTS}
 
     @contextmanager
     def together(self):
@@ -191,9 +160,9 @@ class Store:
                      u.get("cacheReadInputTokens", 0), u.get("cacheCreationInputTokens", 0),
                      u.get("costUSD", 0))
 
-    def local_usage(self, account):
+    def local_usage(self):
         return {r["model"]: r["tokens"] for r in self.all(
-            "select model, sum(output) tokens from turns where account=? and model like 'local:%' group by model", account)}
+            "select model, sum(output) tokens from turns where model like 'local:%' group by model")}
 
     def add_rebuild(self, sid, account, model, cause, tokens):
         self.run("insert into rebuilds values(?,?,?,?,?,?)", sid, time.time(), account, model, cause, tokens)

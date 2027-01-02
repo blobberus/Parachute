@@ -186,7 +186,7 @@ def tools(s):
     row = s.row
     if row.get("run"):
         return []
-    offer = s.m.db.get("offer_runs", row["account"]) and not projects.is_plain(row["cwd"]) and not projects.restricted(row["cwd"])
+    offer = s.m.db.get("offer_runs") and not projects.is_plain(row["cwd"]) and not projects.restricted(row["cwd"])
     return [TOOL, *([reach.TOOL] if s.reach() != "off" else []), *([runs.TOOL] if offer else [])]
 
 

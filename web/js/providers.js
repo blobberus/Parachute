@@ -3,7 +3,7 @@ import { api, dialog, guard, menu, toast } from './util.js';
 import { S, emit } from './store.js';
 import * as L from './layout.js';
 import { openPage } from './panels.js';
-import { useAccount } from './chat.js';
+import { pickAccount } from './chat.js';
 
 const ONLY = { claude: { name: 'Claude', models: [], ready: true } };                  // all that a server from before knows
 const all = () => S.providers || ONLY;
@@ -15,12 +15,13 @@ export const nameOf = p => p === 'local' ? 'Local' : all()[p]?.name || 'Claude';
 export const who = r => nameOf(providerOf(r));
 export const modelsOf = p => p === 'local' ? (S.local?.models || []).map(m => ({ value: m.id, displayName: m.name })) : p === 'claude' ? S.catalog.models : all()[p]?.models || [];
 export const logins = p => S.settings.logins?.[p] || [];
-/** Claude's accounts this window may show: on a device that has full control, also those it does not belong to. */
-export const accounts = () => S.visit?.length ? S.visit : S.settings.accounts;
+export const accounts = () => S.settings.accounts;
 /** Where a chat's limits and usage are kept: its Claude account, or "chatgpt:login". */
 export const laneOf = r => isClaude(r) ? r?.account || S.settings.account : `${r.provider}:${r.login}`;
 /** The name of such a place: "Work", or "ChatGPT: Work". */
 export const laneName = k => { const [p, id] = k.split(':'); return p === 'local' ? 'Local' : id ? `${nameOf(p)}: ${logins(p).find(x => x.id === id)?.name || 'removed account'}` : S.settings.accounts.find(a => a.id === k)?.name || 'Removed account'; };
+/** The same with its provider always named: "Claude: Work". */
+export const planOf = k => k.includes(':') ? laneName(k) : 'Claude: ' + laneName(k);
 /** Every such place: Claude's accounts, then those of the other providers. */
 export const lanes = () => [...S.settings.accounts.map(a => a.id), ...Object.keys(S.limits).filter(k => k.includes(':'))];
 /** The places besides `id` whose limits matter now: none, unless chats of two or more providers are at work at once. */
@@ -63,7 +64,8 @@ export const nextLogin = guard(async r => {
   if (!next) { toast(`No other ${nameOf(p)} account is signed in.`); return setup(); }
   await change(r, { login: next.id }); toast(`This chat is now on ${nameOf(p)}: ${next.name}`);
 });
-export const loginItems = r => logins(providerOf(r)).map(x => ({ label: x.name, hint: left(`${r.provider}:${x.id}`), on: x.id === r.login, run: () => change(r, { login: x.id }) }));
+/** The accounts that can answer in a chat, as a menu. */
+export const loginItems = r => isClaude(r) ? accounts().map(a => ({ label: a.name, hint: left(a.id), on: a.id === r.account, run: () => pickAccount(a.id, r) })) : logins(providerOf(r)).map(x => ({ label: x.name, hint: left(`${r.provider}:${x.id}`), on: x.id === r.login, run: () => change(r, { login: x.id }) }));
 /** The limits of a place in short: "5-hour 12%, Weekly 40%". */
 export const left = k => (S.limits[k]?.limits || []).slice(0, 2).map(l => `${l.name} ${Math.round(l.used)}%`).join(', ');
 const words = s => s.toLowerCase().match(/[a-z0-9.+-]+/g) || [];
@@ -92,10 +94,7 @@ function ways(r) {
   return out.filter(x => Object.keys(x.to).length).sort((a, b) => used(a.k) - used(b.k)).map(x => ({ ...x, name: x.k.includes(':') ? logins(x.k.split(':')[0]).length > 1 ? laneName(x.k) : nameOf(x.k.split(':')[0]) : S.settings.accounts.length > 1 ? 'Claude: ' + laneName(x.k) : 'Claude' }));
 }
 export const wayName = (to, r) => { const p = to.provider || providerOf(r); return p === 'claude' ? to.account ? 'Claude: ' + laneName(to.account) : 'Claude' : to.login ? laneName(`${p}:${to.login}`) : nameOf(p); };
-async function goOn(r, to) {
-  await change(r, { ...to, go: true });
-  if (to.account && to.account !== S.settings.account) { await useAccount(to.account); L.open({ kind: 'chat', key: r.id, title: r.title }); }
-}
+const goOn = (r, to) => change(r, { ...to, go: true });
 export const waysOn = r => ways(r).map(w => ({ label: w.name, hint: left(w.k), run: () => goOn(r, w.to) }));
 const pickWay = async r => {
   const w = ways(r); if (!w.length) return setup();

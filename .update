@@ -70,6 +70,17 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 131. One history for all accounts, usage by plan and by day (2027-01-02)
+All accounts of a provider share one list of chats, past conversations, tabs, look and settings. Those of Main are kept; the
+ones other accounts had stay in the database, unused. Ctrl+S, `/account` and the account button change whose plan answers in the
+chat on screen, also during a reply, and new chats start on it. Every paired device sees every chat. Settings, Accounts and the usage page give each account a box of
+its own with its limits. The usage page can show chosen plans only, has a 24 hour view, and tells the cost and tokens of the
+bar under the pointer or the one clicked. Limits are shown at once and each follows as it is read: every 30 seconds while a
+chat works, every 2 minutes otherwise. A window that has ended goes back to 0% by itself. Restart when active sessions are finished.
+- Files: `server/app.py`, `server/config.py`, `server/db.py`, `server/hub.py`, `server/limits.py`, `server/notify.py`, `server/peers.py`, `server/phone.py`, `server/providers.py`, `server/runs.py`, `server/sessions.py`, `server/window.py`, `web/css/app.css`, `web/js/asks.js`, `web/js/chat.js`, `web/js/clean.js`, `web/js/devices.js`, `web/js/explorer.js`, `web/js/layout.js`, `web/js/local.js`, `web/js/main.js`, `web/js/notify.js`, `web/js/palette.js`, `web/js/panels.js`, `web/js/providers.js`, `web/js/slash.js`, `web/js/store.js`, `README.md`, `CLAUDE.md`
+- Check: `pickAccount` in `web/js/chat.js`; `def soon` in `server/limits.py`; `bartell` in `web/js/panels.js`
+- Commit: `COMMIT`
+
 ### 130. Update and restart only from Settings, with a warning (2027-01-02)
 The notice that asked for a restart whenever new code arrived is gone. **Update** in Settings, Updates first says how many chats
 are working and what a restart interrupts, then updates and restarts by itself. After an update by an agent or a pull, the same
@@ -795,7 +806,7 @@ The Devices page lists phones and computers, per account. Phones have full contr
 connected by a link: its chats can be read, and copied here to continue, and nothing can be changed there. The switch is in the
 status line, where this computer is Home Base.
 - Files: `server/peers.py`, `server/phone.py`, `server/hub.py`, `server/db.py`, `web/js/devices.js`, `tests/test_devices.py`
-- Check: `WHO` in `server/db.py`; `Peers` in `server/peers.py`; `deviceSwitch` in `web/js/devices.js`
+- Check: `Peers` in `server/peers.py`; `deviceSwitch` in `web/js/devices.js`
 - Commits: `759fc0c` `18b502f` `f26a796`
 
 ### 25. Ctrl shortcuts and empty tabs (2026-12-30)
@@ -851,9 +862,9 @@ This file, so another copy can be brought up to date.
 ### 18. Settings and usage per account (2026-12-30)
 Each account has its own theme, accent, pattern, effects, text size, chat defaults, plan limits and usage counts. A new
 account starts as a copy of the one in use. The account name sits beside the folder in the status line. The usage page has
-an "All accounts" view.
+an "All accounts" view. Number 131 gave all accounts one look, one set of defaults and one list of chats again.
 - Files: `server/config.py`, `server/db.py`, `server/sessions.py`, `server/app.py`, `web/js/main.js`, `web/js/panels.js`, `web/js/explorer.js`, `web/js/store.js`, `web/js/slash.js`, `tests/test_accounts.py`
-- Check: `OWN` in `server/config.py`; `def adopt` in `server/db.py`
+- Check: `def settings` in `server/db.py`; `planOf` in `web/js/panels.js`
 - Commits: `fc006ab` `ffd0858` `74848f6` `4ada467`
 
 ### 17. Web pages in a tab (2026-12-30)
@@ -867,7 +878,7 @@ hidden. Desktop window only. `Space` then `w` opens one.
 One click, or `Space` then `a`, moves every chat to the other account. Chats and tabs stay open and nothing is stopped. One chat can be
 kept on an account of its own.
 - Files: `server/sessions.py`, `server/db.py`, `server/config.py`, `server/app.py`, `web/js/chat.js`, `web/js/main.js`, `web/js/store.js`, `web/js/voice.js`, `web/js/explorer.js`, `web/js/palette.js`, `web/js/panels.js`, `web/js/slash.js`, `tests/test_accounts.py`
-- Check: `def use` in `server/sessions.py`; `useAccount` in `web/js/chat.js`
+- Check: `def use` in `server/sessions.py`; `nextAccount` in `web/js/chat.js`
 - Commits: `b0fa1ff` `baa1033` `07f4c71` `9232fdf`
 
 ### 15. Links open in the default browser (2026-12-30)

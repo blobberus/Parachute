@@ -16,7 +16,6 @@ from yarl import URL
 
 from . import files, images, made
 from .config import FORKS, PLAIN
-from .db import WHO
 from .phone import SERVE_PORT
 
 routes = web.RouteTableDef()
@@ -34,9 +33,9 @@ class Unreachable(RuntimeError):
 
 # ---- being looked at --------------------------------------------------------
 def own(req, sid):
-    """The chat, if it belongs to the account this device was paired with."""
+    """The manager, if it has this chat."""
     m = req.app["mgr"]
-    if m.owner(sid) != WHO.get():
+    if not m.db.one("select 1 x from sessions where id=?", sid):
         raise KeyError(sid)
     return m
 
@@ -73,18 +72,18 @@ async def leave(req):
 @routes.get("/api/peer/news")
 async def news(req):
     """Held open until a chat changes, so a computer that looks on asks about twice a minute when nothing does."""
-    m, hub, me = req.app["mgr"], req.app["hub"], WHO.get()
+    m, hub = req.app["mgr"], req.app["hub"]
     ver, watch = int(req.query.get("ver") or 0), {}
     for part in filter(None, req.query.get("watch", "").split(",")[:12]):
         sid, _, seq = part.partition(":")
         watch[sid] = int(seq or 0)
-    late = lambda: {s: e for s, n in watch.items() if m.listed(s, me) and (e := m.db.events_after(s, n))}
+    late = lambda: {s: e for s, n in watch.items() if m.listed(s) and (e := m.db.events_after(s, n))}
     if ver and not late():                       # a chat just opened there may already be behind
-        await hub.wait(me, ver, HOLD)
-    changed, now = hub.news(me, ver), hub.ver
-    rows = [r for r in m.views() if not r["run"]] if changed is None else [m.view(s) for s in changed if m.listed(s, me)]
+        await hub.wait(ver, HOLD)
+    changed, now = hub.news(ver), hub.ver
+    rows = [r for r in m.views() if not r["run"]] if changed is None else [m.view(s) for s in changed if m.listed(s)]
     out = {"ver": now, "control": bool(m.db.get("peer_control")), "all": changed is None, "chats": [brief(r) for r in rows], "events": late(),
-           "gone": [s for s in changed or () if not m.listed(s, me)]}
+           "gone": [s for s in changed or () if not m.listed(s)]}
     return web.json_response(out)
 
 
@@ -127,12 +126,11 @@ class Peers:
         self.db, self.http = db, None
 
     def listing(self):
-        me = self.db.get("account")
         return [{"id": p["id"], "name": p["name"], "url": p["url"], "added": p["added"]} for p in
-                self.db.all("select * from peers where account=? order by name", me)]
+                self.db.all("select * from peers order by name")]
 
     def one(self, pid):
-        p = self.db.one("select * from peers where id=? and account=?", pid, self.db.get("account"))
+        p = self.db.one("select * from peers where id=?", pid)
         if not p:
             raise KeyError("that computer")
         return p

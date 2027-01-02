@@ -106,15 +106,15 @@ class Notifier:
         # Claude's own are shown even while the chat is being read: the user asked for them.
         if kind != "claude" and self.hub.looking(sid):
             return False
-        row = self.db.one("select title, account from sessions where id=?", sid)
+        row = self.db.one("select title from sessions where id=?", sid)
         if not row:
             return False
         msg = {"sid": sid, "kind": kind, "title": row["title"], "body": text}
-        seen = any(c.focus and c.account in ("", row["account"]) for c in self.hub.clients.values())
+        seen = any(c.focus for c in self.hub.clients.values())
         self.hub.send(ch="notify", seen=seen, **msg)
         if seen:
             return None
-        subs = self.db.all("select hash, push from devices where push<>'' and account=?", row["account"])
+        subs = self.db.all("select hash, push from devices where push<>''")
         if subs:
             t = asyncio.ensure_future(self.push(subs, msg))
             self.tasks.add(t)

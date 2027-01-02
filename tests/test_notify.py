@@ -63,7 +63,7 @@ def test_a_turn_the_user_stopped_is_no_news(m, chat):
     assert told(c) == [] and not chat.halted
 
 
-def test_push_goes_out_only_to_the_accounts_phones(m, chat, monkeypatch):
+def test_push_goes_out_to_every_phone(m, chat, monkeypatch):
     m.db.run("insert into devices(hash,name,created,seen,account,push) values('p','Phone',0,0,'main','{}')")
     m.db.run("insert into devices(hash,name,created,seen,account,push) values('q','Phone',0,0,'two','{}')")
     sent = []
@@ -81,7 +81,7 @@ def test_push_goes_out_only_to_the_accounts_phones(m, chat, monkeypatch):
         assert m.notifier.tell(chat.id, "claude", "three") is None
         await asyncio.sleep(0)
     asyncio.run(go())
-    assert sent == [(["p"], "one")]
+    assert sent == [(["p", "q"], "one")]
 
 
 def test_a_push_that_fails_is_logged_without_the_address(m, monkeypatch, capsys):

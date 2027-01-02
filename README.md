@@ -40,7 +40,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Pins.** Keep chats and projects at the top of the sidebar.
 - **Ask for it.** Tell Claude to open Git, a parallel chat, a file, a terminal or a new theme, and the window does it.
 - **Git and GitHub.** Stage, commit, publish, read and open pull requests.
-- **Accounts.** Each keeps its own sign-in, so switching never signs you out. Each has its own chats, tabs, theme, chat defaults and usage counts. One button in the status line switches, and work on the other account carries on. ChatGPT accounts are chosen for each chat.
+- **Accounts.** Each keeps its own sign-in and limits, so switching never signs you out. All of them share your chats, tabs, look and settings. `Ctrl+S` in a chat, or the button in the status line, changes whose plan answers there, and new chats start on it.
 - **Devices.** Use it from your phone or iPad, and see the chats on your other computers, copy them here, or work there in full if that computer allows it. Files Claude made in a chat can be downloaded to the device you hold, up to 500 MB each.
 - **Notifications.** When Claude has a question, finishes, or you asked to be pinged. Choose which in Settings.
 - **Queue.** Write on while Claude works: messages wait for the turn to end. `Ctrl+Enter` sends one at once.
@@ -48,7 +48,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **Autocontinue.** One button under the message box carries on by itself once a usage limit resets.
 - **Skills.** Install from a picked list or any GitHub repository. Turned-off skills cost no context.
 - **Web reach.** Off unless you turn it on in Settings: chats can then read the captions of YouTube videos, without a sign-in. Each chat can be set to off, ask first or auto-approve. YouTube sometimes refuses.
-- **Usage.** Plan limits always in the sidebar, with tokens and cost by day, model and chat, and what rebuilt the cache.
+- **Usage.** Plan limits always in the sidebar. The usage page shows tokens and cost by hour or day, model and chat, for all plans or those you pick, and what rebuilt the cache. Point at a bar or click it for its cost and tokens.
 - **Themes.** kitty theme files, live accent colours, background patterns you can adjust, and effects such as a cursor trail.
 
 Press `Space` outside a text box to see the keys. `Alt` with the same key works while you type, such as `Alt+N` for a new chat.

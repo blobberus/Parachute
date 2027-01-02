@@ -1,9 +1,9 @@
 // Starts the app and draws the status line.
 import { $, h, api, icon, ib, menu, num, usd, base, folderOf, toast, guard, mobile, tablet, iPad, q, put, logo, remote } from './util.js';
-import { S, on, emit, mine, myChats, load, useSeen, forgetSeen, connect, watch, loadPeers, loadLimits } from './store.js';
+import { S, on, emit, myChats, load, useSeen, forgetSeen, connect, watch, loadPeers, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
-import { currentSession, contextView, useAccount, nextAccount, compact, compacting, COMPACT } from './chat.js';
+import { currentSession, contextView, pickAccount, compact, compacting, COMPACT } from './chat.js';
 import './viewer.js';
 import './term.js';
 import './voice.js';
@@ -32,19 +32,11 @@ function canopy(used) {
   for (let i = 0; i < N; i++) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', `M${pt(i + .12, 1)}L${pt(i + .88, 1)}L${pt(i + .88, .42)}L${pt(i + .12, .42)}z`); if (i < left) p.setAttribute('class', 'full'); s.append(p); }
   return s;
 }
-// ---- one click shows the other account, with its own chats and tabs; three or more open a list ----
-function accountMenu(at) {
-  menu(at, [{ head: 'Switch account' }, ...accounts().map(a => ({ label: a.name, hint: left(a.id), on: a.id === S.settings.account, run: () => useAccount(a.id) })), null, { label: 'Add an account', run: () => emit('addaccount') }, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]);
-}
+// ---- whose plan answers: in the chat on screen, or in new chats when there is none ----
 function accountSwitch() {
-  const s = currentSession();
-  if (s && !isClaude(s) && s.provider !== 'local') {                                      // the chat is with another provider: its account, and Ctrl+S goes through those
-    const more = e => menu(e.currentTarget, [{ head: `${who(s)} account for this chat` }, ...loginItems(s), null, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]), name = laneName(laneOf(s));
-    return h('button.acct', { title: `This chat is with ${name}. Click for its other accounts, or press Ctrl+S for the next one.`, 'aria-label': `Account: ${name}. Switch`, 'aria-haspopup': 'menu', onclick: more, oncontextmenu: e => { e.preventDefault(); more(e); } }, icon('swap'), h('span', name));
-  }
-  const all = accounts(), now = all.find(a => a.id === S.settings.account) || all[0], other = all.length === 2 && all.find(a => a !== now);
-  return h('button.acct', { title: other ? `On ${now.name}. Click for ${other.name}, with its own chats and tabs (Ctrl+S). Right-click for more.` : `On ${now.name}. Click to switch or add an account, or press Ctrl+S for the next one.`, 'aria-label': `Account: ${now.name}. Switch`, 'aria-haspopup': other ? null : 'menu',
-    onclick: e => other ? nextAccount() : accountMenu(e.currentTarget), oncontextmenu: e => { e.preventDefault(); accountMenu(e.currentTarget); } }, icon('swap'), h('span', now.name));
+  const r = currentSession(), s = r?.provider === 'local' ? null : r, name = s ? laneName(laneOf(s)) : laneName(S.settings.account);
+  const more = e => { e.preventDefault(); menu(e.currentTarget, [{ head: s ? `${who(s)} account for this chat` : 'Account for new chats' }, ...(s ? loginItems(s) : accounts().map(a => ({ label: a.name, hint: left(a.id), on: a.id === S.settings.account, run: () => pickAccount(a.id) }))), null, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]); };
+  return h('button.acct', { title: `${s ? 'This chat is' : 'New chats are'} with ${name}. Click for the other accounts, or press Ctrl+S for the next one. Your chats stay the same.`, 'aria-label': `Account: ${name}. Switch`, 'aria-haspopup': 'menu', onclick: more, oncontextmenu: more }, icon('swap'), h('span', name));
 }
 let branch = {}, q0 = 0;
 async function getBranch() { const f = folder; if (!f) return; const g = await api('git/status?' + q({ cwd: f })).catch(() => ({})); if (f === folder) { branch = g; drawStatus(); } }
@@ -110,11 +102,11 @@ function drawStart(el) {
     if (remote) return refused(e); document.body.append(h('p.fatal', 'Parachute could not start: ' + e.message)); return; }
   refresh(); mount(); connect(); if (S.providers && !remote) setTimeout(() => Object.values(S.providers).some(p => p.installed && !p.ready) && api('logins').catch(() => {}), 4000);      // someone may have signed in outside of Parachute
   if (!folder && S.settings.recent_folders[0]) setFolder(S.settings.recent_folders[0]);
-  const ok = t => ['chat', 'agents'].includes(t.kind) ? mine(S.sessions.get(t.key)) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true, chatOk = t => t.kind === 'term' || ok(t);
-  // Every account, and every other computer looked at from it, has its own set of tabs.
-  let acct = S.settings.account; const place = () => L.use(S.settings.account + (remote ? '+' + remote : S.device ? '~' + S.device : ''), ok);
-  drawEmpty(); place(); on('settings', () => { if (S.settings.account !== acct) { acct = S.settings.account; if (S.device) useDevice(); loadPeers(); } place(); }); on('device', place); on('rows', () => L.sweep(chatOk));
-  on('peers', () => { for (const p of had) if (!S.peers.some(x => x.id === p)) { L.forget(acct + '~' + p); forgetSeen(p); } had = S.peers.map(p => p.id); drawStatus(); }); let had = S.peers.map(p => p.id);
+  const ok = t => ['chat', 'agents'].includes(t.kind) ? S.sessions.has(t.key) : t.kind === 'term' ? S.terms.some(x => x.id === t.key) : true, chatOk = t => t.kind === 'term' || ok(t);
+  // This computer, and every other one looked at from it, has its own set of tabs.
+  const place = () => L.use('main' + (remote ? '+' + remote : S.device ? '~' + S.device : ''), ok);
+  drawEmpty(); place(); on('device', place); on('rows', () => L.sweep(chatOk));
+  on('peers', () => { for (const p of had) if (!S.peers.some(x => x.id === p)) { L.forget('main~' + p); forgetSeen(p); } had = S.peers.map(p => p.id); drawStatus(); }); let had = S.peers.map(p => p.id);
   const onScreen = () => watch(L.seen().filter(t => t.kind === 'chat').map(t => t.key)); on('active', onScreen); onScreen();
   on('opened', t => { if (t?.kind === 'chat' && S.sessions.get(t.key)?.unseen) api('sessions/' + t.key, { unread: false }, 'PATCH').catch(() => {}); });
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active', 'far', 'device']) on(c, drawStatus);

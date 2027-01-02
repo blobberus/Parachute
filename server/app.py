@@ -19,7 +19,7 @@ from aiohttp import WSMsgType, web
 
 from . import agents, ask, bootstrap, files, gitops, history, images, limits, local_models, local_setup, made, notify, office, peers, phone, projects, providers, rates, reach, recall, skills, slides, update, voice, window
 from .config import (ACCOUNTS, DATA, DEFAULTS, NO_WINDOW, PLAIN, UPLOADS, PORT, ROOT, THEMES, USER_THEMES, VENDOR, WEB)
-from .db import WHO, Store
+from .db import Store
 from .hub import Hub
 from .phone import WINDOW
 from .sessions import MODES, Manager, transcripts
@@ -50,9 +50,6 @@ async def guard(req, handler):
         looks, own = d["role"] == "view", req.path.startswith("/api/peer/")
         if looks and not own and not (app["db"].get("peer_control") and peers.may(req.path)) or own and not looks:
             return json_out({"error": "This device can only look at chats."}, status=403)     # what other computers get
-        WHO.set(d["account"])
-        if d["account"] and req.path.startswith("/api/sessions/") and req.match_info.get("id", "new") != "new":
-            mine(app, req.match_info["id"])
     origin = req.headers.get("Origin")
     if origin and (req.method not in ("GET", "HEAD") or req.headers.get("Upgrade")):
         if urlsplit(origin).netloc != req.host:                  # another site driving this one
@@ -73,13 +70,6 @@ async def guard(req, handler):
         res.headers.setdefault("X-Content-Type-Options", "nosniff")
         res.headers.setdefault("Referrer-Policy", "no-referrer")
     return res
-
-
-def mine(app, sid):
-    """A device sees the chats of its own account. This keeps accounts apart; it is not a wall around a full device,
-    which can open a terminal."""
-    if WHO.get() and app["mgr"].owner(sid) != WHO.get():
-        raise web.HTTPNotFound(text="Not found")
 
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
@@ -127,7 +117,7 @@ async def launch(req):
         asyncio.get_running_loop().call_later(0.2, req.app["stop"].set)
         return json_out({})
     if b.get("role") == "view":
-        return json_out({"code": req.app["auth"].code("Computer", 60, "view", b.get("account") or "main")})
+        return json_out({"code": req.app["auth"].code("Computer", 60, "view", "main")})
     return json_out({"code": req.app["auth"].code(WINDOW if b.get("window") else "This computer", 60),
                      "keep": req.app["db"].get("keep_running")})
 
@@ -180,7 +170,7 @@ async def boot(req):
                      "projects": await off(projects.listing), "catalog": m.catalog, "terms": a["terms"].view(),
                      "peers": a["peers"].listing(), "home": str(Path.home()), "plain": str(PLAIN), "vscode": bool(vscode()), "modes": MODES,
                      "providers": m.providers.view(),
-                     "visit": [{"id": x["id"], "name": x["name"]} for x in a["db"].get("accounts")] if WHO.get() and may_visit(req) else [], "stale": stale(), "page": page_version()})
+                     "stale": stale(), "page": page_version()})
 
 
 @routes.patch("/api/settings")
@@ -260,7 +250,6 @@ async def add_account(req):
     d = ACCOUNTS / aid
     d.mkdir(parents=True)
     db.set("accounts", [*db.get("accounts"), {"id": aid, "name": name, "dir": str(d)}])
-    db.adopt(aid)
     req.app["mgr"].tell_settings()
     return json_out({"id": aid, "term": req.app["terms"].open("login", str(Path.home()), str(d)).id})
 
@@ -276,26 +265,15 @@ async def edit_account(req):
     return json_out({})
 
 
-def may_visit(req):
-    """Whether a device that belongs to an account may switch to the others: with full control, not when it only looks."""
-    return req["device"]["role"] != "view" or bool(req.app["db"].get("peer_control"))
-
-
 @routes.post("/api/accounts/{id}/use")
 async def use_account(req):
+    """New chats start on this account from now on, if it is signed in."""
     m, aid = req.app["mgr"], req.match_info["id"]
-    here = req["device"]
-    if WHO.get() and not may_visit(req):
-        raise PermissionError("This device can only look at chats.")
     a = next((a for a in m.db.get("accounts") if a["id"] == aid), None)
     if not a:
         raise ValueError("That account is no longer here.")
     if not (await auth_status(m, a))["signed_in"]:       # its chats would fail
         return json_out({"signed_in": False})
-    if WHO.get():                                        # only what this device sees changes, and only until Parachute restarts
-        req.app["auth"].visit(here["hash"], aid)
-        asyncio.get_running_loop().call_later(0.3, req.app["hub"].kick, here["hash"])       # it reconnects as that account
-        return json_out({"signed_in": True, "settings": m.db.settings(aid)})
     m.use(aid)
     return json_out({"signed_in": True, "settings": m.db.settings()})
 
@@ -316,13 +294,9 @@ async def drop_account(req):
     m.use(m.account)                                       # Main, if the removed one was in use
     for r in m.views():
         m.hub.send(ch="row", row=r)
-    db.forget(aid)
     if d.exists() and d.parent == ACCOUNTS:
         from send2trash import send2trash
         await off(send2trash, str(d))
-    for x in db.all("select hash from devices where account=?", aid):
-        drop_device(req.app, x["hash"])
-    db.run("delete from peers where account=?", aid)
     m.tell_settings()
     return json_out({})
 
@@ -441,7 +415,7 @@ async def clear(req):
 async def past(req):
     m = req.app["mgr"]
     known = {x for r in m.db.all("select id, claude_id, cleared from sessions") for x in transcripts(r)}
-    folders = [(m.account, m.config_dir(m.account))]       # each account has its own past
+    folders = [(x["id"], m.config_dir(x["id"])) for x in m.db.get("accounts")]
     return json_out(await off(history.recent, folders, known))
 
 
@@ -449,12 +423,12 @@ async def past(req):
 async def adopt(req):
     b, m = await req.json(), req.app["mgr"]
     path = files.norm(b["path"])
-    roots = [(m.config_dir(a["id"]) / "projects").resolve() for a in m.db.get("accounts")]
-    if path.suffix != ".jsonl" or not any(path.resolve().is_relative_to(r) for r in roots):
+    whose = next((a["id"] for a in m.db.get("accounts") if path.resolve().is_relative_to((m.config_dir(a["id"]) / "projects").resolve())), "")
+    if path.suffix != ".jsonl" or not whose:
         raise ValueError("Not a Claude conversation.")
     sid = str(uuid.UUID(path.stem))
     evs = await off(history.events, path)
-    row = m.create(b["cwd"], "", b["title"][:80], sid=sid, started=1)
+    row = m.create(b["cwd"], whose, b["title"][:80], sid=sid, started=1, provider="claude")
     m.db.update(sid, resume_path=str(path))
     for e in evs:
         m.db.add_event(sid, e)
@@ -511,10 +485,8 @@ async def edit_session(req):
         raise ValueError("Unknown permission mode")
     if "account" in live:
         m.account_dir(live["account"])
-        if s.status != "idle":
-            raise ValueError("Wait for this reply to finish, then switch accounts.")
-    if live and {"provider", "login"} & set(live) and (s.status != "idle" or s.agents):
-        same = {**s.row, **live} == s.row or live.get("provider") == s.row["provider"] and "login" not in live
+    if live and {"provider", "login", "account"} & set(live) and (s.status != "idle" or s.agents):
+        same = {**s.row, **live} == s.row or live.get("provider") == s.row["provider"] and not {"login", "account"} & set(live)
         s.then = None if same else {**live, "go": bool(b.get("go"))}         # made as soon as this turn has ended
     elif live:
         await s.configure(**live)
@@ -561,10 +533,7 @@ async def agent_act(req):
 
 # ---- red teams and swarms ---------------------------------------------------
 def its_run(req):
-    """The run a request names, if it belongs to the account of this device."""
-    r = req.app["mgr"].runs.get(req.match_info["id"])
-    mine(req.app, r.chat)
-    return r
+    return req.app["mgr"].runs.get(req.match_info["id"])
 
 
 @routes.get("/api/sessions/{id}/runs")
@@ -638,7 +607,6 @@ async def quick(req):
     try:
         s = None
         if b.get("side"):                       # answered with the conversation's own context
-            mine(req.app, b["side"])
             s = m.get(b["side"])
         if kind == "orchestrator":
             if not s or not (s.row["started"] or (s.proc and s.proc.returncode is None and not s.stopping)):
@@ -658,7 +626,7 @@ async def quick(req):
             account = b.get("account") or m.account
             body = {k: b[k] for k in ("text", "question", "context", "source", "history") if b.get(k)}
             body.setdefault("text", "")
-            async for x in ask.ask(m.claude, m.db.get("ask_model", account), m.account_dir(account), kind, body):
+            async for x in ask.ask(m.claude, m.db.get("ask_model"), m.account_dir(account), kind, body):
                 if isinstance(x, dict):
                     m.db.add_turn(b.get("sid") or "", account, "ask", x)
                     await out(cost=sum(u.get("costUSD", 0) for u in x.values()),
@@ -743,7 +711,7 @@ async def dictate(req):
     if len(text.split()) > 3 and m.db.get("voice_clean"):
         account, out = req.query.get("account") or m.account, ""
         try:
-            async for x in ask.ask(m.claude, m.db.get("ask_model", account), m.account_dir(account), "clean",
+            async for x in ask.ask(m.claude, m.db.get("ask_model"), m.account_dir(account), "clean",
                                    {"text": text, "question": ""}):
                 if isinstance(x, dict):
                     m.db.add_turn("", account, "voice", x)
@@ -1026,9 +994,8 @@ def local_desktop(req):
 @routes.get("/api/local-models")
 async def local_catalog(req):
     db = req.app["db"]
-    account = db.get("account")
     models = await off(local_models.catalog)
-    totals = db.local_usage(account)
+    totals = db.local_usage()
     for model in models:
         model["tokens"] = totals.get(model["id"], 0)
     return json_out({"models": models, "loaded": next((m["id"] for m in models if m.get("loaded")), ""),
@@ -1055,20 +1022,24 @@ async def usage(req):
     db = req.app["db"]
     days = int(req.query.get("days", 30))
     since = time.time() - 86400 * days if days > 0 else 0               # 0 is all time
-    who = req.query.get("account", "")                                  # empty is every account
+    who = [x for x in req.query.get("account", "").split(",") if x]     # plans: Claude accounts and lanes such as chatgpt:main. None is all
+    cut = f"ts>? and account in ({','.join('?' * len(who))})" if who else "ts>?"
+    own = cut + " and model not like 'local:%'" if who else cut         # a local model is on nobody's plan
+    args = (since, *who)
+    unit = "strftime('%Y-%m-%d %H',ts,'unixepoch','localtime')" if days == 1 else "date(ts,'unixepoch','localtime')"      # a single day is told by the hour
     cols = "sum(input) input, sum(output) output, sum(cache_read) cache_read, sum(cache_write) cache_write, sum(cost) cost"
     return json_out({
         "priced": rates.now["at"],                                      # when the prices of ChatGPT and Gemini were last checked
-        "days": db.all(f"select date(ts,'unixepoch','localtime') day, {cols} from turns where ts>? and ? in ('', account) group by day order by day", since, who),
-        "models": db.all(f"select model, {cols} from turns where ts>? and ? in ('', account) group by model order by cost desc", since, who),
-        "accounts": db.all(f"select account, {cols} from turns where ts>? and ? in ('', account) group by account order by cost desc", since, who),
+        "days": db.all(f"select {unit} day, {cols} from turns where {own} group by day order by day", *args),
+        "models": db.all(f"select model, {cols} from turns where {own} group by model order by cost desc", *args),
+        "accounts": db.all(f"select account, {cols} from turns where {own} group by account order by cost desc", *args),
         "sessions": db.all(f"select t.sid, coalesce(s.title, case when t.sid='' then 'Quick asks' else 'Deleted session' end) title, {cols} "
-                           "from turns t left join sessions s on s.id=t.sid where ts>? and ? in ('', t.account) group by t.sid order by cost desc limit 12", since, who),
-        "kinds": db.all(f"select kind, count(*) n, {cols} from turns where ts>? and ? in ('', account) group by kind", since, who),
-        "efforts": db.all("select effort, count(*) n, sum(calls) calls, sum(agent_calls) agent_calls from turn_info where ts>? and ? in ('', account) "
-                          "group by effort order by calls desc", since, who),
-        "rebuilds": db.all("select cause, model, count(*) n, sum(tokens) tokens from rebuilds where ts>? and ? in ('', account) "
-                           "group by cause, model order by tokens desc", since, who)})
+                           f"from (select * from turns where {own}) t left join sessions s on s.id=t.sid group by t.sid order by cost desc limit 12", *args),
+        "kinds": db.all(f"select kind, count(*) n, {cols} from turns where {own} group by kind", *args),
+        "efforts": db.all(f"select effort, count(*) n, sum(calls) calls, sum(agent_calls) agent_calls from turn_info where {cut} "
+                          "group by effort order by calls desc", *args),
+        "rebuilds": db.all(f"select cause, model, count(*) n, sum(tokens) tokens from rebuilds where {cut} "
+                           "group by cause, model order by tokens desc", *args)})
 
 
 @routes.get("/api/compact-at")
@@ -1078,10 +1049,11 @@ async def compact_at(req):
 
 @routes.get("/api/limits")
 async def plan_limits(req):
-    db = req.app["db"]
+    """What is known, at once. What is old is read meanwhile and follows over the live channel. `fresh` waits for all of it."""
+    db, lim = req.app["db"], req.app["limits"]
     today = {r["account"]: r for r in db.all("select account, sum(output) output, sum(cost) cost from turns where "
                                              "date(ts,'unixepoch','localtime')=date('now','localtime') group by account")}
-    return json_out({"accounts": await req.app["limits"].get("fresh" in req.query), "today": today})
+    return json_out({"accounts": await lim.get(True) if "fresh" in req.query else lim.soon(), "today": today})
 
 
 # ---- devices ----------------------------------------------------------------
@@ -1094,14 +1066,14 @@ def drop_device(app, k):
 async def name_me(req):
     """An iPad's browser says it is a Mac. The page knows better; a name someone chose is left alone."""
     if (await req.json()).get("name") == "iPad" and req["device"].get("name") == "Mac":
-        req.app["auth"].change(req["device"]["hash"], name="iPad")
+        req.app["auth"].rename(req["device"]["hash"], "iPad")
     return json_out({"ok": True})
 
 
 @routes.get("/api/devices")
 async def devices(req):
     """Paired phones and computers, the other computers this one looks at, and the link that carries both."""
-    a, me = req.app, WHO.get()
+    a = req.app
     link = await off(phone.secure)
     if link.get("on") and set(link["hosts"]) != set(a["db"].get("allowed_hosts")):
         a["db"].set("allowed_hosts", link["hosts"])
@@ -1109,7 +1081,7 @@ async def devices(req):
     return json_out({"link": link, "me": req["device"]["hash"],
                      "peers": [{**p, "online": there.get(urlsplit(p["url"]).hostname, False)} for p in a["peers"].listing()],
                      "devices": a["db"].all("select hash,name,created,seen,role,account from devices "
-                                            "where ?='' or account=? order by seen desc", me, me)})
+                                            "where account<>'' or ?='' order by seen desc", req["device"]["account"])})
 
 
 @routes.post("/api/devices")
@@ -1125,19 +1097,14 @@ async def device_act(req):
         if not st.get("on"):
             raise ValueError("Turn on the link first.")
         db.set("allowed_hosts", st["hosts"])
-        me = a["mgr"].account
         if b.get("role") == "view":
-            return json_out({"url": f"{st['url']}/connect#{a['auth'].code('Computer', role='view', account=me)}"})
-        url = f"{st['url']}/pair?code={a['auth'].code('Phone', account=me)}"
+            return json_out({"url": f"{st['url']}/connect#{a['auth'].code('Computer', role='view', account='main')}"})
+        url = f"{st['url']}/pair?code={a['auth'].code('Phone', account='main')}"
         return json_out({"url": url, "qr": phone.qr(url)})
     if op == "revoke":
         drop_device(a, b["hash"])
     elif op == "rename":
-        a["auth"].change(b["hash"], name=b["name"].strip()[:60] or "Device")
-    elif op == "move":
-        a["mgr"].account_dir(b["account"])
-        a["auth"].change(b["hash"], account=b["account"])
-        a["hub"].kick(b["hash"])                              # it reconnects and loads the other account's chats
+        a["auth"].rename(b["hash"], b["name"].strip()[:60] or "Device")
     elif op == "connect":
         return json_out({"id": await a["peers"].connect(b["link"])})
     elif op == "peer_rename":
@@ -1227,7 +1194,7 @@ async def live(req):
     a = req.app
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=40_000_000, compress=away(req))
     await ws.prepare(req)
-    c = a["hub"].add(ws, WHO.get(), req["device"]["hash"])
+    c = a["hub"].add(ws, req["device"]["hash"])
 
     async def pump():
         while True:
@@ -1251,13 +1218,12 @@ async def live(req):
                     new, c.focus = set(b["sids"]) - c.watch, bool(b.get("focus"))
                     c.watch = set(b["sids"])
                     if c.focus:
-                        a["mgr"].saw(c.watch, WHO.get())
+                        a["mgr"].saw(c.watch)
                     for sid in new:                             # what was written so far of a reply in progress
-                        if (s := a["mgr"].open.get(sid)) and s.live and WHO.get() in ("", a["mgr"].owner(sid)):
+                        if (s := a["mgr"].open.get(sid)) and s.live:
                             a["hub"].put(ws, c, json.dumps({"ch": "live", "sid": sid, "start": s.live["kind"], "name": s.live["name"],
                                                             "d": s.live["text"]}, ensure_ascii=False))
                     continue
-                mine(a, b["sid"])
                 s = a["mgr"].get(b["sid"])
                 if b["do"] == "send":
                     expected = s.row["model"] if s.row["provider"] == "local" else None

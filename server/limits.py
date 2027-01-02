@@ -22,6 +22,16 @@ def tidy(r):
     return out
 
 
+def over(rows):
+    """Whether a window has ended since this was read. A program may also answer from what it kept, so an answer can be old too."""
+    return any(x["resets"] and x["resets"] <= time.time() for x in rows)
+
+
+def current(rows):
+    """A window whose time is up has started again from nothing."""
+    return [{**x, "used": 0, "resets": None} if over([x]) else x for x in rows]
+
+
 async def ask(claude, account_dir, *what, flags=()):
     """Answers of a short-lived CLI to control requests, by their names. No message is sent."""
     p = await asyncio.create_subprocess_exec(
@@ -62,11 +72,12 @@ async def read(claude, account_dir):
 class Limits:
     """Keeps each account's limits, shared by every open window.
 
-    A chat whose process is running answers for its account at no cost. Only without one is a process started for it,
-    so that happens at most every 5 minutes for the account in use and every 30 for the others."""
+    A chat whose process is running answers for its account at no cost. Only without one is a process started for it: at most
+    every 2 minutes for the account new chats use and every 10 for the others, sooner once a window has ended."""
 
     def __init__(self, mgr):
         self.mgr, self.seen, self.lock = mgr, {}, asyncio.Lock()
+        self.reading, self.told = None, {}                     # the task that reads what is old; what the pages heard last
         self.compacts = {}                                     # (account, model) -> context at which it compacts unless told otherwise
 
     async def compact_at(self):
@@ -81,11 +92,28 @@ class Limits:
 
     async def get(self, fresh=False):
         async with self.lock:
-            old = lambda a: 10 if fresh or self._chat(a["id"]) else 300 if a["id"] == self.mgr.account else 1800
+            old = lambda a: 10 if fresh or self._chat(a["id"]) else 30 if over(self.seen.get(a["id"], {}).get("limits", [])) else \
+                120 if a["id"] == self.mgr.account else 600
             todo = [a for a in self.mgr.db.get("accounts") if time.time() - self.seen.get(a["id"], {}).get("at", 0) > old(a)]
-            await asyncio.gather(*(self._one(a) for a in todo))
-            ids = [a["id"] for a in self.mgr.db.get("accounts")]
-            return {**{k: v for k, v in self.seen.items() if k in ids}, **await self.mgr.providers.all_limits(fresh)}
+            await asyncio.gather(*(self._read(a) for a in todo), self.mgr.providers.all_limits(fresh, self.tell))
+            return self.known()
+
+    def known(self):
+        """Every plan as last read, without asking."""
+        ids = [a["id"] for a in self.mgr.db.get("accounts")]
+        return {**{k: {**v, "limits": current(v["limits"])} for k, v in self.seen.items() if k in ids}, **self.mgr.providers.known_limits()}
+
+    def soon(self):
+        if not self.reading or self.reading.done():
+            self.reading = asyncio.ensure_future(self.get())
+        return self.known()
+
+    def tell(self, k):
+        """Each plan reaches the pages as soon as it is read, so a slow one holds up no other."""
+        x = self.known().get(k)
+        if x and self.told.get(k) != (what := {a: b for a, b in x.items() if a != "at"}):
+            self.told[k] = what
+            self.mgr.hub.send(ch="limits", accounts={k: x})
 
     def _chat(self, aid):
         return next((s for s in self.mgr.open.values() if s.proc and s.proc.returncode is None and s.ran_as == aid and s.ran_on == "claude"
@@ -95,12 +123,17 @@ class Limits:
         """What was read before and still holds: an answer without limits, or none, does not mean that there are none."""
         return [x for x in self.seen.get(aid, {}).get("limits", []) if (x["resets"] or 0) > time.time()]
 
+    async def _read(self, a):
+        await self._one(a)
+        self.tell(a["id"])
+
     async def _one(self, a):
         if s := self._chat(a["id"]):
             try:
                 rows = tidy(await s.control("get_usage", timeout=10)) or self._known(a["id"])
-                self.seen[a["id"]] = {"at": time.time(), "limits": rows}
-                return
+                if not over(rows):                             # else it speaks of a window that has ended: a new process knows better
+                    self.seen[a["id"]] = {"at": time.time(), "limits": rows}
+                    return
             except (RuntimeError, OSError, ValueError, asyncio.TimeoutError):
                 pass                                           # it ended just now, or is an older CLI
         try:

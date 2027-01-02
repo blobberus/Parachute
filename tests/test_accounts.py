@@ -105,23 +105,52 @@ def test_unknown_account_is_refused(api):
     assert api("GET", "/api/boot").json["settings"]["account"] == "main"
 
 
-def test_each_account_keeps_its_own_settings(m, tmp_path):
+def test_accounts_share_one_look_and_one_list(m, tmp_path):
     db = m.db
-    db.set("theme", "one")
-    db.adopt("two")
-    m.use("two")
-    assert db.get("theme") == "one"                  # starts as a copy
-    db.set("theme", "other")
-    db.set("model", "haiku")
-    db.set("recent_folders", ["x"])                  # belongs to the computer
+    db.run("insert into kv values('theme@two','\"old-two\"')")          # from when each account had its own
+    db.set("theme", "mains")
+    a, b = m.create(tmp_path)["id"], m.create(tmp_path, "two")["id"]
+    for who in ("main", "two"):
+        m.use(who)
+        assert db.settings()["theme"] == "mains" and {r["id"] for r in m.views()} == {a, b} and m.listed(a) and m.listed(b)
+    db.set("theme", "new")
     m.use("main")
-    assert db.get("theme") == "one" and db.get("model") != "haiku" and db.get("recent_folders") == ["x"]
-    assert m.view(m.create(tmp_path, "two")["id"])["model"] == "haiku"
-    db.set("theme", "third")
-    m.use("two")
-    assert db.settings()["theme"] == "other"
-    db.forget("two")
-    assert not db.all("select k from kv where k like '%@two'")
+    assert db.get("theme") == "new"
+
+
+def test_switching_a_chats_account_keeps_the_chat(api, tmp_path):
+    import json
+    import sqlite3
+    from conftest import DATA
+    c = sqlite3.connect(DATA + "/parachute.db", isolation_level=None)
+    was = c.execute("select v from kv where k='accounts'").fetchone()
+    c.execute("insert or replace into kv values('accounts',?)", (json.dumps([{"id": "main", "name": "Main", "dir": ""}, {"id": "two", "name": "Two", "dir": str(tmp_path / "two")}]),))
+    try:
+        sid = api("POST", "/api/sessions", {"cwd": str(tmp_path)}).json["id"]
+        assert api("PATCH", f"/api/sessions/{sid}", {"account": "two"}).json["account"] == "two"
+        assert sid in [r["id"] for r in api("GET", "/api/boot").json["sessions"]]
+        assert api("PATCH", f"/api/sessions/{sid}", {"account": "gone"}).status == 400
+        f = tmp_path / "two" / "projects" / "x" / "22222222-2222-2222-2222-222222222222.jsonl"      # a past conversation of the other account
+        f.parent.mkdir(parents=True)
+        f.write_text(json.dumps({"type": "user", "cwd": str(tmp_path), "message": {"content": "an old question"}}), "utf-8")
+        past = next(x for x in api("GET", "/api/history").json if x["id"] == f.stem)
+        assert past["account"] == "two" and api("POST", "/api/history/open", past).json["account"] == "two"
+    finally:
+        c.execute("delete from kv where k='accounts'") if not was else c.execute("update kv set v=? where k='accounts'", was)
+        c.execute("update sessions set account='main'")
+        c.close()
+
+
+def test_a_switch_during_a_reply_waits_for_its_end(m, tmp_path):
+    async def go():
+        s = m.get(m.create(tmp_path)["id"])
+        s.turn, s.then = True, {"account": "two", "go": False}
+        s.set_status("working")
+        s.handle({"type": "result", "modelUsage": {}})
+        for _ in range(3):
+            await asyncio.sleep(0)
+        assert m.view(s.id)["account"] == "two"
+    asyncio.run(go())
 
 
 def test_new_chats_start_with_the_autocontinue_that_was_chosen(m, tmp_path):
@@ -143,4 +172,6 @@ def test_usage_is_counted_per_account(api):
         c.execute("insert into turns values('',?,?,'ask','haiku',1,?,0,0,1)", (time.time(), a, n))
     c.close()
     out = lambda q: sum(x["output"] for x in api("GET", "/api/usage?days=7" + q).json["days"])
-    assert out("&account=uA") == 3 and out("&account=uB") == 4 and out("") >= 7
+    assert out("&account=uA") == 3 and out("&account=uB") == 4 and out("&account=uA,uB") == 7 and out("") >= 7
+    hours = api("GET", "/api/usage?days=1&account=uA").json["days"]
+    assert [(len(h["day"]), h["output"], h["cost"], h["input"]) for h in hours] == [(13, 3, 1, 1)]

@@ -59,4 +59,4 @@ const remove = guard(async () => {
   toast(left ? `Deleted ${chats(done)}. ${chats(left)} kept: ${why || 'at work again'}` : `Deleted ${chats(done)}`, !!why);
   if (full) await load();
 });
-on('pickchats', pickChats); on('account', stopPicking); on('device', stopPicking); on('side', () => { if (drawer() && !sideOpen()) stopPicking(); });
+on('pickchats', pickChats); on('device', stopPicking); on('side', () => { if (drawer() && !sideOpen()) stopPicking(); });
