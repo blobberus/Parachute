@@ -57,10 +57,10 @@ async function live(what, add) {
     full-resolution crop of the marked area when the original holds more detail than was sent. */
 export async function markup(src, done) {
   const img = await load(src), W = img.naturalWidth || 1200, H = img.naturalHeight || 800, k = Math.min(1, MAX / Math.max(W, H));
-  const cv = h('canvas', { width: Math.round(W * k), height: Math.round(H * k) }), g = cv.getContext('2d'), marks = []; let tool = 'circle', cur = null, color = '#ff3b30';
+  const cv = h('canvas', { width: Math.round(W * k), height: Math.round(H * k) }), g = cv.getContext('2d'), marks = []; let cur = null;
   const note = h('input', { type: 'text', placeholder: 'What should Claude look at? (optional)', 'aria-label': 'Note' });
   const draw = () => {
-    g.drawImage(img, 0, 0, cv.width, cv.height); g.lineCap = g.lineJoin = 'round';
+    undo.disabled = !marks.length; g.drawImage(img, 0, 0, cv.width, cv.height); g.lineCap = g.lineJoin = 'round';
     for (const m of [...marks, cur].filter(Boolean)) {
       const [a, b] = [m.p[0], m.p.at(-1)], w = Math.max(3, cv.width / 260);
       for (const [c, l] of [['rgba(0,0,0,.55)', w * 2], [m.c, w]]) {                    // a dark edge keeps the mark visible on anything
@@ -77,17 +77,22 @@ export async function markup(src, done) {
   cv.onpointerdown = e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); cur = { t: tool, c: color, p: [at(e)] }; };
   cv.onpointermove = e => { if (!cur) return; for (const x of e.getCoalescedEvents?.() || [e]) cur.p.push(at(x)); draw(); };
   cv.onpointerup = cv.onpointercancel = () => { if (cur && cur.p.length > 1) marks.push(cur); cur = null; draw(); };
-  const tools = h('div.seg'), drawTools = () => put(tools, [['circle', 'Circle'], ['arrow', 'Arrow'], ['box', 'Box'], ['pen', 'Pen']].map(([t, n]) => h('button', { class: t === tool ? 'on' : '', onclick: () => { tool = t; drawTools(); } }, n)));
+const TOOLS = [['circle', 'Circle'], ['arrow', 'Arrow'], ['box', 'Box'], ['pen', 'Pen']], COLOURS = [['#ff3b30', 'orange-red'], ['#ffd60a', 'yellow'], ['#0a84ff', 'blue']]; let tool = 'circle', color = COLOURS[0][0];      // kept for the next picture
+  /** A row of buttons of which one is chosen. */
+  const pick = (box, all, now, set, face) => { const bs = all.map(([v, n]) => h('button', { 'aria-label': n, title: n, onclick: () => { set(v); show(); } }, face(v, n))), show = () => bs.forEach((b, i) => { const on = all[i][0] === now(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); box.append(...bs); show(); return box; };
+  const tools = pick(h('div.tools', { role: 'group', 'aria-label': 'Draw with' }), TOOLS, () => tool, v => { tool = v; }, (v, n) => [icon(v), n]);
+  const dots = pick(h('div.dots', { role: 'group', 'aria-label': 'Colour' }), COLOURS, () => color, v => { color = v; }, () => icon('check')); [...dots.children].forEach((b, i) => { b.style.background = COLOURS[i][0]; });
   const finish = () => {
     if (!marks.length) return toast('Mark something first.');
     const out = [encode(cv, /\.jpe?g|image\/jpeg/.test(src))], P = marks.flatMap(m => m.p), xs = P.map(p => p[0] / k), ys = P.map(p => p[1] / k), pad = Math.max(W, H) * .03;
     const x = Math.max(0, Math.min(...xs) - pad), y = Math.max(0, Math.min(...ys) - pad), w = Math.min(W, Math.max(...xs) + pad) - x, hh = Math.min(H, Math.max(...ys) + pad) - y;
     if (k < .8 && w * hh < W * H * .4) { const z = Math.min(1, MAX / Math.max(w, hh)), c = h('canvas', { width: Math.round(w * z), height: Math.round(hh * z) }); c.getContext('2d').drawImage(img, x, y, w, hh, 0, 0, c.width, c.height); out.push(encode(c, true)); }
-    d.close(); done(out, `Focus on the part${marks.length > 1 ? 's' : ''} I marked in ${['', 'orange-red', 'yellow', 'blue'][['#ff3b30', '#ffd60a', '#0a84ff'].indexOf(color) + 1]}.${out.length > 1 ? ' The second picture is a close-up of that area.' : ''}${note.value.trim() ? ' ' + note.value.trim() : ''}`);
+  const undo = h('button', { onclick: () => { marks.pop(); draw(); } }, 'Undo');
+    d.close(); done(out, `Focus on the part${marks.length > 1 ? 's' : ''} I marked in ${COLOURS.filter(([c]) => marks.some(m => m.c === c)).map(([, n]) => n).join(' and ')}.${out.length > 1 ? ' The second picture is a close-up of that area.' : ''}${note.value.trim() ? ' ' + note.value.trim() : ''}`);
   };
-  const d = h('dialog.markup', h('div.row', tools, h('span.dots', ['#ff3b30', '#ffd60a', '#0a84ff'].map(c => h('button', { 'aria-label': 'Colour', style: { background: c }, class: c === color ? 'on' : '', onclick: e => { color = c; [...e.target.parentElement.children].forEach(x => x.classList.toggle('on', x === e.target)); } }))), h('span.grow'), h('button', { onclick: () => { marks.pop(); draw(); } }, 'Undo'), ib('x', 'Close', () => d.close())),
+  const d = h('dialog.markup', h('div.row', tools, dots, h('span.grow'), undo, ib('x', 'Close', () => d.close())),
     h('div.mstage', cv), h('div.row', note, h('button.primary', { onclick: finish }, 'Add to message')));
-  d.onclose = () => d.remove(); document.body.append(d); drawTools(); draw(); d.showModal();
+  d.onclose = () => d.remove(); document.body.append(d); draw(); d.showModal();
 }
 
 /** A picture over the whole window: pinch, wheel or double tap to zoom, drag to move, tap beside it to close. */
