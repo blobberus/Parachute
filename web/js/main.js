@@ -21,7 +21,7 @@ import { openAgents } from './agents.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
 import { openPage, signIn } from './panels.js';
-import { mount, newChat, newMenu, folder, chooseFolder, setFolder, past, closeSide, toggleSide } from './explorer.js';
+import { mount, newChat, plainChat, newMenu, folder, chooseFolder, setFolder, past, closeSide, toggleSide } from './explorer.js';
 import { palette, leader } from './palette.js';
 
 // ---- the canopy: ten panels that empty as the context fills -------------------
@@ -100,7 +100,7 @@ L.register('blank', { icon: 'plus', open(tab, el) { const box = h('div.startpage
 function drawEmpty() { drawStart($('#empty')); for (const b of blanks) b.isConnected ? drawStart(b) : blanks.delete(b); }
 function drawStart(el) {
   const b = (l, k, r) => h('button', { onclick: guard(async () => r()) }, h('kbd', k), l);
-  put(el, logo(), h('h1', 'Parachute'), unsigned ? h('div.connect', h('p', 'Connect your Claude account to begin. A Pro, Max, Team or API account works.'), h('button.primary', { onclick: () => signIn() }, 'Connect your Claude')) : h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
+  put(el, logo(), h('h1', 'Parachute'), unsigned ? h('div.connect', h('p', 'Connect your Claude account to begin. A Pro, Max, Team or API account works.'), h('button.primary', { onclick: () => signIn() }, 'Connect your Claude')) : h('p.muted', folder || 'No folder open'), h('div.start', b('New chat', 'n', () => newChat()), b('Chat without a folder', 'N', () => plainChat()), b('Projects', 'P', openProjects), b('Open a folder', 'o', async () => setFolder(await chooseFolder())), b('Continue an earlier conversation', 'p', past), b('Find anything', 'f', () => palette()), b('Usage', 'u', () => openPage('usage')), b('Add skills', 'x', () => openPage('skills'))));
 }
 
 (async () => {
