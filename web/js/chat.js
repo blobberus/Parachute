@@ -346,8 +346,9 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   const lay = events => { msgs = events; tools = new Map(); live = null; first = start(events); older.hidden = first <= 1; makes.forget(); put(list, ...laid(events)); };
   async function reload(kept) {
     news = []; if (kept) { lay(kept); bottom(); }
-    const d = await api(`sessions/${sid}/events`); if (dead) return;
-    S.sessions.set(sid, d.row); const last = msgs.at(-1)?.seq;
+    const was = S.sessions.get(sid), d = await api(`sessions/${sid}/events`); if (dead) return;
+    // A row that came meanwhile is newer: this one may still say that the chat is unread.
+    if (S.sessions.get(sid) === was) S.sessions.set(sid, d.row); const last = msgs.at(-1)?.seq;
     if (kept && d.events.some(e => e.seq === last)) { for (const e of d.events) if (e.seq > last) { msgs.push(e); add(e); } dropLive(); }     // only what is new since then
     else lay(d.events);
     put(perms, ); [...d.perms, ...news].filter(p => !answered.has(p.rid)).forEach(permCard);
