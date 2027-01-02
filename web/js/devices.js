@@ -1,7 +1,7 @@
 // Other devices: which one is on show, the Devices page, and reading another computer's chats.
 // Home Base is the computer this app runs on. Another computer can be looked at (S.device), or used in full if it allows that
 // (`remote` in util.js): then the whole page works on it. server/peers.py is the way there.
-import { h, api, q, ib, icon, menu, dialog, toast, guard, ago, base, copy, put, home, remote } from './util.js';
+import { h, api, q, ib, icon, menu, dialog, toast, guard, ago, folderOf, copy, put, home, remote } from './util.js';
 import { S, on, emit, listenHome, seenOf, fetchSeen, forgetSeen } from './store.js';
 import * as L from './layout.js';
 import { chooseFolder, group, mark } from './explorer.js';
@@ -111,7 +111,7 @@ export function farList(close) {
     h('button', { title: s.title, onclick: () => { close(); openFar(s); } }, mark(s), h('span.t', s.title)), h('small', s.status === 'waiting' ? 'asks there' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, farMenu(s))));
   return [h('div.farhead', h('b', deviceName()), h('small.muted', 'View only. Right-click a chat to copy it to yours.'), far.control ? h('button.link', { onclick: () => { const id = S.device; useDevice(); delete roles[id]; useDevice(id); } }, 'It allows full control. Use it') : null, h('button.link', { onclick: () => useDevice() }, `Back to ${HOME}`)),
     far.state && far.state !== 'loading' ? h('p.err', far.state) : null, far.state === 'loading' && !all.length ? h('p.muted', h('span.spin'), ' Connecting') : null,
-    ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => group(S.device + '/' + k, k ? base(list[0].cwd) : 'Pinned', list, () => list.slice(0, 30).map(row), { title: k && list[0].cwd })), !all.length && !far.state ? h('p.muted', 'No chats there on this account.') : null];
+    ...[...by].sort((a, b) => !b[0] - !a[0]).map(([k, list]) => group(S.device + '/' + k, k ? folderOf(list[0]) : 'Pinned', list, () => list.slice(0, 30).map(row), { title: k && list[0].cwd })), !all.length && !far.state ? h('p.muted', 'No chats there on this account.') : null];
 }
 /** Brings a chat's whole history here as a new chat. The original stays as it is. */
 export const copyHere = guard(async (s, cwd) => {

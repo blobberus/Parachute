@@ -1,5 +1,5 @@
 // The sidebar: chats grouped by folder, and the file tree of the folder in view.
-import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer, logo, remote, touch } from './util.js';
+import { $, h, api, q, icon, ib, menu, dialog, toast, guard, base, folderOf, join, ago, num, usd, samePath, isAbs, mobile, size, put, every, drawer, logo, remote, touch } from './util.js';
 import { S, on, emit, myChats, saveSetting, loadLimits, todayOf } from './store.js';
 import * as L from './layout.js';
 import { openFile, currentSession, chatMenu, useAccount } from './chat.js';
@@ -151,7 +151,7 @@ function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() =
   const act = L.activeTab(), by = new Map(), all = myChats().sort((a, b) => b.updated - a.updated), pins = all.filter(s => s.pinned);
   for (const s of all) { if (s.pinned) continue; const k = s.cwd.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
   drawPicks([pins, ...by.values()].flat());
-  if (picking()) { put(chats, pins.length ? group('pinned', 'Pinned', pins, () => pins.map(pickRow)) : null, ...[...by.values()].map(l => group(l[0].cwd, S.projects.find(p => samePath(p.path, l[0].cwd))?.name || base(l[0].cwd), l, () => l.map(pickRow))), all.length ? null : h('p.muted', 'No chats yet.')); return back(); }
+  if (picking()) { put(chats, pins.length ? group('pinned', 'Pinned', pins, () => pins.map(pickRow)) : null, ...[...by.values()].map(l => group(l[0].cwd, S.projects.find(p => samePath(p.path, l[0].cwd))?.name || folderOf(l[0]), l, () => l.map(pickRow))), all.length ? null : h('p.muted', 'No chats yet.')); return back(); }
   const row = s => h('div.sess', { class: (act?.key === s.id ? 'on ' : '') + s.status, draggable: false, oncontextmenu: e => { e.preventDefault(); menu(e, chatMenu(s)); } },
     h('button', { title: s.title, onclick: () => { closeSide(); L.open({ kind: 'chat', key: s.id, title: s.title }); }, onauxclick: e => { if (e.button === 1) L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, mark(s), h('span.t', s.title)),
     h('small', s.status === 'waiting' ? 'needs you' : ago(s.updated)), ib('more', 'More', e => menu(e.currentTarget, chatMenu(s))));
@@ -162,7 +162,7 @@ function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() =
     group('projects', 'Projects', [], () => [rest.slice(0, 8).map(proj), rest.length > 8 ? h('button.link', { onclick: () => emit('openprojects') }, `All ${S.projects.length} projects`) : null],
       { title: 'All projects (Space P)', open: () => { closeSide(); emit('openprojects'); }, add: ib('plus', 'New project', () => { closeSide(); createProject(); }) }),
     ...(all.length ? [...by.values()].map(list => { const cwd = list[0].cwd, p = S.projects.find(p => samePath(p.path, cwd));
-      const name = p?.name || base(cwd);
+      const name = p?.name || folderOf(list[0]);
       return group(cwd.toLowerCase(), name, list, () => list.slice(0, 12).map(row), { title: cwd, open: () => p ? openProject(p) : setFolder(cwd), add: ib('plus', 'New chat in ' + name, guard(() => newChat({ cwd }))),
         menu: () => p ? projectMenu(p) : [{ label: 'New chat here', run: () => newChat({ cwd }) }, { label: 'Make a project with this folder', run: () => createProject([cwd]) }] }); }) : [h('p.muted', 'No chats yet.')]));
   back();

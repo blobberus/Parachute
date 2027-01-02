@@ -1,5 +1,5 @@
 // Starts the app and draws the status line.
-import { $, h, api, icon, ib, menu, num, usd, base, toast, guard, mobile, tablet, iPad, q, put, logo, remote } from './util.js';
+import { $, h, api, icon, ib, menu, num, usd, base, folderOf, toast, guard, mobile, tablet, iPad, q, put, logo, remote } from './util.js';
 import { S, on, emit, mine, myChats, load, useSeen, forgetSeen, connect, watch, loadPeers, loadLimits } from './store.js';
 import * as L from './layout.js';
 import { refresh } from './theme.js';
@@ -68,7 +68,7 @@ function windows() {
   const draw = () => {
     const all = L.allTabs(), now = L.activeTab(); if (!all.length) return d.close();
     put(list, all.map(t => { const s = t.kind === 'chat' ? S.sessions.get(t.key) : null;
-      return h('div.wrow', { class: t === now ? 'on' : '' }, h('button.wopen', { 'aria-current': t === now ? 'true' : null, onclick: () => { d.close(); L.show(t.id); } }, icon(L.iconOf(t)), h('span', h('b', t.title), h('small', { class: s?.status === 'waiting' ? 'low' : 'muted' }, s && s.status !== 'idle' && s.status !== 'waiting' ? h('span.spin') : null, s ? s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? ' working' : base(s.cwd) : t.path || ''))),
+      return h('div.wrow', { class: t === now ? 'on' : '' }, h('button.wopen', { 'aria-current': t === now ? 'true' : null, onclick: () => { d.close(); L.show(t.id); } }, icon(L.iconOf(t)), h('span', h('b', t.title), h('small', { class: s?.status === 'waiting' ? 'low' : 'muted' }, s && s.status !== 'idle' && s.status !== 'waiting' ? h('span.spin') : null, s ? s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? ' working' : folderOf(s) : t.path || ''))),
         ib('x', 'Close ' + t.title, async () => { await L.close(t.id); draw(); })); }),
       all.length > 2 ? h('button.wopen.muted', { onclick: async () => { for (const t of all) if (t !== now) await L.close(t.id); d.close(); } }, icon('x'), h('span', 'Close all but this one')) : null);
   };
@@ -79,7 +79,7 @@ function windows() {
 function drawBar(waiting) {
   if (!mobile.matches) return;
   const t = L.activeTab(), s = currentSession(), chat = ['chat', 'far', undefined, 'blank'].includes(t?.kind), tabs = L.allTabs(), at = tabs.indexOf(t);
-  const about = !S.online ? 'offline, reconnecting' : S.device ? `view only, ${deviceName()}` : s && chat ? [s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? 'working' : base(s.cwd), `${num((s.totals.output || 0) + (s.status !== 'idle' ? s.live || 0 : 0))} out`, usd(s.totals.cost), remote && deviceName()].filter(Boolean).join(', ') : [folder && base(folder), remote && deviceName()].filter(Boolean).join(', ');
+  const about = !S.online ? 'offline, reconnecting' : S.device ? `view only, ${deviceName()}` : s && chat ? [s.status === 'waiting' ? 'needs your answer' : s.status !== 'idle' ? 'working' : folderOf(s), `${num((s.totals.output || 0) + (s.status !== 'idle' ? s.live || 0 : 0))} out`, usd(s.totals.cost), remote && deviceName()].filter(Boolean).join(', ') : [folder && base(folder), remote && deviceName()].filter(Boolean).join(', ');
   $('#tabbar').classList.toggle('many', tabs.length > 1);
   put($('#tabbar'), h('button.hb', { 'aria-label': 'Chats and files', onclick: () => toggleSide(true) }, icon('menu'), waiting ? h('i', String(waiting)) : null),
     h('button.htitle', { 'aria-label': 'This window', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, [s && chat && !S.device && { label: 'Make a parallel chat', hint: 'same history, opens as another window', run: () => parallel(s.id) }, t && { label: 'Close this', run: () => L.close(t.id) }, s && chat && !S.device && { label: 'What fills the context', hint: s.window ? `${num(s.window - s.context)} left` : '', run: () => contextView(s.id) }, { label: 'Search', run: () => palette() }, { label: 'Screen measurements', hint: 'for layout gaps', on: measuring(), run: () => measure() }].filter(x => x !== false && x !== undefined)) },

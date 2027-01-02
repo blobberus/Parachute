@@ -79,6 +79,8 @@ export function ago(ts) {
   return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
 }
 export const base = p => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+/** What the folder of a chat is called. */
+export const folderOf = s => s.plain ? 'No folder' : base(s.cwd);
 export const join = (d, f) => d.replace(/[\\/]+$/, '') + '\\' + f.replace(/\//g, '\\');
 export const isAbs = p => /^([a-z]:[\\/]|\\\\|\/)/i.test(p);
 export const samePath = (a, b) => a.replace(/\//g, '\\').toLowerCase() === b.replace(/\//g, '\\').toLowerCase();
