@@ -146,6 +146,27 @@ def show(g, sid):
     g.wait_for_selector(f".msgs[data-sid='{sid}']")
 
 
+def test_tablet_keyboard_keeps_chat_above_status(app, page):
+    sid = app.chat()
+    app.say(("history", "long reply\n\n" * 80, 0))
+    g = page(sid, phone=True)
+    g.set_viewport_size({"width": 1180, "height": 820})
+    g.fill(".composer textarea", "history")
+    g.locator(".send").click()
+    g.locator(".msgs").get_by_text("long reply").first.wait_for()
+    g.fill(".composer textarea", "next\nline")
+    for height, expected in [(470, 470), (0, 470), (420, 420), (820, 820)]:
+        g.evaluate("""height => {
+            Object.defineProperty(visualViewport, 'height', {value: height, configurable: true})
+            visualViewport.dispatchEvent(new Event('resize'))
+        }""", height)
+        g.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
+        status = g.locator("#status").bounding_box()
+        composer = g.locator(".composer textarea").bounding_box()
+        assert status["y"] + status["height"] == expected
+        assert composer["y"] + composer["height"] <= status["y"]
+
+
 def box(g, sid, state="", end=False):
     b = g.locator(f".msgs[data-sid='{sid}'] .runbox" + (f"[data-state={state}]" if state else ""))
     b = b.last if end else b.first
