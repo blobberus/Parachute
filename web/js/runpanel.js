@@ -34,6 +34,7 @@ function runBox(ev, hold) {
   const id = ev.id, end = !!ev.text, kind = ev.kind, key = `runbox-${id}${end ? '-end' : ''}`, el = h('section.msg.runbox', { 'aria-label': NAMES[kind], data: { run: id } });
   const title = h('span.rtitle'), state = h('span.rwords'), nums = h('span.rnums'), acts = h('div.row.wrap.racts'), steps = h('div'), why = h('div'), inner = h('div.rin');
   const head = h('button.rhead', { onclick: () => { hold(); flip(); } }, icon(kind === 'swarm' ? 'swarm' : 'scales'), h('span.rname', h('b', NAMES[kind]), ' ', title), h('span.rarrow')), body = h('div.rbox', steps, why, inner);
+  if (ev.prompt) el.append(h('article.user', h('span.prompt', '\u276f'), h('div', h('span.ut', '/redteam ' + ev.prompt))));
   el.append(head, h('div.rline', state, nums, acts), body); let gone = false, err = '', mon = null, editing = false, brief = null;
   const act = async what => { try { const x = await api('runs/' + id, { do: what }); known.set(id, x); emit('runnow', x); return x; } catch (e) { toast(e.message, true); } };
   // Whether it is open is kept for as long as its state stays the same: a plan that has just become ready opens, whatever was folded before.

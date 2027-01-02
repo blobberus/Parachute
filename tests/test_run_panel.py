@@ -359,6 +359,27 @@ def test_several_at_once_in_their_own_chats(app, page):
     box(g, two, "done", end=True).locator(".md", has_text="REPORT-TEXT").wait_for()
 
 
+def test_redteam_keeps_the_prompt_and_previous_messages(app, page):
+    app.say(("Earlier question", "Earlier answer", 0))
+    sid = app.chat()
+    g = page(sid)
+    g.fill(".composer textarea", "Earlier question")
+    g.locator(".send").click()
+    g.get_by_text("Earlier answer", exact=True).first.wait_for()
+    app.say()
+    prompt = "/redteam " + "Check this claim carefully. " * 3 + "Include evidence."
+    g.fill(".composer textarea", prompt)
+    g.keyboard.press("Enter")
+    b = box(g, sid, "review")
+    assert b.locator(".ut").inner_text() == prompt
+    press(b, "Start investigation")
+    box(g, sid, "working")
+    show(g, sid)
+    assert box(g, sid).locator(".ut").inner_text() == prompt
+    assert "Earlier question" in g.locator(".msgs").first.inner_text()
+    assert "Earlier answer" in g.locator(".msgs").first.inner_text()
+
+
 def test_the_form_and_a_swarm_are_in_the_chat_too(app, page):
     plan = J({"title": "Say hi", "brief": "BRIEF", "builders": [{"name": n, "approach": "way " + n} for n in ("Red", "Blue")], "checks": [{"name": "hi", "command": "findstr hi hi.txt"}], "setup": "", "criteria": ["short"], "worth_it": True, "why": "w"})
     app.say()

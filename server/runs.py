@@ -759,7 +759,8 @@ class Runs:
         if row["title"] == "New session":
             m.db.update(chat, title=f"{KINDS[kind]}: {body['title']}"[:60])
             m.push_session(chat)
-        m.get(chat).record(t="run", id=rid, kind=kind, title=body["title"], text="")
+        m.get(chat).record(t="run", id=rid, kind=kind, title=body["title"], text="",
+                           **({"prompt": task} if kind == "redteam" and by == "user" else {}))
         r.go()
         return r
 
