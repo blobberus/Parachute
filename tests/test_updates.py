@@ -35,6 +35,7 @@ def copies(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "DATA", tmp_path)
     monkeypatch.setattr(update, "REPO", str(hub))
     monkeypatch.setattr(update, "lock", asyncio.Lock())
+    monkeypatch.setattr(update, "running", "")
     return hub, here
 
 
@@ -49,10 +50,23 @@ def test_a_clean_clone_is_updated_here(copies):
     (here / "mine.txt").write_text("the user's own")
     r = check()
     assert (r["have"], r["behind"], r["why"], r["to"]) == (1, 1, "", new)
-    assert r["new"] == [{"n": 2, "title": "Second, better", "date": "2027-01-01", "about": "Does this and that."}]
+    assert r["new"] == [{"n": 2, "version": "", "title": "Second, better", "date": "2027-01-01", "about": "Does this and that."}]
     assert (here / "app.py").read_text() == "1"                               # looking changes nothing
     asyncio.run(update.install(new))
     assert (here / "app.py").read_text() == "2" and (here / "mine.txt").exists() and check()["behind"] == 0
+
+
+def test_the_version_that_runs_changes_with_the_restart(copies, monkeypatch):
+    hub, here = copies
+    assert update.newest() == update.version() == "" and check()["version"] == ""          # from before there were versions
+    new = commit(hub, **{".update": LOG.format(TWO.replace("2. ", "2. Alpha 0.1: ") + ONE)})
+    r = check()
+    assert (r["version"], r["new"][0]["version"], r["new"][0]["title"]) == ("", "Alpha 0.1", "Second, better")
+    asyncio.run(update.install(new))
+    monkeypatch.setattr(update, "waits", lambda: "server")
+    assert update.newest() == "Alpha 0.1" and update.version() == ""
+    monkeypatch.setattr(update, "waits", lambda: "")
+    assert update.version() == "Alpha 0.1"
 
 
 def test_a_copy_with_work_of_its_own_is_left_to_an_agent(copies):

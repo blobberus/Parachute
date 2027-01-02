@@ -18,6 +18,12 @@ def test_numbers_run_down_to_one():
     assert [int(e.split(".")[0]) for e in ENTRIES] == list(range(len(ENTRIES), 0, -1))
 
 
+def test_each_entry_since_135_is_the_next_version():
+    for e in ENTRIES:
+        n, v = int(e.split(".")[0]), re.match(r"\d+\. Alpha (0\.\d+): ", e)
+        assert (v and v[1]) == (f"0.{n - 134}" if n > 134 else None), e.split("\n")[0]
+
+
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e.split(" (")[0])
 def test_entry(entry):
     lines = {m[1]: m[2] for m in re.finditer(r"^- (Files|Check|Commits?): (.*)$", entry, re.M)}

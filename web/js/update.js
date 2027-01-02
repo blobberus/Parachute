@@ -27,15 +27,15 @@ export function updates(draw) {
   const install = act('install', async () => { const r = await api('update', { to: got.to }); waits = r.waits; got = { ...got, behind: 0, new: [], done: true }; if (waits === 'server') { S.stale = true; await restart(); } });
   const ask = (update, run) => guard(async () => { if (!doing && await warn(update)) await run(); });
   const need = waits || (S.stale === true ? 'server' : '');          // the code on disk can be newer without this button: an agent or a pull
-  const where = remote ? 'on that computer' : 'on your computer', n = got?.new.length, asks = got?.behind && (got.why || failed);
+  const where = remote ? 'on that computer' : 'on your computer', n = got?.new.length, asks = got?.behind && (got.why || failed), mine = got?.version || `number ${got?.have}`;
   const say = doing === 'check' ? 'Asking GitHub' : doing === 'install' ? 'Updating. This can take a few minutes when packages changed. Chats carry on until it restarts.' : waits === 'now' ? 'Restarting to use the new version.' : !got ? 'Compares this copy with the newest version on GitHub. Nothing changes until you press Update.'
-    : got.done ? 'Updated.' : !got.behind ? `You have the newest version (number ${got.have}).` : n ? `${many(n, 'new feature')} since yours (number ${got.have}).` : `${many(got.behind, 'small change')} since yours, no new features.`;
-  return [h('div.field', h('div', h('b', 'Parachute'), h('p.muted', { role: 'status' }, doing ? h('span.spin') : null, doing ? ' ' : '', say)),
+    : got.done ? 'Updated.' : !got.behind ? `You have the newest version (${mine}).` : n ? `${many(n, 'new feature')} since yours (${mine}).` : `${many(got.behind, 'small change')} since yours, no new features.`;
+  return [h('div.field', h('div', h('b', 'Parachute ', S.version), h('p.muted', { role: 'status' }, doing ? h('span.spin') : null, doing ? ' ' : '', say)),
     got?.behind && !doing ? h('button', { onclick: check }, 'Check again') : h('button', { disabled: !!doing, onclick: check }, 'Check for updates'),
     got?.behind ? asks ? h('button.primary', { disabled: !!doing, onclick: agent }, 'Update with an agent') : h('button.primary', { disabled: !!doing, onclick: ask(true, install) }, 'Update') : null),
   failed && h('p.err', { role: 'alert' }, failed), got?.behind && got.why && h('p.muted', WHY[got.why]),
   !doing && need !== 'now' && (need === 'window' ? h('p', `Close Parachute ${where} and open it again to use the new version. Wait for chats that are working.`)
     : need === 'server' ? h('div.field', h('div', h('b', 'Restart to use the new version'), h('p.muted', 'It asks first, and says what would be interrupted.')), h('button.primary', { onclick: ask(false, act('restart', restart)) }, 'Restart'))
       : got?.done && h('div.field', h('div', h('b', 'Reload to use the new version')), h('button.primary', { onclick: () => location.reload() }, 'Reload'))),
-  ...(got?.new || []).map(e => h('section.newin', h('b', e.title), ' ', h('small.muted', e.date), h('p.muted', e.about)))];
+  ...(got?.new || []).map(e => h('section.newin', h('b', e.version ? `${e.version}: ${e.title}` : e.title), ' ', h('small.muted', e.date), h('p.muted', e.about)))];
 }

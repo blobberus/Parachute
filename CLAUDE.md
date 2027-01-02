@@ -8,6 +8,8 @@ After adding or changing a feature, add it to [.update](.update), the log agents
 
 - **The repository is public. Never commit personal information**: names, emails, account details, private paths, chats.
   `.githooks/pre-commit` blocks secrets and the patterns in `%LOCALAPPDATA%\Parachute\private-patterns.txt`. Turn it on in a new clone with `git config core.hooksPath .githooks`.
+- Versions are Alpha 0.1, 0.2, 0.3 and so on (0.10 follows 0.9). Each new entry in `.update` is the next one and names it before its title:
+  `### 136. Alpha 0.2: ...`. Nothing else holds a version number. When another chat took yours first, take the next.
 - Small commits, one change each. The owner's goal is 75 on a day of work, made of real changes only.
 - Priorities: speed, then token cost, then ease of use. Measure before claiming a saving.
 - Runtime state belongs in `%LOCALAPPDATA%\Parachute` (`DATA`), never here: this folder may be synced to a cloud drive.
@@ -39,7 +41,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Title bar colours | `TitleBar` in `desktop.py`, `titleBar` in `theme.js` |
 | Installer, the ZIP to share | `Install Parachute.cmd`, `install.ps1`, `tools/package.py` |
 | Settings, Updates: the check on GitHub, updating this copy or sending an agent, the restart and its warning (offered nowhere else) | `server/update.py`, `web/js/update.js` |
-| Update log for other copies | `.update`, checked by `tests/test_update.py` |
+| Update log for other copies, the version of each entry | `.update`, checked by `tests/test_update.py`; `newest` and `version` in `server/update.py` read the version from it |
 | First sign-in | `checkSignIn` in `main.js`, `signIn` in `panels.js`, `find_claude` in `app.py` |
 | HTTP routes, security checks | `server/app.py` (`guard`), `server/phone.py` (`Auth`) |
 | Settings, Devices: pairing, links, the Tailscale switch | `devicesPage` in `web/js/devices.js`, `server/phone.py` |
@@ -212,6 +214,9 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - The system prompt is recorded with the first message. Resuming or forking with another `--append-system-prompt` changes nothing and still reads the cache.
 - `--autocompact N` works with stream-json and `--resume`, is not remembered, and compacts at N minus 33,000. A chat already past that compacts at its next message. Without the flag the window varied between runs (400k and 1M); `get_context_usage` tells the point as `autoCompactThreshold` (967,000 on Opus, Sonnet and Haiku with 2.1.358). Settings shows it (`compact_at` in `limits.py`), asked once a run: 0.5 to 1.5 s. In the middle of a turn it answers in 0.15 s. With `--autocompact N` its `maxTokens` is N, while a result still says the whole window.
 - Agents do not get `--append-system-prompt`. A `SubagentStart` hook callback in `initialize` that returns `additionalContext` does reach them. Not used.
+- Start of the server from the window, until it answers: 1.5 s before Alpha 0.1, 0.8 s since. The server itself takes 0.5 s.
+- With 190 chats, one of them of 4,300 events: page drawn in 0.1 s, that chat opened in 0.14 s, 60 frames a second while a reply streams,
+  1 to 2 ms of work a second at rest. `/api/boot` 33 ms, the agent map 54 ms, off the event loop, so that other requests take 1 instead of 52 ms meanwhile.
 - Asking for plan limits with a process of its own: 0.8 s, 1.1 s of processor time, 190 MB for that moment. A running chat answers without any of it.
 - Scripts and styles for a phone: 550 KB plain, 194 KB compressed, nothing on the next visit.
 - Ctrl+D to a computer used in full, 67 ms of round trip away, until its chat is drawn: 330 to 430 ms before looks were kept, 40 to 125 of them blank, and 70 to 90 ms now, none blank. The first visit after the window opens still waits for the network: about 300 ms, with the old screen in view.
@@ -224,6 +229,10 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 
 ## Traps
 
+- Windows does not refuse a connection to a closed port on this computer at once: it tries until the timeout. Try the bare port with a short
+  timeout first, as `alive` in `desktop.py` does; an open one answers in under a millisecond, even while the server is busy.
+- "failed to delete .git/worktrees/..." at each fetch: a removed worktree left a folder with the read-only attribute. Take that off, then
+  `git worktree prune`. Until then every fetch takes about a second longer.
 - YouTube often answers yt-dlp with "confirm you're not a bot": 4 of 5 spaced requests on one PC. `reach.py` says so and stops. Do not add cookies or a sign-in to get past it.
 - Codex ignores `-c mcp_servers={}`: a server stays off only when it is named (`mcp_servers.x.enabled=false`). Newer models get their tools inside one called `exec`, in the `additional_tools` of the request, so an empty `tools` there does not mean it has none.
 - Codex takes `dynamicTools` only when a thread starts, so a ChatGPT chat begun without web reach does not get it later.

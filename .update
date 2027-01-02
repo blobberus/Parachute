@@ -6,6 +6,7 @@ For an agent bringing another copy of Parachute up to date with this repository.
 to check it. Following "Update a copy" gives the same files as this repository, byte for byte.
 
 **Which version does a copy have?** Its own `.update` file says: the highest number in it is the last feature it has.
+Since number 135 each feature is also a version, Alpha 0.1, 0.2 and so on, which Settings, Updates shows.
 A copy without this file is older than number 19. To see where it stopped, look for the names under "Check" below.
 
 ## Update a copy
@@ -1001,6 +1002,6 @@ skills, themes and effects, several accounts, usage counts, the search palette a
 
 ## Adding an entry
 
-Put new features at the top with the next number, in the same shape. Name every file it touched and one thing to search
+Put new features at the top with the next number and the next version (`### 136. Alpha 0.2: Title (date)`), in the same shape. Name every file it touched and one thing to search
 for. Add the entry in a commit after the feature's own, so its hashes are known. `tests/test_update.py` checks the
 numbers, files, names and commits.

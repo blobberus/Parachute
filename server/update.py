@@ -23,13 +23,13 @@ def git(*a, cwd=None, ok=(0,)):
 
 
 def entries(text):
-    """The features in an update log, newest first."""
+    """The features in an update log, newest first. Since number 135 each is a version, named before its title."""
     out = []
     for e in re.split(r"^### (?=\d+\. )", text.split("\n## Adding an entry")[0], flags=re.M)[1:]:
         head, _, rest = e.partition("\n")
-        m = re.match(r"(\d+)\. (.*?)(?: \(([\d-]+)\))?\s*$", head)
+        m = re.match(r"(\d+)\. (?:(Alpha 0\.\d+): )?(.*?)(?: \(([\d-]+)\))?\s*$", head)
         about = re.split(r"^- (?:Files|Check|Commits?): ", rest, flags=re.M)[0]
-        out.append({"n": int(m[1]), "title": m[2], "date": m[3] or "", "about": " ".join(about.replace("`", "").split())})
+        out.append({"n": int(m[1]), "version": m[2] or "", "title": m[3], "date": m[4] or "", "about": " ".join(about.replace("`", "").split())})
     return out
 
 
@@ -37,6 +37,24 @@ def waits():
     """What has to start again before the code on disk is the code that runs: the window, the server or nothing."""
     newer = lambda files: any(f.stat().st_mtime > STARTED for f in files if f.exists())
     return "window" if newer([ROOT / "desktop.py", ROOT / "webpane.py"]) else "server" if newer((ROOT / "server").glob("*.py")) else ""
+
+
+def newest():
+    """The version of the code on disk, such as Alpha 0.1. Empty for a copy from before there were versions."""
+    log = ROOT / ".update"
+    m = re.search(r"^### \d+\. (?:(Alpha 0\.\d+): )?", log.read_text("utf-8"), re.M) if log.exists() else None      # the first is the newest
+    return m and m[1] or ""
+
+
+running = newest()
+
+
+def version():
+    """The version that runs: after an update the old one, until what has to start again has done so."""
+    global running
+    if not waits():
+        running = newest()
+    return running
 
 
 async def check():
@@ -61,7 +79,7 @@ async def check():
         text = await git("show", "main:.update", cwd=bare)
         behind = sum(e["n"] > have for e in entries(text))
         why = "zip" if behind else ""
-    return {"have": have, "to": new, "behind": behind, "new": [e for e in entries(text) if e["n"] > have] if behind else [],
+    return {"have": have, "version": newest(), "to": new, "behind": behind, "new": [e for e in entries(text) if e["n"] > have] if behind else [],
             "why": why, "waits": waits(), "agent": {"cwd": str(ROOT), "text": brief(why)}}
 
 

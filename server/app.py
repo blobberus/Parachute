@@ -170,7 +170,7 @@ async def boot(req):
                      "projects": await off(projects.listing), "catalog": m.catalog, "terms": a["terms"].view(),
                      "peers": a["peers"].listing(), "home": str(Path.home()), "plain": str(PLAIN), "vscode": bool(vscode()), "modes": MODES,
                      "providers": m.providers.view(),
-                     "stale": stale(), "page": page_version()})
+                     "stale": stale(), "page": page_version(), "version": update.version()})
 
 
 @routes.patch("/api/settings")
