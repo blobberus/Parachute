@@ -999,8 +999,23 @@ async def local_catalog(req):
     for model in models:
         model["tokens"] = totals.get(model["id"], 0)
     return json_out({"models": models, "loaded": next((m["id"] for m in models if m.get("loaded")), ""),
-                     "desktop": local_desktop(req), "engine": local_setup.ready(),
+                     "desktop": local_desktop(req), "engine": local_setup.ready(), "gpu": local_models.VULKAN.is_file(),
                      "folder": str(local_models.MODELS) if local_desktop(req) else ""})
+
+
+@routes.get("/api/local-models/{id}")
+async def local_tuning(req):
+    return json_out(await off(local_models.tune, req.match_info["id"]))
+
+
+@routes.patch("/api/local-models/{id}")
+async def tune_local(req):
+    wanted = await req.json()
+    if not isinstance(wanted, dict):
+        raise ValueError("Settings are names and values.")
+    out = await off(local_models.tune, req.match_info["id"], wanted)
+    req.app["db"].set("local_tuning", {k: v for k, v in list(local_models.saved.items()) if v})
+    return json_out(out)
 
 
 @routes.post("/api/local-models/{action}")
@@ -1013,6 +1028,8 @@ async def manage_local(req):
         await off(os.startfile, local_models.MODELS)      # the file manager Windows is set to use
     elif action == "install":
         await off(local_setup.install)
+    elif action == "gpu":
+        await off(local_setup.install_gpu)
     else:
         raise web.HTTPNotFound()
     return json_out({})
@@ -1298,6 +1315,7 @@ def make_app():
     app["auth"] = phone.Auth(db)
     app["mgr"] = m = Manager(db, app["hub"], claude)
     m.catalog = db.get("catalog") or m.catalog
+    local_models.saved.update(db.get("local_tuning") or {})
     app["limits"] = m.limits = limits.Limits(m)
     app["terms"] = Terminals(app["hub"], claude)
     app["peers"], app["relays"] = peers.Peers(db), set()

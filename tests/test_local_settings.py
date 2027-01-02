@@ -7,7 +7,7 @@ def test_empty_folder_and_usage(app, page):
     data = app("GET", "/api/local-models")
     folder = data.pop("folder")
     assert folder.endswith("models")
-    assert data == {"models": [], "loaded": "", "engine": False, "desktop": True}
+    assert data == {"models": [], "loaded": "", "engine": False, "gpu": False, "desktop": True}
     g.evaluate("async () => (await import('/js/panels.js')).openPage('settings', 'models')")
     g.get_by_text("No GGUF models found.").wait_for()
     assert g.get_by_role("button", name="Install engine").is_enabled()

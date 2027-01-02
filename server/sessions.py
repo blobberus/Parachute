@@ -387,6 +387,8 @@ class Session:
             self.cache(context=m["context"], window=m["window"])
         elif t == "system" and m.get("subtype") == "models":
             self.m.providers.learn(self.ran_on.split(":")[0], m["models"])
+        elif t == "system" and m.get("subtype") == "notice" and self.ran_on == "local:":
+            self.record(t="notice", text=m["text"])
         elif t == "system" and m.get("subtype") == "mode":
             self.m.db.update(self.id, mode=m["mode"])
             self.m.push_session(self.id)
@@ -493,7 +495,7 @@ class Session:
                 self.said = b["text"]
                 self.record(t="text", text=b["text"], **({"local": True} if self.ran_on == "local:" else {}))
             elif b["type"] == "thinking" and b.get("thinking") and not parent:
-                self.record(t="think", text=b["thinking"])
+                self.record(t="think", text=b["thinking"], **({"local": True} if self.ran_on == "local:" else {}))
             elif b["type"] == "tool_use":
                 self.record(t="tool", id=b["id"], name=b["name"], input=b["input"], parent=parent)
 

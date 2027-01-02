@@ -60,14 +60,22 @@ class LocalChat(Bridge):
 
         self.begin()
         self.task = asyncio.current_task()
-        pieces = []
+        pieces, thoughts, cut = [], [], ""
         try:
             async with aclosing(local_models.generate(self.model, self.messages(text))) as stream:
                 async for event in stream:
                     if "progress" in event:
                         self.session.m.hub.send(ch="local_progress", sid=self.session.id, model=self.model, progress=event["progress"])
+                    if delta := event.get("think"):
+                        if not thoughts:
+                            self.start_live("thinking")
+                        self.live(delta, "thinking")
+                        thoughts.append(delta)
+                    cut = event.get("cut", cut)
                     if delta := event.get("text"):
                         if not pieces:
+                            self.text("".join(thoughts), kind="thinking")
+                            thoughts = []
                             self.start_live("text")
                         self.live(delta)
                         pieces.append(delta)
@@ -77,5 +85,8 @@ class LocalChat(Bridge):
             pass
         finally:
             self.task = None
+            self.text("".join(thoughts), kind="thinking")      # stopped, or cut off, before it answered
             self.text("".join(pieces))
+            if cut:
+                self.out({"type": "system", "subtype": "notice", "text": cut})
         self.finish()

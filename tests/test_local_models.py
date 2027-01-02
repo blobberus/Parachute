@@ -8,12 +8,14 @@ import pytest
 from aiohttp import web
 
 from server import local_models as local
+from server import local_tuning as tuning
 
 
 @pytest.fixture
 def model(tmp_path, monkeypatch):
     monkeypatch.setattr(local, "MODELS", tmp_path / "models")
     monkeypatch.setattr(local, "SERVER", tmp_path / "llama-server.exe")
+    monkeypatch.setattr(local, "VULKAN", tmp_path / "ggml-vulkan.dll")
     monkeypatch.setattr(local, "_budget", lambda: 10 * local.GIB)
     local.SERVER.touch()
     assert local.catalog() == []
@@ -27,7 +29,7 @@ def model(tmp_path, monkeypatch):
 
 def test_catalog_is_lazy_and_private(model):
     row, = local.catalog()
-    assert row == dict(id=row["id"], name="tiny", parameters="9B", loaded=False, reason="")
+    assert row == dict(id=row["id"], name="tiny", parameters="9B", changed=0, loaded=False, reason="")
     assert row["id"].startswith("local:") and "nested" not in row["id"]
     assert local.reason("../../tiny.gguf")
     local.SERVER.unlink()
@@ -75,15 +77,18 @@ def test_stream_and_reuse(model, monkeypatch):
             ready = False
             url = f"http://127.0.0.1:{runner.addresses[0][1]}"
 
-            def __init__(self, key):
+            def __init__(self, key, setup):
                 workers.append(self)
-                self.key = key
+                self.key, self.setup = key, setup
 
             def alive(self):
                 return True
 
             def resident(self):
                 return 1
+
+            def progress(self):
+                return 0
 
         monkeypatch.setattr(local, "_Worker", Worker)
         monkeypatch.setattr(local, "_worker", None)
@@ -115,3 +120,154 @@ def test_folder_opens_in_the_default_file_manager(monkeypatch, tmp_path):
     monkeypatch.setattr(web_app, "local_desktop", lambda r: True)
     asyncio.run(web_app.manage_local(req))
     assert opened == [tmp_path / "models"] and opened[0].is_dir()
+
+
+def gguf(path, meta, tensors):
+    """A model file with nothing in it but a header: meta is {name: int, float or text}, tensors {name: bytes}."""
+    text = lambda t: struct.pack("<Q", len(t)) + t.encode()
+    out, at = struct.pack("<4sIQQ", b"GGUF", 3, len(tensors), len(meta)), 0
+    for k, v in meta.items():
+        out += text(k) + (struct.pack("<I", 8) + text(v) if isinstance(v, str) else struct.pack("<If", 6, v) if isinstance(v, float) else struct.pack("<II", 4, v))
+    for name, size in tensors.items():
+        out += text(name) + struct.pack("<IQIQ", 1, size, 0, at)
+        at += size
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(out + bytes(at))
+    return path
+
+
+META = {"general.architecture": "toy", "toy.block_count": 4, "toy.context_length": 32768, "toy.embedding_length": 64, "toy.attention.head_count": 4,
+        "toy.attention.head_count_kv": 2, "general.sampling.temp": .6, "tokenizer.chat_template": "{{ enable_thinking }}"}
+GIB = local.GIB
+
+
+@pytest.fixture
+def toy(tmp_path, monkeypatch):
+    monkeypatch.setattr(local, "MODELS", tmp_path / "models")
+    monkeypatch.setattr(local, "SERVER", tmp_path / "llama-server.exe")
+    monkeypatch.setattr(local, "VULKAN", tmp_path / "ggml-vulkan.dll")
+    monkeypatch.setattr(local, "_budget", lambda: 10 * GIB)
+    monkeypatch.setattr(local, "_worker", None)
+    monkeypatch.setattr(local, "saved", {})
+    local.SERVER.touch()
+    gguf(local.MODELS / "toy.gguf", META, {"token_embd.weight": 100, **{f"blk.{i}.ffn.weight": 1000 for i in range(4)}, "output.weight": 300})
+    return local.catalog()[0]["id"]
+
+
+def test_header_tells_what_can_be_tuned(toy):
+    info = next(local._files())[1].info
+    assert (info.layers, info.context, info.experts, info.thinks) == (4, 32768, 0, True)
+    assert info.blocks == [1000] * 4 and info.output == 300
+    assert info.kv == 4 * 2 * (16 + 16) * 2             # layers, heads, a key and a value of 64/4 numbers, 2 bytes each
+
+
+def test_every_setting_is_explained_and_has_a_valid_default(toy):
+    for gpu in (True, False):
+        info = SimpleNamespace(**{**vars(next(local._files())[1].info), "experts": 8})
+        items = [i for g in tuning.sheet(info, 8, gpu) for i in g["items"]]
+        assert len({i["key"] for i in items}) == len(items)
+        for i in items:
+            assert i["label"] and i["short"].endswith(".") and i["help"]
+            assert i["default"] is None and i["auto"] or tuning.valid(i, i["default"]), i["key"]
+            assert "none" not in i or tuning.valid(i, i["none"])
+
+
+def test_changes_are_checked_kept_and_undone(toy):
+    d = local.tune(toy)
+    item = {i["key"]: i for g in d["groups"] for i in g["items"]}
+    assert item["temperature"]["default"] == .6 and item["temperature"]["advised"] and "advised" not in item["top_k"]
+    assert item["context"]["max"] == 32768 and "cpu_experts" not in item and item["gpu_layers"]["off"]
+    assert local.tune(toy, {"context": 8192, "stop": ["User:"], "top_p": 1})["values"] == {"context": 8192, "stop": ["User:"], "top_p": 1}
+    assert local.catalog()[0]["changed"] == 3
+    for bad in ({"context": 99999}, {"context": True}, {"context": 2048.5}, {"context": "4096"}, {"temperature": float("nan")}, {"template": "--port"},
+                {"nope": 1}, {"stop": [""]}, {"offload_kv": 1}, {"instructions": ["x"]}, {"cpu_experts": 1}):
+        with pytest.raises(ValueError):
+            local.tune(toy, bad)
+    assert local.tune(toy, {"context": None, "top_p": .95, "stop": []})["values"] == {} == local.saved[toy]
+    with pytest.raises(ValueError):
+        local.tune("local:gone", {"context": 8192})
+
+
+def test_command_line_and_request(toy):
+    setup = lambda: next(local._files())[1]
+    s = setup()
+    args = tuning.arguments(s.values, s.plan, None)
+    pairs = dict(zip(args[::2], args[1::2]))
+    assert pairs["--ctx-size"] == "4096" and pairs["--n-gpu-layers"] == "0" and pairs["--load-mode"] == "none" and "--chat-template" not in pairs
+    assert s.plan["ram"] == s.plan["total"] == s.info.size + 3 * GIB           # as before there were settings
+    assert tuning.request(s.values, s.mine) == {"max_tokens": 1024}             # the maker's advice is left to the engine
+    before = s.loads
+    local.tune(toy, {"temperature": .2, "max_tokens": -1, "thinking": "off"})
+    s = setup()
+    assert s.loads == before                                                    # so the loaded model answers the next message
+    assert tuning.request(s.values, s.mine) == {"temperature": .2, "chat_template_kwargs": {"enable_thinking": False}, "thinking_budget_tokens": 0}
+    local.tune(toy, {"cache_type": "q8_0", "flash": "off", "template": "chatml", "batch": 4096, "rope_scale": .5})
+    s = setup()
+    args = tuning.arguments(s.values, s.plan, None)
+    pairs = dict(zip(args[::2], args[1::2]))
+    assert s.loads != before and pairs["--flash-attn"] == "on" and pairs["--cache-type-v"] == "q8_0"
+    assert pairs["--chat-template"] == "chatml" and pairs["--batch-size"] == "4096" and pairs["--rope-freq-scale"] == "0.5"
+
+
+def test_plan_shares_a_model_between_card_and_memory():
+    info = SimpleNamespace(size=10 * GIB, layers=10, experts=0, blocks=[GIB] * 10, moe=[0] * 10, output=0, kv=1 << 15, context=131072, thinks=False, meta={})
+    plan = lambda free, **v: tuning.plan(info, {**tuning.settle(tuning.sheet(info, 8, True), v)}, free)
+    assert plan(None)["layers"] == 0 and plan(0)["layers"] == 0 and plan(0)["gpu"] == 0
+    assert plan(20 * GIB)["layers"] == 10
+    some = plan(6 * GIB)
+    assert some["layers"] == 4 and some["gpu"] <= 6 * GIB - tuning.SPARE and some["ram"] < plan(None)["ram"]
+    assert plan(6 * GIB, gpu_layers=9)["gpu"] > 6 * GIB                         # asked for by hand: refused later, not changed
+    assert plan(6 * GIB, context=65536)["layers"] < 4 == plan(6 * GIB, context=65536, offload_kv=False)["layers"]
+    info.experts, info.moe = 8, [GIB * 3 // 4] * 10
+    mixed = plan(6 * GIB)
+    assert mixed["layers"] == 10 and 0 < mixed["experts"] < 10                 # all layers, some experts held back
+    assert plan(6 * GIB, cpu_experts=10)["gpu"] < mixed["gpu"]
+
+
+def test_card_is_read_from_the_engine(toy, monkeypatch):
+    monkeypatch.setattr(local, "_card", (0, None))
+    asked = []
+    out = b"Available devices:\n  Vulkan0: Small (4096 MiB, 1000 MiB free)\n  Vulkan1: Big (TM) (12226 MiB, 11454 MiB free)\n"
+    monkeypatch.setattr(local.subprocess, "run", lambda *a, **k: asked.append(a) or SimpleNamespace(stdout=out, stderr=b""))
+    assert local.card() is None and not asked                                   # without the library nothing is started
+    local.VULKAN.touch()
+    assert local.card() == local.card() == ("Vulkan1", "Big (TM)", 11454 << 20, 12226 << 20) and len(asked) == 1
+    d = local.tune(toy, {"gpu_layers": 2})
+    assert d["plan"]["layers"] == 2 and d["plan"]["card"] == "Big (TM)" and not d["reason"]
+    monkeypatch.setattr(local, "_card", (local.time.monotonic(), ("Vulkan1", "Big", GIB // 2, GIB)))
+    assert "graphics memory" in local.reason(toy)
+
+
+def test_full_context():
+    chat = list("ABCDEFG")                                                      # A question, B answer ... G the new question
+    assert tuning.shorten(chat, "rolling") == list("CDEFG")
+    assert tuning.shorten(chat, "middle") == list("ABEFG") and tuning.shorten(list("ABEFG"), "middle") == list("ABG")
+    assert tuning.shorten(list("ABG"), "middle") == ["G"] and tuning.shorten(["G"], "rolling") is None
+    assert tuning.shorten(chat, "stop") is None
+
+
+def test_stream_thinking_instructions_and_cut(toy):
+    local.tune(toy, {"instructions": "Be brief", "max_tokens": 64})
+    sent = []
+
+    class Answer:
+        status = 200
+
+        async def __aenter__(self):
+            async def lines():
+                for x in (b'{"choices":[{"delta":{"reasoning_content":"Hm"}}]}', b'{"choices":[{"delta":{"content":"Hi"},"finish_reason":null}]}',
+                          b'{"choices":[{"delta":{},"finish_reason":"length"}]}', b'{"choices":[],"usage":{"completion_tokens":64}}', b"[DONE]"):
+                    yield b"data: " + x + b"\n"
+            self.content = lines()
+            return self
+
+        async def __aexit__(self, *a):
+            pass
+
+    client = SimpleNamespace(post=lambda url, json, **k: sent.append(json) or Answer())
+
+    async def go():
+        return [e async for e in local._stream(client, [{"role": "user", "content": "x"}], next(local._files())[1])]
+    events = asyncio.run(go())
+    assert events[:3] == [{"think": "Hm"}, {"text": "Hi"}, {"tokens": 64}] and "limit of 64" in events[3]["cut"]
+    assert sent[0]["messages"][0] == {"role": "system", "content": "Be brief"} and sent[0]["max_tokens"] == 64
