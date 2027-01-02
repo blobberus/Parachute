@@ -108,7 +108,7 @@ const use = h('div.usebox', uopen, ufold);
 let useQ = 0, useMini = localStorage.getItem('use-mini') === '1';
 const toggleUse = () => { useMini = !useMini; localStorage.setItem('use-mini', useMini ? '1' : ''); drawUse(); };
 /** Plan limits, always on screen: in full for the account in view, in a line for others only while several providers are at work.
-    Minimized, it shows only the single most relevant bar. */
+    Minimized, it shows only the bar of the shortest window. */
 function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
   const r = currentSession();
   if ((r?.provider || S.settings.provider) === 'local') {
@@ -120,7 +120,7 @@ function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(()
   use.classList.toggle('mini', useMini); ufold.hidden = false;
   ufold.setAttribute('aria-expanded', String(!useMini));
   ufold.setAttribute('aria-label', useMini ? 'Expand usage' : 'Minimize usage');
-  ufold.title = useMini ? 'Show all usage' : 'Show only the most relevant usage bar';
+  ufold.title = useMini ? 'Show all usage' : 'Show only the shortest limit';
   ufold.textContent = useMini ? '▸' : '▾';
   if (useMini) return put(uopen, top ? meter(top) : h('small.muted', !x ? 'Checking plan limits' : laneName(id)));
   put(uopen, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') && !t.cost ? '' : ', ' + usd(t.cost)}` : ''),

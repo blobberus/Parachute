@@ -482,7 +482,7 @@ def test_the_form_and_a_swarm_are_in_the_chat_too(app, page):
     assert b.get_by_role("button", name="Use the version of Red").count() == 1 and not (app.repo / "hi.txt").exists() and len(tabs(g)) == 1
 
 
-def test_minimize_usage_box_to_most_relevant_bar(app, page):
+def test_minimize_usage_box_to_the_shortest_window(app, page):
     sid = app.chat()
     g = page(sid)
     future = int(time.time()) + 7200
@@ -498,7 +498,7 @@ def test_minimize_usage_box_to_most_relevant_bar(app, page):
     u.get_by_role("button", name="Minimize usage").click()
     u.get_by_role("button", name="Expand usage").wait_for()
     assert u.locator(".meter").count() == 1
-    assert "Weekly" in u.locator(".meter").inner_text() and "72%" in u.locator(".meter").inner_text()
+    assert "5-hour" in u.locator(".meter").inner_text() and "35%" in u.locator(".meter").inner_text()
     g.reload()
     u.locator(".meter").first.wait_for()
     assert u.locator(".meter").count() == 1

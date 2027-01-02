@@ -69,7 +69,7 @@ export const loginItems = r => isClaude(r) ? accounts().map(a => ({ label: a.nam
 /** The limits of a place in short: "5-hour 12%, Weekly 40%". */
 export const left = k => (S.limits[k]?.limits || []).slice(0, 2).map(l => `${l.name} ${Math.round(l.used)}%`).join(', ');
 const words = s => s.toLowerCase().match(/[a-z0-9.+-]+/g) || [];
-/** The single limit bar that matters most right now: matching the active chat's model when scoped, else the highest used (ties keep the first, usually 5-hour). */
+/** The one bar of the minimized usage box: the shortest window (Claude's 5-hour) among those that count for the chat's model. `limits` come shortest first (`sortLimits` in store.js); of several with that window, the highest used. */
 export function topLimit(limits, r) {
   if (!limits?.length) return null;
   if (limits.length === 1) return limits[0];
@@ -81,8 +81,8 @@ export function topLimit(limits, r) {
     return !m || /^(5-hour|weekly|\d+-day|\d+-hour|limit)$/i.test(l.name) || match(l.name);
   };
   const pool = limits.filter(fits), pick = pool.length ? pool : limits;
-  const live = pick.filter(l => !l.resets || l.resets * 1000 > Date.now());
-  return (live.length ? live : pick).reduce((a, b) => b.used > a.used ? b : a);
+  const span = l => l.name.split(', ')[0];
+  return pick.filter(l => span(l) === span(pick[0])).reduce((a, b) => b.used > a.used ? b : a);
 }
 
 // ---- going on elsewhere when a limit stops a chat
