@@ -71,6 +71,15 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 143. Alpha 0.9: Setups, reasoning effort and guess ahead for local models (2027-01-02)
+Settings, Local models, Edit keeps named **setups**: all settings of a model under one name, such as one for quick answers and one for hard
+problems, and one press changes between them. Models made for it also get **Reasoning effort** (low, medium, high) and **Guess ahead**, the
+speculative decoding built into some models (MTP): 2 words ahead made a 9B model 30% faster for 0.35 GB of graphics memory.
+Restart when active sessions are finished.
+- Files: `server/local_tuning.py`, `server/local_models.py`, `web/js/tune.js`, `tests/test_local_models.py`, `tests/test_local_settings.py`
+- Check: `def setups` in `server/local_tuning.py`; `drawSets` in `web/js/tune.js`
+- Commit: `afb0963`
+
 ### 142. Alpha 0.8: Space s opens Settings (2027-01-02)
 `Space s` (or `Alt+S`) opens Settings, which was on `Space c`; `Space c` does nothing now. Splitting down has no key of its own any more:
 use the button at the right of a pane's tabs. Reload the page; no restart is needed.
