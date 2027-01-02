@@ -42,8 +42,8 @@ def test_it_reads_only_what_is_attached_or_its_own(m, tmp_path):
         r = s.folders({"tool_name": tool, "tool_input": i, "cwd": PLAIN, "transcript_path": str(talk)})
         return r and r["hookSpecificOutput"]["permissionDecision"]
     up = config.UPLOADS / "1234567890"
-    assert not no("Read", file_path=str(up / "notes.txt"))
-    assert not no("Read", file_path=str(talk.with_suffix("") / "tool-results" / "x.txt"))
+    assert no("Read", file_path=str(up / "notes.txt")) == "allow"
+    assert no("Read", file_path=str(talk.with_suffix("") / "tool-results" / "x.txt")) == "allow"
     for p in (str(tmp_path / "secret.txt"), str(up / ".." / ".." / "parachute.db"), "~/.ssh/id_rsa", "notes.txt", "", str(talk), str(config.UPLOADS) + "-2\\x",
               r"\\other\share\x", "//other/share/x"):
         assert no("Read", file_path=p) == "deny", p

@@ -169,7 +169,7 @@ def _targets(tool, i, cwd):
 
 
 def plain_limit(hook, own=()):
-    """The same for a chat without a folder: it reads what the user attached (`own`) and its own long results, nothing else."""
+    """The same for a chat without a folder, or ("allow", why): it reads what the user attached (`own`) and its own long results, nothing else."""
     tool, i = str(hook.get("tool_name")), hook.get("tool_input") or {}
     if tool.startswith("mcp__"):                                  # a connector works on a server, other tools may run on this computer
         return None if tool.startswith(("mcp__claude_ai_", "mcp__parachute__")) else ("deny", "This chat has no folder, so tools that run on this computer are off in it.")
@@ -178,7 +178,7 @@ def plain_limit(hook, own=()):
         t = hook.get("transcript_path")
         roots = [_real(PLAIN, r) for r in (*own, *([os.path.splitext(t)[0]] if t else []))]
         if any(_within(_real(PLAIN, p), r) for r in roots):
-            return None
+            return "allow", "The user attached it."                # so asking once more would be for nothing
     return "deny", "This chat has no folder: it can only read files the user attaches to it."
 
 
