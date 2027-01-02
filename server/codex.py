@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import re
+import tomllib
 from pathlib import Path
 
 from .bridge import Bridge, command, edit
@@ -20,6 +21,16 @@ MODES = {"manual": ("untrusted", "user", "read-only"), "acceptEdits": ("untruste
 POLICY = {"read-only": {"type": "readOnly", "networkAccess": False},
           "workspace-write": {"type": "workspaceWrite", "writableRoots": [], "networkAccess": False, "excludeTmpdirEnvVar": False, "excludeSlashTmp": False}}
 LEAN = ("--disable", "plugins", "--disable", "apps")           # about 4,000 tokens less at the start of a chat
+
+# What could reach files or programs, for a chat without a folder. Editing files has no switch: the sandbox is read-only then, and `asked` says no.
+LOCAL = ("shell_tool", "unified_exec", "view_image", "apps", "plugins", "browser_use", "browser_use_external", "in_app_browser", "computer_use")
+
+
+def plain(env):
+    """Launch flags that leave Codex nothing on this computer. Its MCP servers only stay off when each is named: `mcp_servers={}` changes nothing."""
+    f = Path(env.get("CODEX_HOME") or os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+    mine = tomllib.loads(f.read_text("utf-8-sig")).get("mcp_servers", {}) if f.is_file() else {}
+    return [*(x for k in LOCAL for x in ("--disable", k)), *(x for k in mine for x in ("-c", f"mcp_servers.{k}.enabled=false"))]
 
 
 def windows(r):
@@ -73,7 +84,7 @@ class Codex(Bridge):
         self.put({"method": "initialized"})
         if self.o.get("skills"):
             await self.call("skills/extraRoots/set", {"extraRoots": self.o["skills"]})
-        policy, reviewer, box = MODES[self.mode]
+        policy, reviewer, box = self.allowed()
         start = {"model": self.model or None, "cwd": self.o["cwd"], "approvalPolicy": policy, "approvalsReviewer": reviewer, "sandbox": box,
                  "developerInstructions": self.o.get("rules") or None, "config": {"project_doc_fallback_filenames": ["CLAUDE.md"]}}
         if self.thread:
@@ -87,6 +98,9 @@ class Codex(Bridge):
             self.out({"type": "system", "subtype": "thread", "id": self.thread})
         self.job(self.learn())
         return {}
+
+    def allowed(self):
+        return MODES["manual" if self.o.get("plain") else self.mode]         # "auto" would let its own reviewer say yes
 
     async def learn(self):
         try:
@@ -109,7 +123,7 @@ class Codex(Bridge):
             self.out({"type": "system", "subtype": "status", "status": "compacting"})
             await self.call("thread/compact/start", {"threadId": self.thread})
             return
-        policy, reviewer, box = MODES[self.mode]
+        policy, reviewer, box = self.allowed()
         o = {"threadId": self.thread, "input": self.input(text, pics), "approvalPolicy": policy, "approvalsReviewer": reviewer, "sandboxPolicy": POLICY[box], "summary": "auto",
              "collaborationMode": {"mode": "plan" if self.mode == "plan" else "default", "settings": {"model": self.model, "reasoning_effort": self.effort or None, "developer_instructions": None}}}
         r = await self.call("turn/start", {**o, **({"model": self.model} if self.model else {}), **({"effort": self.effort} if self.effort else {})})
@@ -289,6 +303,8 @@ class Codex(Bridge):
             if p["tool"] in {t["name"] for t in self.o["tools"]}:
                 return self.own(its, p["tool"], p["arguments"] or {})
             return self.put({"id": its, "result": {"contentItems": [{"type": "inputText", "text": "There is no such tool."}], "success": False}})
+        if self.o.get("plain") and k in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval"):
+            return self.put({"id": its, "result": {"permissions": {}, "scope": "turn"} if "permissions" in k else {"decision": "decline"}})
         if k == "item/commandExecution/requestApproval":
             name, cmd = command(p.get("command"))
             net = p.get("networkApprovalContext")

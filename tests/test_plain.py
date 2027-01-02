@@ -1,7 +1,7 @@
 """Chats without a folder: they work, and nothing on the computer is in their reach."""
 import pytest
 
-from server import config, projects, sessions
+from server import codex, config, projects, sessions
 from server.db import Store
 from server.hub import Hub
 
@@ -52,3 +52,28 @@ def test_it_is_told_that_it_has_no_folder(tmp_path):
     assert projects.session_args(PLAIN) == ["--append-system-prompt", projects.PLAIN_RULES]
     assert projects.session_args(PLAIN, "Be brief.")[1].startswith("Be brief.\n\nThis is an ordinary chat")
     assert projects.session_args(str(tmp_path), "Be brief.") == ["--append-system-prompt", "Be brief."]
+
+
+def test_codex_is_left_nothing_on_this_computer(tmp_path):
+    (tmp_path / "config.toml").write_text('model = "x"\n[mcp_servers.node_repl]\ncommand = "node"\n[mcp_servers.other]\nurl = "http://x"\n[mcp_servers.other.env]\nA = "1"\n', "utf-8")
+    a = codex.plain({"CODEX_HOME": str(tmp_path)})
+    off = {y for x, y in zip(a, a[1:]) if x == "--disable"}
+    assert {"shell_tool", "unified_exec", "view_image", "plugins", "apps", "computer_use"} <= off
+    assert [y for x, y in zip(a, a[1:]) if x == "-c"] == ["mcp_servers.node_repl.enabled=false", "mcp_servers.other.enabled=false"]
+    (tmp_path / "config.toml").write_text("[broken", "utf-8")
+    with pytest.raises(ValueError):                                 # not knowing what to turn off must not pass for nothing to turn off
+        codex.plain({"CODEX_HOME": str(tmp_path)})
+    assert "-c" not in codex.plain({"CODEX_HOME": str(tmp_path / "none")})
+
+
+@pytest.mark.parametrize("mode", ["manual", "acceptEdits", "auto"])
+def test_codex_is_told_no_without_asking_the_user(mode):
+    b = codex.Codex({"model": "", "effort": "", "mode": mode, "plain": True, "tools": [], "cwd": PLAIN})
+    said = []
+    b.put, b.ask = said.append, lambda *a: pytest.fail("the user was asked")
+    assert b.allowed() == ("untrusted", "user", "read-only")
+    for k in ("commandExecution", "fileChange"):
+        b.asked(1, f"item/{k}/requestApproval", {"threadId": "t", "itemId": "i", "command": "dir"})
+        assert said.pop() == {"id": 1, "result": {"decision": "decline"}}
+    b.asked(2, "item/permissions/requestApproval", {"threadId": "t", "permissions": {"fileSystem": {"read": ["C:/"]}}})
+    assert said.pop() == {"id": 2, "result": {"permissions": {}, "scope": "turn"}}
