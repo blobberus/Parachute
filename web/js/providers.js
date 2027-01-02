@@ -43,14 +43,16 @@ const setup = () => openPage('settings', 'accounts');
 /** Has another provider answer from the next message on. While a reply is being written it waits for its end. */
 export const turnTo = (r, p, to = {}) => all()[p]?.ready ? change(r, { provider: p, ...to }) : setup();
 
-export const providerItems = r => [...Object.keys(all()).map(p => ({ label: nameOf(p), hint: all()[p].ready ? modelsOf(p).find(m => m.value === usual(p).model)?.displayName.replace(' (recommended)', '') : 'sign in first', on: p === providerOf(r), run: () => turnTo(r, p) })),
+/** Gemini cannot be kept away from files, so it does not answer in a chat without a folder. */
+const fits = (r, p) => !r.plain || p !== 'gemini';
+export const providerItems = r => [...Object.keys(all()).filter(p => fits(r, p)).map(p => ({ label: nameOf(p), hint: all()[p].ready ? modelsOf(p).find(m => m.value === usual(p).model)?.displayName.replace(' (recommended)', '') : 'sign in first', on: p === providerOf(r), run: () => turnTo(r, p) })),
   S.providers && null, S.providers && { label: 'At a usage limit, go on with', hint: r.fallback ? wayName(r.fallback, r) : 'nothing set', run: () => pickWay(r) }].filter(x => x !== undefined);
 /** Ctrl+M: the default model of the next provider, for this chat. */
 export const nextProvider = guard(async r => {
   if (!r) return toast('Open a chat first.');
   if (!S.providers) return toast('Restart Parachute to use other providers.');
-  const list = ready(), now = r.then?.provider || providerOf(r);
-  if (list.length < 2) return toast('Only Claude is signed in. Add ChatGPT or Gemini under Settings, Accounts.');
+  const list = ready().filter(p => fits(r, p)), now = r.then?.provider || providerOf(r);
+  if (list.length < 2) return toast(r.plain && ready().length > 1 ? 'Of those signed in, only Claude can answer in a chat without a folder.' : 'Only Claude is signed in. Add ChatGPT or Gemini under Settings, Accounts.');
   const p = list[(list.indexOf(now) + 1) % list.length]; await change(r, { provider: p, ...usual(p) });
 });
 /** Ctrl+S in a chat of another provider: its next account. */
@@ -69,7 +71,7 @@ export const left = k => (S.limits[k]?.limits || []).slice(0, 2).map(l => `${l.n
 /** Every other place this chat could go on, the least used first: other providers before other Claude accounts. */
 function ways(r) {
   const used = k => Math.max(0, ...(S.limits[k]?.limits || []).map(l => l.used)), out = [];
-  for (const p of ready()) if (p !== 'claude') for (const x of logins(p)) { const k = `${p}:${x.id}`; if (k !== laneOf(r) && (S.limits[k] || x === logins(p)[0])) out.push({ to: { ...(p !== r.provider && { provider: p }), login: x.id }, k }); }
+  for (const p of ready()) if (p !== 'claude' && fits(r, p)) for (const x of logins(p)) { const k = `${p}:${x.id}`; if (k !== laneOf(r) && (S.limits[k] || x === logins(p)[0])) out.push({ to: { ...(p !== r.provider && { provider: p }), login: x.id }, k }); }
   for (const a of S.settings.accounts) if (a.id !== laneOf(r)) out.push({ to: { ...(!isClaude(r) && { provider: 'claude' }), ...(a.id !== r.account && { account: a.id }) }, k: a.id });
   return out.filter(x => Object.keys(x.to).length).sort((a, b) => used(a.k) - used(b.k)).map(x => ({ ...x, name: x.k.includes(':') ? logins(x.k.split(':')[0]).length > 1 ? laneName(x.k) : nameOf(x.k.split(':')[0]) : S.settings.accounts.length > 1 ? 'Claude: ' + laneName(x.k) : 'Claude' }));
 }
