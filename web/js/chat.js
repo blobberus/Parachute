@@ -171,6 +171,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   function drawPaths() { put(fbox, paths.map(f => h('span.ref', { title: f.path || 'Uploading' }, h('span', '📎 ' + f.name + (f.path ? '' : ` ${f.pct || 0}%`)), h('button', { 'aria-label': 'Remove file', onclick: () => { f.xhr?.abort(); paths = paths.filter(x => x !== f); drawPaths(); } }, '×')))); draw(); }
   /** Copies a file from this device to the computer the chat runs on, showing how far it has got. */
   function upload(file) {
+    if (row().plain && !isClaude(row())) return toast(`${nameOf(row().provider)} cannot open files in a chat without a folder. Paste the text, or switch this chat to Claude.`, true);
     const f = addPath({ name: file.name, path: '', pct: 0 }), x = f.xhr = new XMLHttpRequest();
     x.open('POST', `${via}/api/upload?` + q({ name: file.name }));
     x.upload.onprogress = e => { if (e.lengthComputable) { f.pct = Math.floor(e.loaded / e.total * 100); drawPaths(); } };
