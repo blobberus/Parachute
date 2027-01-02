@@ -83,7 +83,7 @@ class Limits:
     async def compact_at(self):
         """Tokens at which Claude Code compacts a chat on the default model by itself, 0 when it never does. It is asked once a run."""
         aid = self.mgr.account
-        k = aid, self.mgr.db.get("model", aid)
+        k = aid, self.mgr.db.get("model")
         flags = ("--model", k[1]) if k[1] and k[1] != "default" else ()
         if k not in self.compacts:
             r = (await ask(self.mgr.claude, self.mgr.account_dir(aid), "initialize", "get_context_usage", flags=flags))["get_context_usage"]
