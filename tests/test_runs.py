@@ -84,6 +84,8 @@ def test_red_team(m):
         b = await until(r, "review", "paused")
         assert b["state"] == "review", b["why"]
         assert [a["name"] for a in b["agents"].values()] == ["Overseer"]              # nothing else starts before the user agrees
+        v = r.view()                                                                  # the map draws who is still to come from these
+        assert [s["name"] for s in v["plan"]["sides"]] == ["Attack", "Defence"] and v["cast"]["Jury"] and v["base"]["provider"] and v["options"]["jury"] == "fresh"
         await m.runs.act(r.id, {"do": "start", "plan": {"sides": [{"goal": "BREAK-IT harder"}, {}]}, "options": {"rounds": 3}})
         b = await until(r, "done", "paused")
         assert b["state"] == "done", b["why"]

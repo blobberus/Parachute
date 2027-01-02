@@ -32,7 +32,7 @@ Or point an agent at this repository and ask it to follow [.update](.update), wh
 - **At a usage limit.** Messages wait where you can still change them. Continue with another provider or account in one click, by typing "switch to ChatGPT and go on", or set that ahead for a chat.
 - **Parallel chats.** Right-click any chat, or expand a highlight, to carry on in a second chat beside it.
 - **Agents.** Send several to work at once, watch them on a live map, see plans, built work and reviews pass between them, read each report, and stop one.
-- **Red team.** `/redteam` and a question: two agents argue it from opposite sides, each with its own way to prove its point, and a jury of fresh agents rules on every claim.
+- **Red team.** `/redteam` and a question: two agents argue it from opposite sides, each with its own way to prove its point, and a jury of fresh agents rules on every claim. A live map in the chat opens the whole argument as a graph: both sides, their claims, the jury and the verdict. Click a claim to read its evidence.
 - **Swarm.** `/swarm` and a task: several agents each build it in a private copy, Parachute runs your checks, others review and compare, and you put the best version in your folder or keep it as a branch. You see and change the plan before either one starts. Claude may offer one when a task calls for it, and asks first.
 - **Quick menus.** `/model`, `/effort`, `/usage`, `/agents` and more, from the keyboard or the mouse.
 - **Chats without a folder.** An ordinary chat with the web and what you attach. It cannot see, change or run anything on the computer.

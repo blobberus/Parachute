@@ -99,7 +99,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     const cwd = row().cwd || '';
     if (ev.t === 'unsent') { refused.add(ev.of); typed.get(ev.of)?.remove(); return null; }
     if (ev.t === 'user' && refused.has(ev.seq)) return null;
-    if (ev.t === 'run') return runCard(ev);
+    if (ev.t === 'run') return runCard(ev, away);
     if (ev.t === 'turned') return h('p.msg.notice.turned', ev.text);
     if (ev.t === 'user' && !ev.ahead) makes.forget();
     if (ev.t === 'user') { const n = h('article.msg.user', h('span.prompt', '❯'), h('div', ev.refs?.map(r => h('small.ref', { title: r.text }, '↩ ' + r.label)), words(h('span.ut'), ev.text), pics(ev.images, 'Picture you sent'), ev.ahead ? h('small.muted.ahead', 'sent during a reply') : null, ev.by ? h('small.muted.ahead', 'sent by ' + ev.by) : null), away ? null : replyB(ev.text, 'my message')); typed.set(ev.seq, n); return n; }
