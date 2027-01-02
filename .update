@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 109. Wide tables and formulas scroll sideways on a phone (2027-01-01)
+On a phone or tablet a table keeps its columns readable and is pulled sideways, in chats, documents and Word files. So are lines with a wide formula, and an equation's number no longer lies over it. A pull that starts at the right edge on such a thing scrolls it instead of changing window. Reload the page; no restart is needed.
+- Files: `web/css/app.css`, `web/js/util.js`, `web/js/touch.js`, `web/js/viewer.js`
+- Check: `export function roomy` in `web/js/util.js`
+- Commits: `436bbd2`
+
 ### 108. No "Delete several" in a chat's menu (2027-01-01)
 The menu of a chat ends with Delete. Picking several chats starts from the bin at the top of the sidebar or with Space X, as before. Reload the page; no restart is needed.
 - Files: `web/js/chat.js`, `web/js/clean.js`
