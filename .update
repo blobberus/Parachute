@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 121. Ask about high usage before a red team starts (2027-01-02)
+At approval, Parachute checks the accounts for the overseer, both sides and any fresh jury. At 90% or more it asks whether to change models, start anyway or cancel the start. Reload the page to use it.
+- Files: `web/js/runs.js`, `web/js/runpanel.js`, `tests/test_run_panel.py`
+- Check: `confirmUsage` in `web/js/runs.js`
+- Commit: `d3a1265`
+
 ### 120. Keep the full red team prompt in chat (2027-01-02)
 New user-started red teams show the full request above the plan alongside earlier chat messages, even after a reload. Restart Parachute when sessions are finished and reload connected pages.
 - Files: `server/runs.py`, `web/js/runpanel.js`, `tests/test_run_panel.py`
