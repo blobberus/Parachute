@@ -70,6 +70,12 @@ two computers run the same app with their own settings. The user signs in and ch
 Each entry: what it does, the files, a **Check** (a name to search for in those files) and the commits, oldest first.
 `git show <commit>` gives the exact change. Styles are in `web/css/app.css`, icons and shared helpers in `web/js/util.js`.
 
+### 120. Keep the full red team prompt in chat (2027-01-02)
+New user-started red teams show the full request above the plan alongside earlier chat messages, even after a reload. Restart Parachute when sessions are finished and reload connected pages.
+- Files: `server/runs.py`, `web/js/runpanel.js`, `tests/test_run_panel.py`
+- Check: `ev.prompt` in `web/js/runpanel.js`
+- Commit: `a475c9c`
+
 ### 119. Red teams and swarms happen in the chat that asked for them (2027-01-01)
 The plan used to open in a tab of its own, so a run that waited for approval looked as if nothing had happened. Now a panel in the chat says "Ready to start — awaiting your approval", shows the plan with **Start investigation**, **Edit plan** and **Cancel**, then follows each agent and claim, and ends with the verdict, its evidence, the disagreements and what is uncertain. It tells working, waiting, paused, stalled, failed, cancelled and completed apart and offers what fits: pause, resume, retry, stop. A line above the message box leads back to it when it is scrolled away, the sidebar marks chats whose plan waits, and a notice says when one is ready. Runs from before are there too. The large view is still in the panel's menu. Agents' prompts are folded and their JSON is shown as text. Reload the window after updating; restart Parachute to also edit a plan without starting it, and for the sidebar mark and the stalled sign.
 - Files: `server/runs.py`, `server/app.py`, `server/sessions.py`, `web/js/runpanel.js`, `web/js/told.js`, `web/js/runs.js`, `web/js/chat.js`, `web/js/asks.js`, `web/js/explorer.js`, `web/js/notify.js`, `web/js/remote.js`, `web/js/slash.js`, `web/index.html`, `web/css/app.css`, `tests/fake_app.py`, `tests/fake_provider.py`, `tests/test_run_panel.py`, `tests/test_runs.py`, `README.md`, `CLAUDE.md`
