@@ -7,7 +7,9 @@ program, `acp.py` to Google's.
 """
 import asyncio
 import json
+import os
 import re
+import shlex
 import uuid
 
 from .config import NO_WINDOW, child_env
@@ -21,6 +23,65 @@ def command(line):
     if not m:
         return "Bash", line or ""
     return "PowerShell" if m[1].lower() in ("powershell", "pwsh") else "Bash", m[3].replace("''", "'") if m[2] == "'" else m[3]
+
+
+LOOK = set("get-content gc cat type get-childitem gci ls dir get-item gi select-string sls select-object select measure-object measure sort-object test-path get-location pwd rg git".split())
+GIT = {"diff", "log", "show", "status", "blame", "grep", "ls-files"}
+RUNS = {"git": ("--output", "--output-directory", "--ext-diff", "--textconv", "--open-files-in-pager"), "rg": ("--pre", "--pre-glob", "--hostname-bin")}       # options that write a file or start a program
+SHELL = re.compile(r'([a-z]:\\(windows|program files)\\.*\\)?(powershell|pwsh)(\.exe)?', re.I)
+TYPED = re.compile(r"""(?P<space>[ \t]+)|(?P<next>[;|]|\r?\n)|'(?P<one>(?:[^'\r\n]|'')*)'|"(?P<two>[^"`$\r\n]*)"|(?P<bare>[^\s;|'"`$(){}<>&@%^#]+)""")
+
+
+def looks(line, cwd):
+    """Whether a command as a provider reports it only reads files within `cwd`. What is not clearly that is not."""
+    try:
+        shell, *flags, run, text = shlex.split(line or "")       # Codex joins the words the way a Unix shell would read them
+    except ValueError:
+        return False
+    if not SHELL.fullmatch(shell) or ".." in shell or run.lower() != "-command" or {f.lower() for f in flags} - {"-noprofile", "-nologo", "-noninteractive"} or re.search(r'[\u2018-\u201f\u2028\u2029\x85\xa0]', text):       # PowerShell takes curly quotes for quotes
+        return False
+    steps, at, glued = [[]], 0, False
+    while at < len(text):
+        m = TYPED.match(text, at)
+        if not m:
+            return False
+        at, kind = m.end(), m.lastgroup
+        if kind == "next":
+            steps.append([])
+        elif kind != "space":
+            word = m[kind].replace("''", "'") if kind == "one" else m[kind]
+            steps[-1][-1:] = [steps[-1][-1] + word] if glued else [*steps[-1][-1:], word]
+        glued = kind not in ("next", "space")
+    return any(steps) and all(_looks(s, cwd) for s in steps if s)
+
+
+def _looks(words, cwd):
+    what, args = words[0].lower(), words[1:]
+    if what not in LOOK or what == "git" and (not args or args[0] not in GIT):
+        return False
+    for before, w in zip(words, args):
+        if w.startswith("-"):
+            flag = w.split("=")[0]
+            if any(bad.startswith(flag) for bad in RUNS.get(what, ()) if len(flag) > 2) or what == "git" and not w.startswith("--") and "O" in w:
+                return False
+            if what in ("gc", "cat", "type", "get-content") and w.lower().startswith("-w"):       # -Wait never ends
+                return False
+            if "=" not in w and ":" not in w:
+                continue
+            w = re.split("[=:]", w, maxsplit=1)[1]
+        elif before.lower() == "-pattern":
+            continue
+        for p in w.split(","):
+            if p.startswith("~") or ".." in re.split(r"[\\/]", p) or what not in ("git", "rg") and re.match(r"\w{2,}:", p):       # env:, HKLM: and the like
+                return False
+            if (re.match(r"[A-Za-z]:|[\\/]", p) or p.startswith(":")) and not under(p, cwd):
+                return False
+    return True
+
+
+def under(p, cwd):
+    p, root = (os.path.normcase(os.path.abspath(x)) for x in (p, cwd))
+    return p == root or p.startswith(root.rstrip("\\/") + os.sep)
 
 
 def edit(diff):

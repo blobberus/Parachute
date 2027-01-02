@@ -323,6 +323,8 @@ class Gemini(Bridge):
         u = p["toolCall"]
         i = {**self.items.get(u["toolCallId"], {}), **{a: b for a, b in u.items() if b is not None}}
         name, inp = self.shown(i)
+        if self.o.get("reads"):                     # an agent of a run that only reads
+            return self.answer(its, "permission", p, {"behavior": "allow"} if name in ("Read", "Search") else {})
         always = any(o["kind"] == "allow_always" for o in p["options"])
         self.ask(its, "permission", p, name, inp, "", [{"type": "addRules", "rules": [{"toolName": name}]}] if always else [])
 

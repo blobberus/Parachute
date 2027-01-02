@@ -11,7 +11,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from .bridge import Bridge, command, edit
+from .bridge import Bridge, command, edit, looks, under
 
 NAME = "ChatGPT"
 CLIENT = {"clientInfo": {"name": "parachute", "title": "Parachute", "version": "1"}, "capabilities": {"experimentalApi": True, "requestAttestation": False}}
@@ -24,6 +24,10 @@ LEAN = ("--disable", "plugins", "--disable", "apps")           # about 4,000 tok
 
 # What could reach files or programs, for a chat without a folder. Editing files has no switch: the sandbox is read-only then, and `asked` says no.
 LOCAL = ("shell_tool", "unified_exec", "view_image", "apps", "plugins", "browser_use", "browser_use_external", "in_app_browser", "computer_use")
+
+# For an agent of a run that only reads. Codex asks about every command where Windows has no sandbox for it, and `asked` answers by `looks`, not the user.
+# Policy "never" would not do: there it turns down every command, reading too.
+READS = """You can read here, not change anything. Only plain reading commands within your folder run, without variables, brackets or scripts. For example: Get-Content -LiteralPath a.py; Get-ChildItem -Recurse; Select-String -Path a.py -Pattern 'x'; rg 'x'; git diff HEAD. Anything else is declined: then use a simpler command, and never answer without having read what you needed."""
 
 
 def plain(env):
@@ -86,7 +90,7 @@ class Codex(Bridge):
             await self.call("skills/extraRoots/set", {"extraRoots": self.o["skills"]})
         policy, reviewer, box = self.allowed()
         start = {"model": self.model or None, "cwd": self.o["cwd"], "approvalPolicy": policy, "approvalsReviewer": reviewer, "sandbox": box,
-                 "developerInstructions": self.o.get("rules") or None, "config": {"project_doc_fallback_filenames": ["CLAUDE.md"]}}
+                 "developerInstructions": "\n\n".join(x for x in (self.o.get("rules"), READS if self.o.get("reads") else "") if x) or None, "config": {"project_doc_fallback_filenames": ["CLAUDE.md"]}}
         if self.thread:
             try:
                 await self.call("thread/resume", {"threadId": self.thread, "excludeTurns": True, **start})
@@ -100,7 +104,7 @@ class Codex(Bridge):
         return {}
 
     def allowed(self):
-        return MODES["manual" if self.o.get("plain") else self.mode]         # "auto" would let its own reviewer say yes
+        return MODES["manual" if self.o.get("plain") or self.o.get("reads") else self.mode]         # "auto" would let its own reviewer say yes
 
     async def learn(self):
         try:
@@ -303,7 +307,10 @@ class Codex(Bridge):
             if p["tool"] in {t["name"] for t in self.o["tools"]}:
                 return self.own(its, p["tool"], p["arguments"] or {})
             return self.put({"id": its, "result": {"contentItems": [{"type": "inputText", "text": "There is no such tool."}], "success": False}})
-        if self.o.get("plain") and k in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval"):
+        if self.o.get("reads") and k == "item/commandExecution/requestApproval" and looks(p.get("command"), self.o["cwd"]) \
+                and under(p.get("cwd") or self.o["cwd"], self.o["cwd"]) and not p.get("networkApprovalContext") and not p.get("additionalPermissions"):
+            return self.put({"id": its, "result": {"decision": "accept"}})
+        if (self.o.get("plain") or self.o.get("reads")) and k in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval"):
             return self.put({"id": its, "result": {"permissions": {}, "scope": "turn"} if "permissions" in k else {"decision": "decline"}})
         if k == "item/commandExecution/requestApproval":
             name, cmd = command(p.get("command"))
