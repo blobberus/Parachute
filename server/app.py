@@ -406,7 +406,8 @@ async def new_session(req):
     cwd = files.norm(b["cwd"])
     if not cwd.is_dir():
         raise ValueError(f"Folder not found: {cwd}")
-    remember_folder(m.db, str(cwd))
+    if not projects.is_plain(cwd):
+        remember_folder(m.db, str(cwd))
     opts = {k: b[k] for k in ("provider", "login", "model", "effort", "mode", "lean", "reach") if k in b}
     return json_out(m.create(cwd, b.get("account") or "", **opts))
 

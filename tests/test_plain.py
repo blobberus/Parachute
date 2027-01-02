@@ -95,3 +95,6 @@ def test_pages_know_where_it_runs_and_which_chats_are_such(api, tmp_path):
     assert plain == PLAIN
     a, b = (api("POST", "/api/sessions", {"cwd": str(x)}).json for x in (plain, tmp_path))
     assert a["plain"] is True and b["plain"] is False
+    assert api("GET", "/api/boot").json["settings"]["recent_folders"][0] == str(tmp_path)
+    api("POST", "/api/sessions", {"cwd": plain})
+    assert plain not in api("GET", "/api/boot").json["settings"]["recent_folders"]
