@@ -96,7 +96,8 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Red teams and swarms (`/redteam`, `/swarm`): the steps, who takes part, the monitor, the budget, Claude's offer of one | `server/runs.py` (`red`, `swarm`, `Run.ask`, `Runs`, `suggest`), `web/js/runpanel.js` (`chatRuns`, the panel in the chat and the line above the message box), `web/js/runs.js` (`monitor`, which the panel and the tab share, `phase` what state it shows, `drawRed` and `drawMap` the maps, `seats` who is still to come, `gate` the plan); what each agent is told and how its answer is read: `server/briefs.py`; prompts folded and JSON shown as text in the agents' chats: `web/js/told.js` |
 | The private copies a run works in, applying a version or keeping it as a branch | `server/copies.py` |
 | What an agent that only reads may run | `TOOLS` and `fence` in `runs.py` for Claude, `looks` in `bridge.py` for ChatGPT, `asked` in `acp.py` for Gemini |
-| `/model`, `/effort`, `/usage` and other menus | `web/js/slash.js` |
+| `/model`, `/effort`, `/usage` and other menus, their order | `web/js/slash.js` |
+| `/commands`, the list of them | `on('commands')` in `web/js/help.js` |
 | Plan limits | `server/limits.py` (`soon` answers at once, `tell` sends what was read since), `providers.py` for the others, `tidy` in `store.js`, `usebox` in `explorer.js` (minimizes to `topLimit` in `providers.js`; other accounts show only while several providers are at work: `alongside` in `providers.js`), `meter`, `limitsOf` and `setPace` (the even-pace mark) in `panels.js` |
 | App icon, Start Menu shortcut | `tools/icons.py`, `server/shortcut.py`; the logo inside the app is `logo` in `util.js` and follows the theme |
 | Parallel chats | `Manager.parallel`, `snapshot`, `seed` in `sessions.py`; `parallel`, `chatMenu` in `chat.js`; the card in `ask.js` |
@@ -135,7 +136,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 - **An effect:** a line in `FX` in `theme.js` and a `.fx-name` rule in `app.css`.
 - **Something Claude can open:** a name in `OPENS` in `window.py`, any checks in `call`, and an entry in `DO` in `remote.js`.
 - **A leader key:** the list in `palette.js`. It then works as Space then key, Alt with key, and alone on the start screen.
-- **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once. Names here hide the CLI's own.
+- **A slash menu:** an entry in `COMMANDS` in `slash.js`. `items` makes a menu, `run` acts at once, `when` and `none` say where it does not work and why. `/commands` and Ctrl+H list it by themselves. Names here hide the CLI's own.
 - **A skill in the picked list:** `catalog.json`. `starter: true` puts it in the one-click set.
 - **A kind of thing agents send:** a line in `KINDS` in `agents.js` (name, 12 by 12 shape, what is in it), a colour `.s-name` in `app.css`, and when it applies in `kind` in `agents.py`.
 - **A kind of run:** a coroutine beside `red` and `swarm` in `runs.py`, in `KINDS` and `DEFAULTS`, made of `ask` (an agent, once for each key) and `once` (anything else, once), its texts in `briefs.py`, and its name in `NAMES` in `runs.js`.

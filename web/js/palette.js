@@ -15,7 +15,7 @@ import { far, openFar, useDevice, deviceMenu, HOME } from './devices.js';
 import { help } from './help.js';
 import { FX, PATTERNS, pick, parse } from './theme.js';
 
-const slashIn = t => currentSession() ? emit('slash', t) : toast('Open a chat first.');
+export const slashIn = t => currentSession() ? emit('slash', t) : toast('Open a chat first.');
 const cwd = () => folder || S.home;
 export const COMMANDS = [
   ['f', 'Find a file', () => palette()], ['/', 'Search text in files', () => palette('>')], ['n', 'New chat', () => newChat()], ['N', 'New chat without a folder', () => plainChat()], ['p', 'Continue an earlier conversation', past], ['t', 'Terminal', () => newTerm(cwd())], ['w', 'Web page beside this one', () => newWeb('side')], ['m', 'Model of this chat', () => slashIn('/model ')], ['r', 'Effort of this chat', () => slashIn('/effort ')], ['b', 'Parallel chat from this one', () => { const s = currentSession(); return s ? parallel(s.id) : toast('Open a chat first.'); }], ['A', 'Agents of this chat', () => { const s = currentSession(); s ? openAgents(s.id) : toast('Open a chat first.'); }], ['g', 'Git and GitHub', () => openGit(cwd())],

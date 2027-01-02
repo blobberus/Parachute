@@ -658,6 +658,39 @@ def test_agent_map_shows_function_working_on_short_summaries_and_asks_orchestrat
     rask.locator(".md", has_text="RUN-ORCHESTRATOR").wait_for()
 
 
+def test_slash_menu_and_the_list_of_commands(app, page):
+    sid = app.chat()
+    g = page(sid, phone=True)
+    box, names = g.locator(".composer textarea"), ".suggest button span"
+    box.fill("/")
+    g.locator(names).first.wait_for()
+    seen = g.evaluate("() => { const m = document.querySelector('.suggest').getBoundingClientRect(); return [...document.querySelectorAll('.suggest button')].filter(b => b.getBoundingClientRect().bottom <= m.bottom + 1).map(b => b.firstChild.textContent); }")
+    assert {"/redteam", "/swarm", "/commands"} <= set(seen)
+    box.fill("/commands")
+    g.locator(".send").click()
+    sheet = g.locator("dialog.help")
+    sheet.get_by_text("/redteam", exact=True).wait_for()
+    assert sheet.locator("kbd").all_inner_texts() == g.evaluate("async () => Object.keys((await import('/js/slash.js')).COMMANDS).map(k => '/' + k)")
+    assert "nothing to recover" in sheet.locator(".hrow", has_text="/recover").last.inner_text()
+    sheet.get_by_text("/swarm", exact=True).click()
+    sheet.wait_for(state="detached")
+    assert box.input_value() == "/swarm "
+
+
+def test_a_chat_without_a_folder_says_why_a_command_is_missing(app, page):
+    sid = app("POST", "/api/sessions", {"cwd": app("GET", "/api/boot")["plain"]})["id"]
+    g = page(sid)
+    box, names = g.locator(".composer textarea"), g.locator(".suggest button span")
+    box.fill("/")
+    names.first.wait_for()
+    assert "/redteam" not in names.all_inner_texts() and "/commands" in names.all_inner_texts()
+    box.fill("/redteam")
+    g.locator(".suggest").get_by_text("A chat without a folder").wait_for()
+    box.press("Enter")
+    g.locator("#toasts, .toast").get_by_text("A chat without a folder").first.wait_for()
+    assert box.input_value() == "/redteam"
+
+
 @pytest.mark.parametrize("phone", [False, True])
 def test_the_folder_picker_has_a_button_for_no_folder(app, page, phone):
     g = page(app.chat(), phone=phone)
