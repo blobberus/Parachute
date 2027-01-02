@@ -7,7 +7,7 @@ import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
 import { newWeb } from './web.js';
-import { laneOf, laneName, planName, left, alongside } from './providers.js';
+import { laneOf, laneName, planName, left, alongside, limitedUntil } from './providers.js';
 import { picking, pickBar, pickRow, pickGroup, pickChats, stopPicking, drawPicks } from './clean.js';
 import { farList } from './devices.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
@@ -137,20 +137,37 @@ export function mount() {
 function views() { const b = (on, name) => h('button', { class: on ? '' : 'on', onclick: e => { document.body.classList.toggle('show-files', on); for (const x of e.currentTarget.parentElement.children) x.classList.toggle('on', x === e.currentTarget); } }, name); return h('div.seg.views', b(false, 'Chats'), b(true, 'Files')); }
 let tm, late = false, cq = 0;
 const folded = new Set(JSON.parse(localStorage.getItem(kept('folded')) || '[]')), keepFolds = () => localStorage.setItem(kept('folded'), JSON.stringify([...folded].slice(-300)));
-/** The mark left of a chat: at work, a hollow circle when it asks something, a full one when it replied and nobody has looked yet. */
-export const mark = s => s.status === 'waiting' ? h('span.st.asks', { title: 'Needs your answer', role: 'img', 'aria-label': 'Needs your answer' }) : s.status && s.status !== 'idle' ? h('span.st', h('span.spin'))
-  : s.unseen ? h('span.st.new', { title: 'Has replied', role: 'img', 'aria-label': 'Has replied' }) : h('span.st');
+let resetTimer, nextReset = Infinity;
+function dot(kind, title) {
+  return h('span.st.' + kind, { title, role: 'img', 'aria-label': title });
+}
+export const mark = s => {
+  if (s.status === 'waiting') return dot('asks', 'Needs your answer');
+  if (s.status && s.status !== 'idle') return h('span.st', h('span.spin'));
+  const until = limitedUntil(s);
+  if (until) {
+    if (until < nextReset) {
+      clearTimeout(resetTimer);
+      nextReset = until;
+      resetTimer = setTimeout(drawChats, Math.min(2147483647, until - Date.now() + 1));
+    }
+    return s.autocontinue ? dot('limited.auto', 'Usage limit reached. Autocontinue is on') : dot('limited', 'Usage limit reached');
+  }
+  return s.unseen ? dot('new', 'Has replied') : h('span.st');
+};
 /** One group of the sidebar: an arrow that folds it, its name, and `add`, the button at the end. Folded, it still tells what its chats are doing.
     o: {title, open, menu, add}. Without `open` the name folds it too. */
 export function group(key, name, list, rows, o = {}) {
   const pick = picking(), shut = folded.has(key) && !pick, flip = () => { folded[shut ? 'delete' : 'add'](key); keepFolds(); drawChats(); }, some = f => shut && list.some(s => f(s.status, s));
+  const limited = shut && (list.find(s => !s.autocontinue && limitedUntil(s)) || list.find(limitedUntil));
   if (pick) return h('section', h('div.dirrow', h('button.dir', { title: 'Select or clear all of these', onclick: () => pickGroup(list) }, name)), rows());
   return h('section', h('div.dirrow', { oncontextmenu: o.menu && (e => { e.preventDefault(); menu(e, o.menu()); }) },
     h('button.gfold', { 'aria-expanded': String(!shut), 'aria-label': `${shut ? 'Show' : 'Fold'} ${name}`, title: shut ? 'Show' : 'Fold', data: { fold: key }, onclick: flip }, shut ? '▸' : '▾'),
     h('button.dir', { title: o.title || '', onclick: o.open || flip }, name),
-    some(s => s === 'waiting') ? h('small.asks', 'needs you') : some(s => s && s !== 'idle') ? h('span.spin', { title: 'Working' }) : some((_, s) => s.unseen) ? mark({ unseen: 1 }) : shut && list.length ? h('small.muted', String(list.length)) : null, o.add), shut ? null : rows());
+    some(s => s === 'waiting') ? h('small.asks', 'needs you') : some(s => s && s !== 'idle') ? h('span.spin', { title: 'Working' }) : limited ? mark(limited) : some((_, s) => s.unseen) ? mark({ unseen: 1 }) : shut && list.length ? h('small.muted', String(list.length)) : null, o.add), shut ? null : rows());
 }
 function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() => {
+  clearTimeout(resetTimer); nextReset = Infinity;
   const at = chats.contains(document.activeElement) && document.activeElement.dataset.fold, back = () => at && chats.querySelector(`[data-fold="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
   if (S.device) { drawPicks([]); put(chats, farList(closeSide)); return back(); }
   const act = L.activeTab(), by = new Map(), all = myChats().sort((a, b) => b.updated - a.updated), pins = all.filter(s => s.pinned);

@@ -21,7 +21,7 @@ from .phone import SERVE_PORT
 
 routes = web.RouteTableDef()
 ROW = ("id", "title", "cwd", "model", "effort", "created", "updated", "status", "agents", "context", "window",
-       "totals", "pinned", "started", "plain")
+       "totals", "pinned", "started", "plain", "limit_until", "autocontinue")
 HOLD = 25                                        # seconds a question for news stays open
 HOST = re.compile(r"(https?://(?:[a-z0-9-]+\.)+ts\.net(?::\d+)?)(?:/connect#([\w-]{20,60}))?/?", re.I)     # only a tailnet
 LINK = "On the other computer, open Settings, Devices, press “Let a computer look at this one” and paste the link it shows."
