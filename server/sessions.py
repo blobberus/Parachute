@@ -1221,7 +1221,7 @@ class Manager:
         asyncio.get_running_loop().run_in_executor(None, discard, [p for p in found if p.exists()])     # the message does not wait for it
 
     def saw(self, sids, account=""):
-        """Chats that are being looked at: their replies are no longer new."""
+        """Chats that are being looked at: their replies are no longer new. One marked as unread by hand (2) stays so until it is opened."""
         for sid in sids:
             if account in ("", self.owner(sid)) and self.db.one("select 1 x from sessions where id=? and unseen=1", sid):
                 self.db.update(sid, unseen=0)
@@ -1293,7 +1293,7 @@ class Manager:
         if kind == "done" and (self.db.one("select run from sessions where id=?", sid) or {}).get("run"):
             return                                                   # an agent of a run: the run itself says when it is done
         if kind == "done" and not self.hub.looking(sid):
-            self.db.update(sid, unseen=1)
+            self.db.run("update sessions set unseen=1 where id=? and unseen=0", sid)
         self.notifier.tell(sid, kind, text)
 
     async def carry_on(self):

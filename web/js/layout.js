@@ -47,7 +47,7 @@ export function open(tab, where = 'here') {
   } else if (where === 'right') p = split('row', p); else if (where === 'down') p = split('col', p);
   if (empty && p.tabs.includes(empty)) { p.tabs.splice(p.tabs.indexOf(empty), 1, tab); views.get(empty.id)?.el.remove(); views.delete(empty.id); } else p.tabs.push(tab);
   p.cur = tab.id; active = p; render();
-  viewOf(tab.id)?.focus?.();
+  viewOf(tab.id)?.focus?.(); emit('opened', tab);
   return tab;
 }
 function split(dir, p) {
@@ -56,7 +56,7 @@ function split(dir, p) {
   else { const s = { dir, kids: [p, n], sizes: [.5, .5] }; if (up) up.kids[up.kids.indexOf(p)] = s; else root = s; }
   return n;
 }
-export function show(tid) { const p = paneOf(tid); if (!p) return; p.cur = tid; active = p; render(); viewOf(tid)?.focus?.(); }
+export function show(tid) { const p = paneOf(tid); if (!p) return; p.cur = tid; active = p; render(); viewOf(tid)?.focus?.(); emit('opened', activeTab()); }
 export async function close(tid) {
   const p = paneOf(tid), v = views.get(tid); if (!p) return;
   if (v?.api?.canClose && !await v.api.canClose()) return;

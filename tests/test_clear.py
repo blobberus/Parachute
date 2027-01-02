@@ -180,7 +180,18 @@ def test_replies_nobody_saw(chat):
         c.focus = False                                              # on screen, with nobody there
         await talk(chat, "three")
         assert unseen() == 1
+        m.db.update(chat.id, unseen=2)                               # marked by hand: being on screen or a new reply does not end it
+        m.saw([chat.id])
+        await talk(chat, "four")
+        assert unseen() == 2
     asyncio.run(run())
+
+
+def test_mark_as_unread(api, tmp_path):
+    sid = api("POST", "/api/sessions", {"cwd": str(tmp_path)}).json["id"]
+    assert api("PATCH", f"/api/sessions/{sid}", {"unread": True}).json["unseen"] == 2
+    assert api("PATCH", f"/api/sessions/{sid}", {"title": "x"}).json["unseen"] == 2
+    assert api("PATCH", f"/api/sessions/{sid}", {"unread": False}).json["unseen"] == 0
 
 
 def test_over_http(api, tmp_path):

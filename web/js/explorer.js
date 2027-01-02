@@ -144,6 +144,7 @@ function dot(kind, title) {
 export const mark = s => {
   if (s.status === 'waiting') return dot('asks', 'Needs your answer');
   if (s.status && s.status !== 'idle') return h('span.st', h('span.spin'));
+  if (s.unseen === 2) return dot('new', 'Marked as unread');
   const until = limitedUntil(s);
   if (until) {
     if (until < nextReset) {
@@ -164,7 +165,7 @@ export function group(key, name, list, rows, o = {}) {
   return h('section', h('div.dirrow', { oncontextmenu: o.menu && (e => { e.preventDefault(); menu(e, o.menu()); }) },
     h('button.gfold', { 'aria-expanded': String(!shut), 'aria-label': `${shut ? 'Show' : 'Fold'} ${name}`, title: shut ? 'Show' : 'Fold', data: { fold: key }, onclick: flip }, shut ? '▸' : '▾'),
     h('button.dir', { title: o.title || '', onclick: o.open || flip }, name),
-    some(s => s === 'waiting') ? h('small.asks', 'needs you') : some(s => s && s !== 'idle') ? h('span.spin', { title: 'Working' }) : limited ? mark(limited) : some((_, s) => s.unseen) ? mark({ unseen: 1 }) : shut && list.length ? h('small.muted', String(list.length)) : null, o.add), shut ? null : rows());
+    some(s => s === 'waiting') ? h('small.asks', 'needs you') : some(s => s && s !== 'idle') ? h('span.spin', { title: 'Working' }) : some((_, s) => s.unseen === 2) ? mark({ unseen: 2 }) : limited ? mark(limited) : some((_, s) => s.unseen) ? mark({ unseen: 1 }) : shut && list.length ? h('small.muted', String(list.length)) : null, o.add), shut ? null : rows());
 }
 function drawChats() { cancelAnimationFrame(cq); cq = requestAnimationFrame(() => {
   clearTimeout(resetTimer); nextReset = Infinity;

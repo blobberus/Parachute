@@ -422,6 +422,7 @@ export function chatMenu(s) {
   const tab = () => L.allTabs().find(t => t.kind === 'chat' && t.key === s.id);
   return [remote && { label: `Copy to ${HOME}`, hint: 'carry on from it there', run: () => copyHome(s) }, { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(s.id) },
     { label: s.pinned ? 'Unpin' : 'Pin to the top', run: () => api('sessions/' + s.id, { pinned: !s.pinned }, 'PATCH') },
+    { label: s.unseen ? 'Mark as read' : 'Mark as unread', run: async () => { const unread = !s.unseen, r = await api('sessions/' + s.id, { unread }, 'PATCH'); if (!!r.unseen !== unread) toast('Restart Parachute to mark chats.'); } },
     { label: 'Open beside', run: async () => { const t = tab(); if (t) L.beside(t.id); else L.open({ kind: 'chat', key: s.id, title: s.title }, 'side'); } }, !s.plain && { label: 'See its agents', run: () => openAgents(s.id) }, null,
     { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: s.title }], ok: 'Rename' }); if (x) await api('sessions/' + s.id, { title: x.t }, 'PATCH'); } },
     ...S.settings.accounts.filter(a => a.id !== s.account).slice(0, 4).map(a => ({ label: 'Move to ' + a.name, run: () => switchAccount(s.id, a) })),

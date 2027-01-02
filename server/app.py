@@ -481,6 +481,8 @@ async def edit_session(req):
         m.db.update(sid, title=b["title"].strip()[:120] or "Untitled")
     if "pinned" in b:
         m.db.update(sid, pinned=int(bool(b["pinned"])))
+    if "unread" in b:                                        # 2: marked by hand, which only opening the chat ends
+        m.db.update(sid, unseen=2 if b["unread"] else 0)
     if "autocontinue" in b:
         m.db.update(sid, autocontinue=int(bool(b["autocontinue"])))
     if "reach" in b:                                         # its process takes it over at the next message, see start()

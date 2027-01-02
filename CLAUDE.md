@@ -55,7 +55,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | At a usage limit: messages sent back to wait, going on elsewhere | `hold`, `cut`, `go_on`, `wish` in `sessions.py`; `waysOn` in `providers.js`, `drawQueue` in `chat.js` |
 | A device that switches accounts | `visit` in `server/phone.py`, `may_visit` in `app.py`, `accounts` in `providers.js` |
 | `/clear` and `/recover` | `Manager.clear`, `recover`, `forget_cleared` (deletes what was cleared at the next message) and `KEEP` in `sessions.py`; `clearing` in `slash.js`, `swapped` in `chat.js` |
-| The marks left of a chat: a full circle for a new reply, a hollow one for a question | `mark` in `explorer.js`; `unseen` is set by `Manager.tell` and ended by `saw` in `sessions.py` |
+| The marks left of a chat: a full circle for a new reply, a hollow one for a question | `mark` in `explorer.js`; `unseen` is set by `Manager.tell` and ended by `saw` in `sessions.py`. 2 is "Mark as unread" (`chatMenu`), ended by `opened` in `main.js` |
 | Autocontinue | `carry_on` in `sessions.py`, `.auto` in `chat.js` |
 | Drawer, swipes, holding a finger, the phone keyboard | `web/js/touch.js`, `#scrim` in `app.css` |
 | Phone header and open windows | `drawBar`, `windows` in `main.js` |

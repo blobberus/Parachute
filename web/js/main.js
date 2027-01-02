@@ -116,6 +116,7 @@ function drawStart(el) {
   drawEmpty(); place(); on('settings', () => { if (S.settings.account !== acct) { acct = S.settings.account; if (S.device) useDevice(); loadPeers(); } place(); }); on('device', place); on('rows', () => L.sweep(chatOk));
   on('peers', () => { for (const p of had) if (!S.peers.some(x => x.id === p)) { L.forget(acct + '~' + p); forgetSeen(p); } had = S.peers.map(p => p.id); drawStatus(); }); let had = S.peers.map(p => p.id);
   const onScreen = () => watch(L.seen().filter(t => t.kind === 'chat').map(t => t.key)); on('active', onScreen); onScreen();
+  on('opened', t => { if (t?.kind === 'chat' && S.sessions.get(t.key)?.unseen) api('sessions/' + t.key, { unread: false }, 'PATCH').catch(() => {}); });
   for (const c of ['rows', 'status', 'context', 'online', 'limits', 'settings', 'active', 'far', 'device']) on(c, drawStatus);
   on('folderchange', () => { branch = {}; getBranch(); drawEmpty(); drawStatus(); }); on('session', m => { if (m.ev.t === 'result' && !document.hidden) getBranch(); }); getBranch(); drawStatus(); checkSignIn(); addEventListener('focus', () => unsigned && checkSignIn()); on('active', () => unsigned && checkSignIn());
   // The window's own right-click menu is for text: pasting into a box, copying a selection.
