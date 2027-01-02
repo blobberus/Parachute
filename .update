@@ -78,6 +78,13 @@ the Stop button, which the Send button becomes while the message box is empty. R
 - Check: `It never stops Claude` in `web/js/help.js`
 - Commit: `88f1a3a`
 
+### 141. Alpha 0.7: Space s opens Settings (2027-01-02)
+`Space s` (or `Alt+S`) opens Settings, which was on `Space c`. Split down moves to `Space S`, with Shift. `Space c` does nothing now.
+Reload the page; no restart is needed.
+- Files: `web/js/palette.js`, `web/js/layout.js`
+- Check: `['s', 'Settings'` in `web/js/palette.js`
+- Commits: `c786ded`
+
 ### 140. Alpha 0.6: Settings for each local model, and graphics card support (2027-01-02)
 Settings, Local models has an **Edit** button beside each model. It opens what LM Studio offers for tuning: instructions, context length, longest
 reply, temperature, thinking, layers on the graphics card, chat memory, processor threads, sampling, stop words, chat format and more. Press a
