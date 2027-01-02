@@ -27,7 +27,10 @@ async def status(cwd):
         top = (await run(cwd, "git", "rev-parse", "--show-toplevel")).strip()
     except (RuntimeError, OSError):
         return {"repo": False}
-    raw = await run(cwd, "git", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
+    raw, branches, log = await asyncio.gather(                 # at once: starting Git is most of what each costs
+        run(cwd, "git", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"),
+        run(cwd, "git", "branch", "--format=%(refname:short)"),
+        run(cwd, "git", "log", "-30", "--format=%h%x1f%s%x1f%ar%x1f%an", ok=(0, 128)))
     r = {"repo": True, "root": os.path.normpath(top), "branch": "", "upstream": "", "ahead": 0, "behind": 0,
          "files": []}
     parts = iter(raw.split("\0"))
@@ -49,8 +52,7 @@ async def status(cwd):
         elif s.startswith("? "):
             r["files"].append({"path": s[2:], "x": ".", "y": "?"})
     r["files"] = r["files"][:2000]
-    r["branches"] = (await run(cwd, "git", "branch", "--format=%(refname:short)")).split("\n")[:-1][:200]
-    log = await run(cwd, "git", "log", "-30", "--format=%h%x1f%s%x1f%ar%x1f%an", ok=(0, 128))
+    r["branches"] = branches.split("\n")[:-1][:200]
     r["log"] = [dict(zip(("hash", "subject", "when", "who"), x.split("\x1f"))) for x in log.splitlines()]
     return r
 
