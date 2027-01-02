@@ -16,6 +16,8 @@ import re
 import tempfile
 from pathlib import Path
 
+from .config import PLAIN
+
 HOME = Path(os.environ.get("PARACHUTE_PROJECTS") or Path.home() / "Documents" / "Parachute Projects")
 META = ".parachute.json"
 WRITES = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
@@ -41,6 +43,11 @@ def start(cwd):
 
 def is_project(p):
     return (Path(p) / META).is_file()
+
+
+def is_plain(p):
+    """A chat without a folder. It runs in an empty one of Parachute's own, and where it runs is all that marks it."""
+    return os.path.normcase(str(p)) == os.path.normcase(str(PLAIN))
 
 
 def listing():

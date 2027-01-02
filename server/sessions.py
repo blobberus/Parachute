@@ -19,7 +19,7 @@ from pathlib import Path
 from . import images as pictures
 from . import projects, providers, reach, recall, saving, window
 from .notify import Notifier, asking, flat
-from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, PORT, SKILL_PLUGIN, UPLOADS, child_env
+from .config import FORKS, KEPT, LEAN_TOOLS, NO_WINDOW, PLAIN_TOOLS, PORT, SKILL_PLUGIN, UPLOADS, child_env
 
 MAX_RESULT = 20_000          # characters of a tool result worth recording
 MODES = ("manual", "acceptEdits", "plan", "auto")
@@ -192,7 +192,9 @@ class Session:
             a += ["--model", row["model"]]
         if row["effort"]:
             a += ["--effort", row["effort"]]
-        if row["lean"]:
+        if projects.is_plain(row["cwd"]):                # it cannot write, so instructions for keeping a memory would be 700 tokens for nothing
+            a += ["--tools", PLAIN_TOOLS, "--settings", '{"autoMemoryEnabled": false}']
+        elif row["lean"]:
             a += ["--tools", LEAN_TOOLS]
         if (SKILL_PLUGIN / ".claude-plugin" / "plugin.json").exists():
             a += ["--plugin-dir", str(SKILL_PLUGIN)]

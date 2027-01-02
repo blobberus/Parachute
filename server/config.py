@@ -16,6 +16,7 @@ DB = DATA / "parachute.db"
 KEPT = DATA / "kept"                        # transcripts of chats whose account was removed
 FORKS = DATA / "forks"                      # transcript copies for parallel chats not yet started
 UPLOADS = DATA / "uploads"                  # files attached in the chat bar, read by Claude from here
+PLAIN = DATA / "plain"                     # the empty folder of chats without one, see projects.is_plain
 LAUNCH_KEY = DATA / "launch.key"           # lets the desktop shell mint a login code
 PORT = int(os.environ.get("PARACHUTE_PORT", "8830"))
 NO_WINDOW = 0x08000000                     # CREATE_NO_WINDOW
@@ -67,7 +68,10 @@ OWN = {"theme", "effects", "pattern", "accent", "colors", "style", "font_size", 
 LEAN_TOOLS = ("ToolSearch,Bash,Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Skill,Agent,"
               "AskUserQuestion,EnterPlanMode,ExitPlanMode,NotebookEdit,SendMessage")
 
-for d in (DATA, CACHE, ACCOUNTS, USER_THEMES):
+# A chat without a folder: no commands, no writing. Read is there for what the user attaches, `projects.plain_limit` sees to that.
+PLAIN_TOOLS = "ToolSearch,Read,WebSearch,WebFetch,AskUserQuestion"
+
+for d in (DATA, CACHE, ACCOUNTS, USER_THEMES, PLAIN):
     d.mkdir(parents=True, exist_ok=True)
 
 
