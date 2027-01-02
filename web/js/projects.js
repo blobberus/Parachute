@@ -49,9 +49,9 @@ L.register('project', { icon: 'folder', open(tab, el) {
   function start() {
     const s = p.start || {}, m = s.provider && modelsOf(s.provider).find(x => x.value === s.model), closed = p.only || p.folders.some(f => f.access === 'read'), set = guard(async o => { await up({ start: o }); draw(); });
     const pick = (label, opts, v, run) => h('select', { 'aria-label': label, onchange: e => run(e.target.value) }, opts.map(([k, n]) => h('option', { value: k, selected: k === (v || '') }, n)));
-    return [h('div.row.wrap', h('div.seg', [['', 'As in Settings'], ...ready().filter(x => x === 'claude' || !closed).map(x => [x, nameOf(x)])].map(([k, n]) => h('button', { class: (s.provider || '') === k ? 'on' : '', 'aria-pressed': String((s.provider || '') === k), onclick: () => set(k ? { provider: k } : {}) }, n))),
+    return [h('div.row.wrap', h('div.seg', [['', 'As in Settings'], ...ready().filter(x => x !== 'gemini' || !closed).map(x => [x, nameOf(x)])].map(([k, n]) => h('button', { class: (s.provider || '') === k ? 'on' : '', 'aria-pressed': String((s.provider || '') === k), onclick: () => set(k ? { provider: k } : {}) }, n))),
       s.provider && pick('Model', [['', 'Its default model'], ...modelsOf(s.provider).map(x => [x.value, x.displayName])], s.model, v => set({ provider: s.provider, model: v })), s.provider && m?.supportedEffortLevels?.length ? pick('Effort', [['', 'Its default effort'], ...m.supportedEffortLevels.map(x => [x, x + ' effort'])], s.effort, v => set({ ...s, effort: v })) : null),
-      closed && ready().length > 1 ? h('p.muted', 'Only Claude can be held to the folder limits below, so this project’s chats stay with it.') : null];
+      closed && ready().length > 1 ? h('p.muted', 'Claude can use the permitted folders. ChatGPT can answer without project files. Gemini is unavailable.') : null];
   }
   const pickFiles = async () => add(await pickFile({ accept: '' }));
   function draw() {

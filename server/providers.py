@@ -187,10 +187,10 @@ class Providers:
     async def spawn(self, s, row):
         """The bridge that stands in for `claude` in this chat."""
         p, cwd = row["provider"], row["cwd"]
-        v = projects.view(cwd) if projects.is_project(cwd) and Path(cwd).parent == projects.HOME else None
-        if v and (v["only"] or any(f["access"] == "read" for f in v["folders"])):
-            raise ValueError(f"This project limits which folders may be used. Parachute can only make sure of that with Claude, so {NAMES[p]} does not run in it. "
-                             "Lift the limit on the project page, or switch this chat to Claude.")
+        if projects.restricted(cwd):
+            if p != "chatgpt":
+                raise ValueError("This project limits which folders may be used. Switch to Claude for project files or ChatGPT for conversation only.")
+            cwd = str(projects.PLAIN)  # Keep the project on the chat, never give its paths to the bridge.
         if projects.is_plain(cwd) and p == "gemini":
             raise ValueError("Parachute cannot keep Gemini away from the files of this computer, so it does not run in a chat without a folder. Switch this chat to Claude or ChatGPT.")
         args, plain, env = projects.session_args(cwd, s.rules(row)), projects.is_plain(cwd), self.env(p, row["login"])

@@ -853,7 +853,8 @@ class Session:
         f.update(here.get("was") or dict.fromkeys(CONTEXT, 0) | {"cache_ttl": saving.HOUR, "cache_model": ""})
         f["lanes"] = json.dumps(all_)
         return f"Now with {providers.NAMES[p]}{f' ({name})' if p != 'claude' and len(self.m.providers.logins(p)) > 1 else ''}, {self.m.providers.called(p, f['model'])}." + (
-            " It is given this conversation with your next message." if row["started"] else "")
+            " It is given this conversation with your next message." if row["started"] else "") + (
+            " ChatGPT answers without access to project files." if p == "chatgpt" and projects.restricted(row["cwd"]) else "")
 
     async def side(self, question):
         """A question with this conversation's context that leaves no trace in it."""

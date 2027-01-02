@@ -326,9 +326,29 @@ def test_defaults_and_a_projects_exception(m, tmp_path, monkeypatch):
     assert m.view(m.create(m.work, model="haiku")["id"])["provider"] == "claude"
 
 
-def test_a_project_with_folder_limits_stays_with_claude(m, monkeypatch):
+@pytest.mark.parametrize("only", [True, False])
+def test_restricted_project_switches_to_chatgpt_without_file_access(m, monkeypatch, only):
     async def go():
-        s = m.get(m.create(m.work, provider="chatgpt")["id"])
+        s = m.get(m.create(m.work)["id"])
+        await say(s, "remember plum")
+        monkeypatch.setattr(projects, "HOME", Path(m.work).parent)
+        monkeypatch.setattr(projects, "is_project", lambda cwd: cwd == m.work)
+        monkeypatch.setattr(projects, "view", lambda cwd: {"only": only, "folders": [] if only else [{"access": "read"}]})
+        await s.configure(provider="chatgpt")
+        assert "without access" in texts(s, "turned")[-1]
+        await say(s, "what fruit?")
+        assert "remember plum" in sent(m, "chatgpt")[-1]
+        assert s.row["cwd"] == m.work
+        assert s.proc.o["plain"] and s.proc.o["cwd"] == str(projects.PLAIN)
+        assert not s.proc.o["folders"] and projects.PLAIN_RULES in s.proc.o["rules"]
+        await s.configure(provider="claude")
+        assert s.row["cwd"] == m.work
+    run(m, go)
+
+
+def test_a_project_with_folder_limits_blocks_gemini(m, monkeypatch):
+    async def go():
+        s = m.get(m.create(m.work, provider="gemini")["id"])
         monkeypatch.setattr(projects, "HOME", Path(m.work).parent)
         monkeypatch.setattr(projects, "is_project", lambda cwd: True)
         monkeypatch.setattr(projects, "view", lambda cwd: {"only": True, "folders": []})
