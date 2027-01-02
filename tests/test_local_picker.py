@@ -36,6 +36,10 @@ def test_local_picker(app, page):
         const {settings} = (await import('/js/store.js')).S;
         return settings.provider === 'local' && settings.models.local?.model;
     }""")
+    g.wait_for_function("""async () => {                 // the page shows the choice before the server has it
+        const {settings} = await (await fetch('/api/boot')).json();
+        return settings.provider === 'local' && settings.models.local?.model;
+    }""")
     new = app.chat("From the default")
     row = app("GET", f"/api/sessions/{new}/events")["row"]
     assert row["provider"] == "local" and row["model"] == catalog["models"][0]["id"]

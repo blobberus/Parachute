@@ -517,8 +517,9 @@ def two_accounts(app):
 
 def test_usage_by_plan_and_by_day(app, page):
     c, now, soon = two_accounts(app), time.time(), int(time.time()) + 2
+    c.execute("create trigger quiet before insert on turns when new.model<>'sized' begin select raise(ignore); end")      # chats of other tests still end
     c.execute("delete from turns")
-    c.executemany("insert into turns values('',?,?,'ask','haiku',?,?,2000,30,?)", [(now, "main", 11, 1500, 1.25), (now, "two", 7, 700, .5)])
+    c.executemany("insert into turns values('',?,?,'ask','sized',?,?,2000,30,?)", [(now, "main", 11, 1500, 1.25), (now, "two", 7, 700, .5)])
     try:
         sid = app.chat()
         g = page(sid)
@@ -543,7 +544,8 @@ def test_usage_by_plan_and_by_day(app, page):
         g.wait_for_function("() => document.querySelector('.usebox .meter .num').textContent === '0%'", timeout=20000)      # the window ended: not 100% for ever
     finally:
         c.execute("delete from kv where k='accounts'")
-        c.execute("delete from turns where model='haiku'")
+        c.execute("drop trigger quiet")
+        c.execute("delete from turns where model='sized'")
         c.close()
 
 
