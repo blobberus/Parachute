@@ -242,8 +242,9 @@ class Session:
             self.reader = asyncio.ensure_future(self.read(self.proc))
             asyncio.ensure_future(self.read_err(self.proc))
             try:
-                hooks = {"hooks": {"PreToolUse": [{"matcher": projects.LIMITED, "hookCallbackIds": ["folders"]}]}} \
-                    if projects.is_project(row["cwd"]) else {}
+                plain = projects.is_plain(row["cwd"])
+                hooks = {"hooks": {"PreToolUse": [{"matcher": projects.LIMITED + "|mcp__.*" * plain, "hookCallbackIds": ["folders"]}]}} \
+                    if plain or projects.is_project(row["cwd"]) else {}
                 info = await self.control("initialize", timeout=60, sdkMcpServers=["parachute"], **hooks)
             except (asyncio.TimeoutError, ConnectionError, *([RuntimeError] if lane != "claude" else [])) as e:
                 self.set_status("idle")
@@ -593,7 +594,8 @@ class Session:
         """Folder access of a project. A failed check blocks the call rather than letting it through."""
         try:
             home = self.m.config_dir(self.ran_as or self.row["account"])
-            no = projects.limit(self.row["cwd"], hook, (SKILL_PLUGIN, home / "skills", home / "plugins", UPLOADS))
+            no = projects.plain_limit(hook, (UPLOADS,)) if projects.is_plain(self.row["cwd"]) else \
+                projects.limit(self.row["cwd"], hook, (SKILL_PLUGIN, home / "skills", home / "plugins", UPLOADS))
         except Exception as e:
             no = "deny", f"Parachute could not check folder access: {e}"
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": no[0],

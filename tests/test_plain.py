@@ -28,3 +28,21 @@ def test_claude_gets_no_tool_for_commands_or_writing(m, tmp_path, lean):
     assert set(flag(s.argv(s.row), "--tools").split(",")) == {"ToolSearch", "Read", "WebSearch", "WebFetch", "AskUserQuestion"}
     s = m.get(m.create(tmp_path, lean=True)["id"])
     assert "Bash" in flag(s.argv(s.row), "--tools") and "--settings" not in s.argv(s.row)
+
+
+def test_it_reads_only_what_is_attached_or_its_own(m, tmp_path):
+    s = m.get(m.create(PLAIN)["id"])
+    talk = tmp_path / "projects" / "p" / "abc.jsonl"
+
+    def no(tool, **i):
+        r = s.folders({"tool_name": tool, "tool_input": i, "cwd": PLAIN, "transcript_path": str(talk)})
+        return r and r["hookSpecificOutput"]["permissionDecision"]
+    up = config.UPLOADS / "1234567890"
+    assert not no("Read", file_path=str(up / "notes.txt"))
+    assert not no("Read", file_path=str(talk.with_suffix("") / "tool-results" / "x.txt"))
+    for p in (str(tmp_path / "secret.txt"), str(up / ".." / ".." / "parachute.db"), "~/.ssh/id_rsa", "notes.txt", "", str(talk), str(config.UPLOADS) + "-2\\x",
+              r"\\other\share\x", "//other/share/x"):
+        assert no("Read", file_path=p) == "deny", p
+    for tool in ("Bash", "PowerShell", "Write", "Edit", "Glob", "Grep", "mcp__files__read", "mcp__plugin_x_y__run"):
+        assert no(tool, file_path=str(up / "notes.txt"), command="dir", pattern="*") == "deny", tool
+    assert not no("mcp__claude_ai_Gmail__search", q="x") and not no("mcp__parachute__window", open="usage")
