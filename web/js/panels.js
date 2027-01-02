@@ -2,6 +2,7 @@
 import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base, put, every, figures } from './util.js';
 import { S, on, saveSetting, emit, loadLimits } from './store.js';
 import { refreshLocal } from './local.js';
+import { tuner } from './tune.js';
 import { devicesPage } from './devices.js';
 import * as L from './layout.js';
 import { storing } from './cache.js';
@@ -194,26 +195,29 @@ L.register('settings', { icon: 'gear', open(tab, el) {
           a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: `Its sign-in goes to the Recycle Bin. Chats that use it go on with ${list[0].name}.`, ok: 'Remove', bad: true })) { await api(`logins/${p}/${a.id}`, undefined, 'DELETE'); check(true); } } }].filter(Boolean)))), limitsOf(`${p}:${a.id}`)); }),
       h('div.row', info.single ? null : h('button', { disabled: !have, onclick: guard(async () => { await addLogin(p); state = null; draw(); }) }, 'Add an account'), h('button', { onclick: () => { state = null; draw(); check(true); } }, 'Check again')));
   }
-  let installing = false;
+  let installing = '', tuning = null;
   const localModels = () => {
     const d = S.local;
     if (!d) return [h('p.muted', 'Checking local models...'), h('button', { onclick: guard(refreshLocal) }, 'Retry')];
-    const install = guard(async () => {
-      installing = true; draw();
-      try { await api('local-models/install', {}); await refreshLocal(); }
-      finally { installing = false; draw(); }
+    if (tuning) return [tuning];
+    const install = what => guard(async () => {
+      installing = what; draw();
+      try { await api('local-models/' + what, {}); await refreshLocal(); }
+      finally { installing = ''; draw(); }
     });
     return [h('h2', 'Local models'),
-      field('CPU engine', d.engine ? 'llama.cpp is installed on the host computer.' : !d.desktop ? 'Not installed. Open these settings on the host computer to install it.' : 'Download llama.cpp for Windows x64 from GitHub (27 MB). Models are separate.',
-        !d.engine && d.desktop && h('button.primary', { disabled: installing, onclick: install }, installing ? 'Installing...' : 'Install engine')),
+      field('Engine', d.engine ? 'llama.cpp is installed on the host computer.' : !d.desktop ? 'Not installed. Open these settings on the host computer to install it.' : 'Download llama.cpp for Windows x64 from GitHub (27 MB). Models are separate.',
+        !d.engine && d.desktop && h('button.primary', { disabled: !!installing, onclick: install('install') }, installing ? 'Installing...' : 'Install engine')),
+      d.engine && 'gpu' in d && field('Graphics card', d.gpu ? 'Support for NVIDIA, AMD and Intel cards is installed. Each model uses as much of the card as fits, which Edit changes.' : !d.desktop ? 'Models run on the processor. Open these settings on the host computer to add graphics card support.' : 'Models run on the processor. Add support for NVIDIA, AMD and Intel cards (Vulkan, 31 MB from GitHub) for much faster replies.',
+        !d.gpu && d.desktop && h('button', { disabled: !!installing, onclick: install('gpu') }, installing === 'gpu' ? 'Installing...' : 'Add graphics card support')),
       field('Model folder', d.desktop ? ['Place GGUF files or folders in ', h('a.link', { href: '#', title: 'Open folder', style: 'overflow-wrap: anywhere', onclick: e => { e.preventDefault(); guard(() => api('local-models/folder', {}))(); } }, d.folder || 'the model folder'), ', then refresh the list.'] : 'The folder opens only on the host computer, the one Parachute runs on. Open these settings there to add GGUF files.',
         h('button', { onclick: guard(refreshLocal) }, 'Refresh')),
       !d.models.length && h('p.muted', 'No GGUF models found.'),
-      ...d.models.map(m => field(m.name, m.reason || (m.id === d.loaded ? 'Loaded' : 'Loads on first message'), h('span.num', m.parameters || 'Unknown size'))),
+      ...d.models.map(m => field(m.name, [m.reason || (m.id === d.loaded ? 'Loaded' : 'Loads on first message'), m.changed ? ` · ${m.changed} setting${m.changed > 1 ? 's' : ''} changed` : ''], h('div.row', h('span.num', m.parameters || 'Unknown size'), m.parameters && 'changed' in m && h('button', { 'aria-label': `Edit ${m.name}`, onclick: () => { tuning = tuner(m.id, () => { tuning = null; draw(); }); draw(); b.scrollTop = 0; } }, 'Edit')))),
       h('p.muted', 'Use Ctrl+Shift+M in a chat to switch between local and subscription models. Local chats support text only. Local turns are excluded from automatic handoffs to subscription providers.')];
   };
   const pages = { chats: ['Chats', chats], models: ['Local models', localModels], look: ['Look', look], accounts: ['Accounts', accounts], devices: ['Devices', () => { if (dev) dev.show(); else dev = devicesPage(devBox); return [devBox]; }], updates: ['Updates', () => updates(() => tabn === 'updates' && draw())] };
-  function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); b.scrollTop = 0; } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
+  function draw() { if (b.querySelector('.themeedit') && tabn === 'look' || tuning && tabn === 'models' && b.contains(tuning)) return; const y = b.scrollTop; put(b, h('h1', 'Settings'), h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; tuning = null; b.querySelector('.themeedit')?.remove(); draw(); b.scrollTop = 0; } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
   refreshLocal().catch(() => {});
   const offs = [on('local', () => ['chats', 'models'].includes(tabn) && draw()), on('settings', () => tabn !== 'devices' && draw()), on('limits', () => tabn === 'accounts' && draw()), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { if (tabn === t && t === 'devices') return; tabn = t; draw(); })]; draw(); return { show: () => tabn === 'devices' && dev?.show(), close: () => { dev?.close(); offs.forEach(f => f()); refresh(); } };          // a theme under the pointer was only a preview
 } });
