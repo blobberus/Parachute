@@ -426,3 +426,28 @@ def test_the_form_and_a_swarm_are_in_the_chat_too(app, page):
     b = box(g, sid, "done", end=True)
     b.locator(".md", has_text="SWARM-REPORT").wait_for()
     assert b.get_by_role("button", name="Use the version of Red").count() == 1 and not (app.repo / "hi.txt").exists() and len(tabs(g)) == 1
+
+
+def test_minimize_usage_box_to_most_relevant_bar(app, page):
+    sid = app.chat()
+    g = page(sid)
+    future = int(time.time()) + 7200
+    g.route("**/api/limits*", lambda route: route.fulfill(json={"accounts": {"main": {"plan": "max", "limits": [
+        {"name": "5-hour", "used": 35, "resets": future},
+        {"name": "Weekly", "used": 72, "resets": future},
+        {"name": "Weekly, Sonnet", "used": 95, "resets": future},
+        {"name": "Expired", "used": 100, "resets": 1}]}}, "today": {"main": {"output": 1200, "cost": 0.12}}}))
+    g.reload()
+    u = g.locator(".usebox")
+    u.locator(".meter").nth(3).wait_for()
+    assert u.locator(".meter").count() == 4
+    u.get_by_role("button", name="Minimize usage").click()
+    u.get_by_role("button", name="Expand usage").wait_for()
+    assert u.locator(".meter").count() == 1
+    assert "Weekly" in u.locator(".meter").inner_text() and "72%" in u.locator(".meter").inner_text()
+    g.reload()
+    u.locator(".meter").first.wait_for()
+    assert u.locator(".meter").count() == 1
+    u.get_by_role("button", name="Expand usage").click()
+    u.locator(".meter").nth(3).wait_for()
+    assert u.locator(".meter").count() == 4

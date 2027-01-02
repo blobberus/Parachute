@@ -7,7 +7,7 @@ import { openGit } from './git.js';
 import { openPage, meter } from './panels.js';
 import { newTerm } from './term.js';
 import { newWeb } from './web.js';
-import { laneOf, laneName, planName, left, alongside, limitedUntil } from './providers.js';
+import { laneOf, laneName, planName, left, alongside, limitedUntil, topLimit } from './providers.js';
 import { picking, pickBar, pickRow, pickGroup, pickChats, stopPicking, drawPicks } from './clean.js';
 import { farList } from './devices.js';
 import { openProject, projectMenu, createProject, pinnedProject } from './projects.js';
@@ -102,17 +102,28 @@ export async function past() {
 }
 
 // ---- drawing ---------------------------------------------------------------
-const use = h('button.usebox', { title: 'Usage (Space u)', onclick: () => { closeSide(); openPage('usage'); } });
-let useQ = 0;
-/** Plan limits, always on screen: in full for the account in view, in a line for others only while several providers are at work. */
+const uopen = h('button.uopen', { title: 'Usage (Space u)', onclick: () => { closeSide(); openPage('usage'); } });
+const ufold = h('button.ufold', { onclick: () => toggleUse() });
+const use = h('div.usebox', uopen, ufold);
+let useQ = 0, useMini = localStorage.getItem('use-mini') === '1';
+const toggleUse = () => { useMini = !useMini; localStorage.setItem('use-mini', useMini ? '1' : ''); drawUse(); };
+/** Plan limits, always on screen: in full for the account in view, in a line for others only while several providers are at work.
+    Minimized, it shows only the single most relevant bar. */
 function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
-  const chat = currentSession();
-  if ((chat?.provider || S.settings.provider) === 'local') {
-    const model = S.local?.models.find(m => m.id === (chat?.model || S.settings.models?.local?.model));
-    return put(use, h('b', model?.name || 'Local model'), h('small.muted', [model?.parameters, model ? model.tokens.toLocaleString() + ' output tokens' : 'Check Settings'].filter(Boolean).join(' / ')));
+  const r = currentSession();
+  if ((r?.provider || S.settings.provider) === 'local') {
+    const model = S.local?.models.find(m => m.id === (r?.model || S.settings.models?.local?.model));
+    use.classList.remove('mini'); ufold.hidden = true;
+    return put(uopen, h('b', model?.name || 'Local model'), h('small.muted', [model?.parameters, model ? model.tokens.toLocaleString() + ' output tokens' : 'Check Settings'].filter(Boolean).join(' / ')));
   }
-  const id = laneOf(chat), x = S.limits[id], t = todayOf(id);
-  put(use, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''),
+  const id = laneOf(r), x = S.limits[id], t = todayOf(id), top = topLimit(x?.limits, r);
+  use.classList.toggle('mini', useMini); ufold.hidden = false;
+  ufold.setAttribute('aria-expanded', String(!useMini));
+  ufold.setAttribute('aria-label', useMini ? 'Expand usage' : 'Minimize usage');
+  ufold.title = useMini ? 'Show all usage' : 'Show only the most relevant usage bar';
+  ufold.textContent = useMini ? '▸' : '▾';
+  if (useMini) return put(uopen, top ? meter(top) : h('small.muted', !x ? 'Checking plan limits' : laneName(id)));
+  put(uopen, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''),
     ...alongside(id).map(k => h('small.uother', { class: (S.limits[k].limits || []).some(l => l.used >= 90) ? 'full' : '' }, h('span', laneName(k)), h('span.muted', left(k) || 'no limits known'))));
 }); }
 let useT; const askUse = () => { clearTimeout(useT); useT = setTimeout(() => loadLimits().catch(() => {}), 1500); };

@@ -66,6 +66,22 @@ export const nextLogin = guard(async r => {
 export const loginItems = r => logins(providerOf(r)).map(x => ({ label: x.name, hint: left(`${r.provider}:${x.id}`), on: x.id === r.login, run: () => change(r, { login: x.id }) }));
 /** The limits of a place in short: "5-hour 12%, Weekly 40%". */
 export const left = k => (S.limits[k]?.limits || []).slice(0, 2).map(l => `${l.name} ${Math.round(l.used)}%`).join(', ');
+const words = s => s.toLowerCase().match(/[a-z0-9.+-]+/g) || [];
+/** The single limit bar that matters most right now: matching the active chat's model when scoped, else the highest used (ties keep the first, usually 5-hour). */
+export function topLimit(limits, r) {
+  if (!limits?.length) return null;
+  if (limits.length === 1) return limits[0];
+  const m = r ? `${modelsOf(providerOf(r)).find(x => x.value === r.model)?.displayName || ''} ${r.model || ''}`.toLowerCase().trim() : '';
+  const match = s => { const w = words(s); return !!w.length && w.every(x => m.includes(x)); };
+  const fits = l => {
+    const [, scope] = l.name.split(', ');
+    if (scope) return !m || match(scope);
+    return !m || /^(5-hour|weekly|\d+-day|\d+-hour|limit)$/i.test(l.name) || match(l.name);
+  };
+  const pool = limits.filter(fits), pick = pool.length ? pool : limits;
+  const live = pick.filter(l => !l.resets || l.resets * 1000 > Date.now());
+  return (live.length ? live : pick).reduce((a, b) => b.used > a.used ? b : a);
+}
 
 // ---- going on elsewhere when a limit stops a chat
 /** Every other place this chat could go on, the least used first: other providers before other Claude accounts. */
