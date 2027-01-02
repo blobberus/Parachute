@@ -1010,7 +1010,7 @@ async def manage_local(req):
     action = req.match_info["action"]
     if action == "folder":
         local_models.MODELS.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(["explorer.exe", str(local_models.MODELS)])
+        await off(os.startfile, local_models.MODELS)      # the file manager Windows is set to use
     elif action == "install":
         await off(local_setup.install)
     else:

@@ -24,3 +24,13 @@ def test_empty_folder_and_usage(app, page):
     row = g.locator("tr", has_text="Sample")
     row.wait_for()
     assert row.locator("td").all_text_contents() == ["Sample", "7B", "321"]
+
+
+def test_other_devices_are_told_where_the_folder_opens(app, page):
+    g = page(app.chat())
+    data = {"models": [], "loaded": "", "engine": False, "desktop": False, "folder": ""}
+    g.route("**/api/local-models", lambda route: route.fulfill(json=data))
+    g.evaluate("async () => { (await import('/js/panels.js')).openPage('settings', 'models'); await (await import('/js/local.js')).refreshLocal(); }")
+    g.get_by_text("The folder opens only on the host computer").wait_for()
+    assert g.get_by_role("link", name="model").count() == 0
+    assert g.get_by_role("button", name="Install engine").count() == 0

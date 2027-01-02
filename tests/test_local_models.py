@@ -1,6 +1,8 @@
 """No weights or inference engine needed. Header fixtures and the test listener live only for each test."""
 import asyncio
+import os
 import struct
+from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
@@ -97,3 +99,19 @@ def test_stream_and_reuse(model, monkeypatch):
             await runner.cleanup()
 
     asyncio.run(check())
+
+
+
+def test_folder_opens_in_the_default_file_manager(monkeypatch, tmp_path):
+    from server import app as web_app
+    opened = []
+    monkeypatch.setattr(local, "MODELS", tmp_path / "models")
+    monkeypatch.setattr(os, "startfile", opened.append)
+    req = SimpleNamespace(match_info={"action": "folder"})
+    monkeypatch.setattr(web_app, "local_desktop", lambda r: False)
+    with pytest.raises(PermissionError):
+        asyncio.run(web_app.manage_local(req))
+    assert opened == []
+    monkeypatch.setattr(web_app, "local_desktop", lambda r: True)
+    asyncio.run(web_app.manage_local(req))
+    assert opened == [tmp_path / "models"] and opened[0].is_dir()

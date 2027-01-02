@@ -204,9 +204,9 @@ L.register('settings', { icon: 'gear', open(tab, el) {
       finally { installing = false; draw(); }
     });
     return [h('h2', 'Local models'),
-      field('CPU engine', d.engine ? 'llama.cpp is installed on this computer.' : 'Download llama.cpp for Windows x64 from GitHub (27 MB). Models are separate.',
+      field('CPU engine', d.engine ? 'llama.cpp is installed on the host computer.' : !d.desktop ? 'Not installed. Open these settings on the host computer to install it.' : 'Download llama.cpp for Windows x64 from GitHub (27 MB). Models are separate.',
         !d.engine && d.desktop && h('button.primary', { disabled: installing, onclick: install }, installing ? 'Installing...' : 'Install engine')),
-      field('Model folder', d.desktop ? ['Place GGUF files or folders in ', h('a.link', { href: '#', title: 'Open in File Explorer', style: 'overflow-wrap: anywhere', onclick: e => { e.preventDefault(); guard(() => api('local-models/folder', {}))(); } }, d.folder || 'the model folder'), ', then refresh the list.'] : 'Add GGUF files on the host computer.',
+      field('Model folder', d.desktop ? ['Place GGUF files or folders in ', h('a.link', { href: '#', title: 'Open folder', style: 'overflow-wrap: anywhere', onclick: e => { e.preventDefault(); guard(() => api('local-models/folder', {}))(); } }, d.folder || 'the model folder'), ', then refresh the list.'] : 'The folder opens only on the host computer, the one Parachute runs on. Open these settings there to add GGUF files.',
         h('button', { onclick: guard(refreshLocal) }, 'Refresh')),
       !d.models.length && h('p.muted', 'No GGUF models found.'),
       ...d.models.map(m => field(m.name, m.reason || (m.id === d.loaded ? 'Loaded' : 'Loads on first message'), h('span.num', m.parameters || 'Unknown size'))),
