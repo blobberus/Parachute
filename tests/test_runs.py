@@ -6,11 +6,13 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from aiohttp import web
 
-from server import acp, bridge, briefs, codex, copies, providers, runs, sessions, window
-from server.db import Store
+from server import acp, app, bridge, briefs, codex, copies, providers, runs, sessions, window
+from server.db import WHO, Store
 from server.hub import Hub
 
 FAKE = str(Path(__file__).with_name("fake_provider.py"))
@@ -112,7 +114,7 @@ def test_a_bad_answer_is_asked_for_again_and_a_dead_end_can_be_resumed(m):
     async def go():
         r = m.runs.new(m.chat, "redteam", "x")
         b = await until(r, "review", "paused")
-        assert b["state"] == "paused" and "could not be read" in b["why"]
+        assert b["state"] == "paused" and "could not be read" in b["why"] and b["cause"] == "failed"
         assert sum("could not read" in t for t in m.heard()) == 2
         red_script(m)
         await m.runs.act(r.id, {"do": "resume"})
@@ -204,7 +206,7 @@ def test_pause_restart_and_resume_do_not_repeat_what_is_done(m):
         await blue.reader
         m.runs = runs.Runs(m)
         r = m.runs.get(r.id)
-        assert r.b["state"] == "paused" and "restarted" in r.b["why"]
+        assert r.b["state"] == "paused" and "restarted" in r.b["why"] and r.b["cause"] == "restart"
         await m.runs.act(r.id, {"do": "resume"})
         b = await until(r, "done", "paused")
         assert b["state"] == "done", b["why"]
@@ -235,7 +237,7 @@ def test_the_monitor_nudges_then_stops_and_the_budget_pauses(m, monkeypatch):
         assert [x["text"] for x in r.b["sent"] if x["from"] == "Monitor"] == ["Try another way"]
         m.get(r.b["agents"]["Blue"]["sid"]).stored = 10 ** 8
         b = await until(r, "paused")
-        assert "budget" in b["why"]
+        assert "budget" in b["why"] and b["cause"] == "budget"
     play(m, go)
 
 
@@ -467,3 +469,86 @@ def test_only_powershell_is_read_that_way():
     assert bridge.looks("powershell.exe -NoProfile -Command 'ls'", IN) and bridge.looks("pwsh -Command ls", IN)
     for line in ("", None, "ls", "pwsh -Command", "pwsh -EncodedCommand ls", "pwsh -Command ls; x", "pwsh -Command 'ls"):
         assert not bridge.looks(line, IN)
+
+
+def test_a_plan_waits_is_changed_and_only_the_user_starts_it(m):
+    red_script(m)
+
+    async def go():
+        r = m.runs.new(m.chat, "redteam", "Look at a.txt")
+        assert m.view(m.chat)["reviews"] == 0
+        await until(r, "review", "paused")
+        assert m.view(m.chat)["reviews"] == 1 and [x["state"] for x in m.runs.of(m.chat)] == ["review"]      # what the chat and the sidebar go by
+        v = await m.runs.act(r.id, {"do": "edit", "plan": {"question": "Is it very safe?", "sides": [{"goal": "HARDER"}, {}]}, "options": {"rounds": 1}})
+        assert v["state"] == "review" and v["plan"]["question"] == "Is it very safe?" and v["options"]["rounds"] == 1
+        assert [a["name"] for a in r.b["agents"].values()] == ["Overseer"] and not r.b.get("approved")
+        again = runs.Runs(m)                                           # a restart keeps the change, and starts nothing
+        assert again.waits == {r.id: m.chat}
+        b = again.get(r.id).b
+        assert b["state"] == "review" and b["plan"]["sides"][0]["goal"] == "HARDER"
+        v = await m.runs.act(r.id, {"do": "stop"})
+        assert v["state"] == "stopped" and v["cause"] == "user" and m.view(m.chat)["reviews"] == 0
+        with pytest.raises(ValueError):
+            await m.runs.act(r.id, {"do": "edit", "plan": {}})
+        heard = len(m.heard())
+        await m.runs.act(r.id, {"do": "resume"})                       # one that was called off comes back as a plan, not as work
+        b = await until(r, "review", "paused", "done")
+        assert b["state"] == "review" and len(m.heard()) == heard and m.view(m.chat)["reviews"] == 1
+        await m.runs.act(r.id, {"do": "start"})
+        b = await until(r, "done", "paused")
+        assert b["state"] == "done", b["why"]
+        assert any("Your goal: HARDER" in t for t in m.heard()) and m.view(m.chat)["reviews"] == 0
+    play(m, go)
+
+
+def test_an_agent_without_a_sign_is_told_from_one_at_work(m, monkeypatch):
+    m.script(("You oversee a red team", "slow", {}, 30))
+    monkeypatch.setattr(runs.Run, "judge", lambda s, a, why, steps: asyncio.sleep(0, {"state": "fine", "why": "", "say": ""}))
+
+    async def go():
+        r = m.runs.new(m.chat, "redteam", "x")
+        while not r.live.get("Overseer"):
+            await asyncio.sleep(.03)
+        s = m.get(r.b["agents"]["Overseer"]["sid"])
+        assert r.live["Overseer"]["still"] == 0
+        s.last = old = s.last - runs.STILL - 5
+        while not r.live["Overseer"]["still"]:
+            await asyncio.sleep(.03)
+        assert r.view()["live"]["Overseer"]["still"] == old
+        s.last = old = s.last - runs.SILENT
+        while not any("No sign of it" in x["text"] for x in r.b["log"]):
+            await asyncio.sleep(.03)
+        await asyncio.sleep(.5)
+        assert r.live["Overseer"]["still"] == old                      # the monitor having looked is no sign of life
+        s.last += 1
+        await asyncio.sleep(.5)
+        assert r.live["Overseer"]["still"] == 0
+        await r.pause()
+        assert r.b["cause"] == "user"
+    play(m, go)
+
+
+def test_a_run_is_seen_by_its_account_only(m):
+    red_script(m)
+    ask = lambda rid: app.its_run(SimpleNamespace(app={"mgr": m}, match_info={"id": rid}))
+    own, other, window_ = (m.hub.add(object(), a) for a in ("main", "two", ""))
+
+    async def go():
+        r = m.runs.new(m.chat, "redteam", "x")
+        await until(r, "review", "paused")
+        await asyncio.sleep(.3)
+        said = lambda c: [x for x in map(json.loads, c.q._queue) if x["ch"] in ("run", "run_live", "session", "row")]
+        assert [x["run"]["state"] for x in said(own) if x["ch"] == "run"][-1] == "review" == [x["run"]["state"] for x in said(window_) if x["ch"] == "run"][-1]
+        assert said(other) == []
+        for who, there in (("", True), ("main", True), ("two", False)):
+            was = WHO.set(who)
+            try:
+                assert ask(r.id) is r if there else pytest.raises(web.HTTPNotFound, ask, r.id)
+            finally:
+                WHO.reset(was)
+    play(m, go)
+
+
+def test_a_chat_tells_which_runs_it_has(api, repo):
+    sid = api("POST", "/api/sessions", {"cwd": str(repo)}).json["id"]
+    assert api("GET", f"/api/sessions/{sid}/events").json["runs"] == []

@@ -1283,6 +1283,7 @@ class Manager:
         row["agents"] = len(s.agents) if s else 0
         row["plain"] = projects.is_plain(row["cwd"])
         row["totals"] = totals
+        row["reviews"] = sum(c == row["id"] for c in self.runs.waits.values())     # plans of a red team or swarm that wait for the user
         row["queue"] = [{"id": x["id"], "text": x["text"][:2000], "images": len(x["images"]), "refs": len(x["refs"])}
                         for x in self.queue.get(row["id"], ())]
         return row

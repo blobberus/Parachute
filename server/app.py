@@ -466,7 +466,7 @@ async def session_events(req):
     m, sid = req.app["mgr"], req.match_info["id"]
     s = m.get(sid)
     return json_out({"events": m.db.events(sid, int(req.query.get("before", 0))),
-                     "live": s.live, "perms": list(s.perms.values()), "row": m.view(sid)})
+                     "live": s.live, "perms": list(s.perms.values()), "row": m.view(sid), "runs": m.runs.of(sid)})
 
 
 @routes.get("/api/sessions/{id}/files")

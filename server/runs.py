@@ -46,11 +46,18 @@ DEFAULTS = {"redteam": {"rounds": 2, "jury": "fresh", "budget": 600_000, "monito
 BOUNDS = {"rounds": (1, 4), "builders": (2, 5), "fixes": (0, 3), "budget": (50_000, 20_000_000)}
 OVER = ("done", "stopped")
 TICK = 1.0                                           # seconds between looks at the agents
+STILL = 120                                          # seconds without a sign of an agent before the page says so
 SAME, LATELY, SILENT, LOOK = 5, 12, 600, 180         # calls alike, among the last, seconds without a sign, seconds between looks the user asked for
 
 
 class Halt(Exception):
     """The run cannot go on by itself. It pauses, says why, and can be resumed."""
+    cause = "failed"
+
+
+class Full(Halt):
+    """A usage limit, which lifts by itself."""
+    cause = "limit"
 
 
 class Lost(Exception):
@@ -74,6 +81,8 @@ class Run:
     # ---- keeping and showing ----
     def save(self):
         self.b["updated"] = time.time()
+        if self.m.runs.wait(self):
+            self.m.push_session(self.chat)           # the sidebar marks a chat whose plan waits for the user
         self.m.db.run("update runs set body=? where id=?", json.dumps(self.b, ensure_ascii=False), self.id)
         self.due = self.due or asyncio.get_running_loop().call_later(.15, self.tell)      # several changes at once make one message
 
@@ -176,7 +185,7 @@ class Run:
             calm = calm + 1 if s.quiet else 0
         row = s.row
         if row["limit_until"]:
-            raise Halt(f"{NAMES[row['provider']]} reached a usage limit. Resume once it has lifted.")
+            raise Full(f"{NAMES[row['provider']]} reached a usage limit. Resume once it has lifted.")
         if not self.answer(a, after)[1]:
             evs = [e for e in self.m.db.events(a["sid"], limit=200, kinds=("notice", "result")) if e["seq"] > after and (e.get("level") == "error" or e.get("error"))]
             why = (evs[-1]["text"] if evs else "") or "It ended without an answer."
@@ -207,7 +216,7 @@ class Run:
         """Starts or goes on. Without the context of the request that asked, which may be a phone's."""
         if self.task and not self.task.done():
             return
-        self.b.update(state="working", why="")
+        self.b.update(state="working", why="", cause="")
         self.save()
         self.task = asyncio.create_task(self.work(), context=contextvars.Context())
         self.eye = asyncio.create_task(self.watch(), context=contextvars.Context())
@@ -219,7 +228,7 @@ class Run:
             raise
         except Exception as e:
             lost = isinstance(e, (Halt, Lost, ValueError, RuntimeError, OSError))
-            await self.rest("paused", str(e) if lost else f"Something went wrong: {e!r}")
+            await self.rest("paused", str(e) if lost else f"Something went wrong: {e!r}", getattr(e, "cause", "failed"))
             self.m.tell(self.chat, "ask", f"{KINDS[self.kind]} paused: {self.b['why']}"[:200])
         finally:
             self.close_eye()
@@ -229,9 +238,9 @@ class Run:
         if eye and eye is not asyncio.current_task():
             eye.cancel()
 
-    async def rest(self, state, why=""):
-        """Ends the work for now. What agents were in the middle of stays in their chats."""
-        self.b.update(state=state, why=why)
+    async def rest(self, state, why="", cause="user"):
+        """Ends the work for now. What agents were in the middle of stays in their chats. `cause`: user, budget, limit, restart or failed."""
+        self.b.update(state=state, why=why, cause=cause)
         for a in self.b["agents"].values():
             if a["status"] in ("working", "limit"):
                 a.update(status="waiting", tokens=self.tokens(a))
@@ -241,12 +250,12 @@ class Run:
         self.live = {}
         self.save()
 
-    async def pause(self, state="paused", why="Paused by you."):
+    async def pause(self, state="paused", why="Paused by you.", cause="user"):
         self.close_eye()
         if self.task and not self.task.done():
             self.task.cancel()
             await asyncio.wait([self.task])
-        await self.rest(state, why)
+        await self.rest(state, why, cause)
 
     def gate(self, text):
         """The plan waits for the user."""
@@ -290,7 +299,7 @@ class Run:
             for a in list(b["agents"].values()):
                 if a["status"] in ("working", "limit"):
                     try:
-                        live[a["name"]] = {"tokens": self.tokens(a), "now": self.read(a)}
+                        live[a["name"]] = {"tokens": self.tokens(a), "now": self.read(a), "still": self.still(a)}
                         await self.doubt(a)
                     except Exception as e:           # the run does not depend on being watched
                         print(f"monitor: {e!r}", flush=True)
@@ -298,7 +307,7 @@ class Run:
                 self.live = live
                 self.tell(ch="run_live", id=self.id, live=live)
             if (n := self.total()) > b["options"]["budget"]:
-                await self.pause(why=f"The budget of {b['options']['budget']:,} tokens is used up ({n:,}). Resume to allow half as much again.")
+                await self.pause(why=f"The budget of {b['options']['budget']:,} tokens is used up ({n:,}). Resume to allow half as much again.", cause="budget")
                 self.m.tell(self.chat, "ask", f"{KINDS[self.kind]} paused: its budget is used up.")
                 return
 
@@ -319,6 +328,13 @@ class Run:
                 w["now"] = "writing"
         return w["now"]
 
+    def still(self, a):
+        """When an agent gave its last sign, if that is long ago and it waits for nothing. 0 otherwise."""
+        s, w = self.session(a), self.seen[a["name"]]
+        last, put = w.get("mute") or (s.last, s.last)            # `doubt` moves s.last on, which is no sign of life
+        last = last if s.last == put else s.last
+        return last if a["status"] == "working" and s.status != "waiting" and time.time() - last > STILL else 0
+
     async def doubt(self, a):
         w, s, o = self.seen[a["name"]], self.session(a), self.b["options"]
         if s.status == "waiting" or a["status"] == "limit":
@@ -331,7 +347,8 @@ class Run:
         steps = w["calls"]
         w.update(calls=[], looked=time.time(), new=0)
         if why:
-            s.last = time.time()
+            was, s.last = self.still(a) or s.last, time.time()
+            w["mute"] = was, s.last
             self.log(why, a["name"], "warn")
         if not o["monitor"]:
             return self.save()
@@ -624,15 +641,27 @@ async def swarm(r):
 # ---- all runs -------------------------------------------------------------------
 class Runs:
     def __init__(self, mgr):
-        self.m, self.open = mgr, {}
+        self.m, self.open, self.waits = mgr, {}, {}              # waits: run -> its chat, while its plan waits for the user
         for row in mgr.db.all("select * from runs"):
             b = json.loads(row["body"])
             if b["state"] == "working":              # the server stopped under it
-                b.update(state="paused", why="Parachute was restarted.")
+                b.update(state="paused", why="Parachute was restarted.", cause="restart")
                 for a in b["agents"].values():
                     if a["status"] in ("working", "limit"):
                         a["status"] = "waiting"
                 mgr.db.run("update runs set body=? where id=?", json.dumps(b, ensure_ascii=False), row["id"])
+            elif b["state"] == "review":
+                self.waits[row["id"]] = row["chat"]
+
+    def wait(self, r):
+        """Notes whether the plan of a run waits for the user. True when that is news."""
+        now = r.b["state"] == "review"
+        if now == (r.id in self.waits):
+            return False
+        self.waits[r.id] = r.chat
+        if not now:
+            del self.waits[r.id]
+        return True
 
     def get(self, rid):
         if rid not in self.open:
@@ -745,6 +774,11 @@ class Runs:
             r.b["approved"] = True
             r.log("Started.")
             r.go()
+        elif do == "edit":                           # changed, and not started yet
+            if s != "review":
+                raise ValueError("A plan can be changed until it starts.")
+            self.edit(r, b)
+            r.save()
         elif do == "pause":
             if s != "working":
                 raise ValueError("It is not working.")
@@ -837,6 +871,8 @@ class Runs:
         await copies.drop(RUNS / r.id, r.b.get("git"))
         self.m.db.run("delete from runs where id=?", rid)
         self.open.pop(rid, None)
+        if r.due:
+            r.due.cancel()                           # or the page would hear of it again after it is gone
         r.tell(ch="run_gone", id=rid)
 
     async def forget(self, chat):
@@ -910,7 +946,7 @@ async def suggest(s, a):
         return "The user does not want that now. Go on with the task yourself, and do not suggest it again for this task." + (f" They said: {no}" if no != DECLINED else "")
     r = m.runs.new(s.id, kind, task, folder=str(a.get("folder") or ""), by="agent")
     m.hub.send(ch="ui", sid=s.id, open="run", id=r.id, title=KINDS[kind], where="side")
-    return f"The user agreed. The {KINDS[kind].lower()} is being set up beside this chat, and the user checks its plan before it starts. Its result arrives here as a message. End your turn now with one sentence."
+    return f"The user agreed. The {KINDS[kind].lower()} is being set up. Its panel is in this chat, right here: the user reads the plan there, starts it, and follows it. Its result arrives here as a message. End your turn now with one sentence that says so."
 
 
 DECLINED = "The user declined this. Ask what they want instead."
