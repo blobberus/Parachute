@@ -227,6 +227,7 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 - A text box emptied after sending goes through `clearBox` in `util.js`: setting `value` alone leaves the iPhone keyboard's correction floating over it.
 - Setting `scrollTop` does not end a flick on a phone. `jump` in `chat.js` does, and has to hold the box for a few frames.
 - iPad Safari calls itself a Mac (`iPad` in `util.js`), and iOS has no `contextmenu` event (`touch.js` makes one).
+- iOS 26 and later blur the top of a Home Screen app added while the page asked for a `black-translucent` status bar, whatever the page does, and keep that choice with the icon. New icons use `default`, and `#edge` keeps the blur away from them. Older ones start 28px lower. So use `var(--top)` in `app.css`, not `env(safe-area-inset-top)`.
 - An open page never closes its WebSocket. `hang_up` does, or stopping would wait for it.
 
 - Claude Code does not load CLAUDE.md in folders under the system temp folder. Test instructions elsewhere.
@@ -271,6 +272,7 @@ Not yet tried for real:
 - [ ] Adding a second account and moving a chat to it
 - [ ] Notifications on an actual iPhone (needs HTTPS certificates), and any gesture or the keyboard fit on a real iPhone or iPad
 - [ ] On a real iPhone: the correction bubble gone after sending, and a flick stopped by pressing the message at the top
+- [ ] On a real iPad and iPhone: no blur at the top after adding the icon again, and the status row beside the home indicator
 - [ ] Autocontinue after a real usage limit (covered by unit tests)
 - [ ] A second real computer as a device
 - [ ] Downloading in the real window (it asks where to save) and through the share sheet of a real iPhone
