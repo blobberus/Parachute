@@ -180,6 +180,13 @@ class Session:
         now = self.sent["seq"] if self.sent else 10 ** 12
         return recall.text([e for e in self.m.db.events(self.id, limit=10 ** 6) if after < e["seq"] < now], self.id, not after)
 
+    def mend(self):
+        """Claude cannot resume what it has no transcript of, so it begins one and is told the conversation, like a provider new to the chat."""
+        if not (self.proc and self.proc.returncode is None and self.ran_on == "claude" and not self.stopping) and self.m.lost(self.row):
+            self.lane("claude", new=1, seq=None)
+            self.m.db.update(self.id, context=0, called=0, cached=0, compacted=0)
+        return self.row
+
     def missed(self, row):
         """What the provider that answers now has to be told first, or ""."""
         k = providers.lane(row)
@@ -235,6 +242,7 @@ class Session:
                 await self.reader               # its last words must not land on the new process
             if not Path(row["cwd"]).is_dir():
                 raise ValueError(f"Folder not found: {row['cwd']}")
+            row = self.mend()
             self.set_status("starting")
             self.stopping, self.errors, self.booked = False, [], {}
             self.calls, self.stored, self.agent_calls, self.rebuilt, self.squeezed = 0, 0, {}, [], None
@@ -737,6 +745,7 @@ class Session:
         if row["seed"]:
             full = row["seed"] + "\n\n" + full
         self.sent = {"seq": seq, "text": text, "images": list(images), "refs": list(refs), "by": by}
+        row = self.mend()
         lane, missed = providers.lane(row), self.missed(row)
         full = missed + full
         self.m.push_session(self.id)
@@ -989,6 +998,10 @@ class Manager:
             hits += (self.config_dir(a["id"]) / "projects").glob(f"*/{row['claude_id'] or row['id']}.jsonl")
         return max(hits, key=lambda p: p.stat().st_mtime, default=None)
 
+    def lost(self, row):
+        """Whether Claude would resume a conversation it does not have: another provider gave the chat's first answer, or the file is gone."""
+        return bool(row["provider"] == "claude" and row["started"] and not Session.lanes(row).get("claude", {}).get("new") and not self.transcript(row))
+
     def rehome(self, aid):
         """Gives the chats of an account that is being removed to Main, with their transcripts, which live in its folder."""
         def kept(row):
@@ -1114,13 +1127,10 @@ class Manager:
             raise KeyError(sid)
         new = str(uuid.uuid4())
         about = " ".join((passage or src["title"].removeprefix("Parallel: ")).split())[:50]
-        fork, told = "", keep and src["started"] and (src["provider"] != "claude" or bool(Session.lanes(src).get("claude", {}).get("new")))
+        fork, told = "", keep and src["started"] and (src["provider"] != "claude" or bool(Session.lanes(src).get("claude", {}).get("new")) or self.lost(src))
         if keep and not told:                                       # else the record of the conversation goes with its first message
             if src["started"]:
-                path = self.transcript(src)
-                if not path:
-                    raise ValueError("Claude Code no longer has this conversation, so it cannot be continued.")
-                fork = snapshot(path, new)
+                fork = snapshot(self.transcript(src), new)
             elif src["fork_from"]:
                 fork = snapshot(Path(src["fork_from"]), new)
         self.create(src["cwd"], src["account"], f"Parallel: {about}" if src["title"] != "New session" or passage else "New session",

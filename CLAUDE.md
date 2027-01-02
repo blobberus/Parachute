@@ -223,6 +223,7 @@ Codex app-server 0.167 and Antigravity 1.6.7, one run each:
 - Codex takes `dynamicTools` only when a thread starts, so a ChatGPT chat begun without web reach does not get it later.
 - `agy models` lists a model once for each effort (`x-high`), a chat takes `x` and the effort apart and ignores a name it does not know. `grouped` in `acp.py` makes one of them.
 - With `workspace-write`, Codex still asked for every edit on a PC without its Windows sandbox set up. `codex.py` answers for edits in the chat's folders itself under "accept edits", but not for `.git`, `.claude` and the like, and not for deletions.
+- `sessions.started` means that some provider answered, not that Claude has a transcript: a chat switched before its first answer has none. `lost` and `mend` in `sessions.py` check before Claude resumes, and it is told the record instead.
 - When a chat switches with its old process alive, `stopping` must be set before anything is sent, or the old provider gets the message (`configure`).
 - Pages are fresh, the server is not: after a Python change the page of a running copy says it was updated (`stale`).
 - A text box emptied after sending goes through `clearBox` in `util.js`: setting `value` alone leaves the iPhone keyboard's correction floating over it.

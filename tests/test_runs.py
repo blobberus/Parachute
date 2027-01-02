@@ -28,6 +28,7 @@ def m(tmp_path, monkeypatch, repo):
         monkeypatch.setattr(mod, "RUNS", data / "runs")
     monkeypatch.setattr(runs, "TICK", .1)
     monkeypatch.setattr(sessions.Session, "argv", lambda s, row: [sys.executable, FAKE, "claude", log])
+    monkeypatch.setattr(sessions.Manager, "transcript", lambda s, row: Path(log))       # the stand-in writes none
     monkeypatch.setattr(providers, "find", lambda p: None)
     m = sessions.Manager(db, Hub(), "claude")
     m.told = []

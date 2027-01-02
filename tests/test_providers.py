@@ -13,6 +13,7 @@ from server.bridge import command, edit
 from server.db import Store
 from server.hub import Hub
 
+ARGV = sessions.Session.argv
 FAKE = str(Path(__file__).with_name("fake_provider.py"))
 
 
@@ -26,13 +27,21 @@ def m(tmp_path, monkeypatch):
     db.set("save_tokens", False)
     log = str(tmp_path / "log")
     monkeypatch.setattr(recall, "FOLDER", tmp_path / "recall")
-    monkeypatch.setattr(sessions.Session, "argv", lambda s, row: [sys.executable, FAKE, "claude", log])
+    began = []
+
+    def argv(s, row):
+        """What the real program would be started with is kept, and the transcript it would write is made."""
+        began.append(ARGV(s, row))
+        (tmp_path / "a" / "projects" / "x").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "a" / "projects" / "x" / f"{row['claude_id'] or s.id}.jsonl").touch()
+        return [sys.executable, FAKE, "claude", log]
+    monkeypatch.setattr(sessions.Session, "argv", argv)
     monkeypatch.setattr(providers.Providers, "argv", lambda s, p, lean=True: [sys.executable, FAKE, p, log])
     monkeypatch.setattr(providers, "find", lambda p: sys.executable)
     m = sessions.Manager(db, Hub(), "claude")
     m.providers.known = {p: {"ready": True, "models": [{"value": v, "displayName": n, "supportedEffortLevels": ["low", "medium"], "default": True}]}
                          for p, v, n in (("chatgpt", "gpt-big", "GPT-Big"), ("gemini", "gemini-pro", "Gemini Pro"))}
-    m.told = []
+    m.told, m.began = [], began
     m.tell = lambda *a: m.told.append(a[-1])
     m.log = lambda: [json.loads(x) for x in (Path(log).read_text("utf-8") if Path(log).exists() else "").splitlines(True) if x.endswith("\n")]
     m.full = lambda p, on=True: Path(f"{log}.{p}.full").touch() if on else Path(f"{log}.{p}.full").unlink()
@@ -109,6 +118,50 @@ def test_a_chat_goes_round_all_providers_and_each_hears_what_it_missed(m):
         assert [t["provider"] for t in turned] == ["chatgpt", "gemini", "claude", "chatgpt"]
         costs = [e["cost"] for e in m.db.events(s.id, limit=999) if e["t"] == "result"]
         assert costs[0] == 0.01 and costs[1] is None                    # what a plan's tokens cost is not known
+    run(m, go)
+
+
+@pytest.mark.parametrize("how", ["summary", "branch", "clear"])
+def test_claude_comes_to_a_chat_that_another_provider_began(m, how):
+    """Made for Claude and switched before its first answer: there is no transcript to resume."""
+    async def go():
+        s = m.get(m.create(m.work)["id"])
+        if how == "summary":
+            m.db.update(s.id, seed="<summary>plum</summary>")
+            m.db.add_event(s.id, {"t": "text", "text": "plum"})
+        else:
+            await say(s, "plum")
+            if how == "branch":
+                s = m.get(m.parallel(s.id)["id"])
+            else:
+                await s.clear()
+        await s.configure(provider="chatgpt")
+        await say(s, "the word is fig")
+        await s.configure(provider="claude")
+        await say(s, "which word?")
+        got = sent(m, "claude")[-1]
+        assert "--session-id" in m.began[-1] and "--resume" not in m.began[-1]
+        assert "USER: the word is fig" in got and got.endswith("which word?") and ("plum" in got) == (how != "clear")
+        await s.stop()
+        await s.reader
+        await say(s, "and now?")                                        # from here on it has one
+        assert "--resume" in m.began[-1] and sent(m, "claude")[-1] == "and now?"
+    run(m, go)
+
+
+def test_a_transcript_that_is_gone_is_replaced_by_the_record(m):
+    async def go():
+        s = m.get(m.create(m.work)["id"])
+        await say(s, "the word is plum")
+        await s.stop()
+        await s.reader
+        m.transcript(s.row).unlink()
+        b = m.get(m.parallel(s.id)["id"])                               # a parallel chat of it is told the same
+        for x in (s, b):
+            await say(x, "which word?")
+            got = sent(m, "claude")[-1]
+            assert "--session-id" in m.began[-1] and "--resume" not in m.began[-1]
+            assert "USER: the word is plum" in got and got.endswith("which word?")
     run(m, go)
 
 
