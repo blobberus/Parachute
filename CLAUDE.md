@@ -72,6 +72,7 @@ Static files are served fresh, so reload after a client change. Restart the serv
 | Dictation, pictures | `server/voice.py`, `server/images.py`, `web/js/voice.js`, `web/js/pictures.js` |
 | LaTeX: what counts as a formula, drawing it | `web/js/math.js`: `lift` takes formulas out before Markdown, `land` puts them back, `dollars` tells money from maths; KaTeX comes from `bootstrap.py` and loads with the first formula |
 | Wide tables and formulas on a phone, pulled sideways | `roomy` in `util.js` and the media query below `.tablewrap` in `app.css`; swipes leave them alone by `taken` in `touch.js` |
+| What may move sideways on a phone: only wide things, never the page or menu around them | the media query above `.measure` in `app.css`. Anything new that can be wider than the screen needs its own scrolling box (`roomy`, `figures` in `util.js`), or it is cut off |
 | Pictures and HTML pages named in a reply | `web/js/rich.js` (`enrich`, called by `md` in `util.js`) |
 | Text sizes in replies (`<font size=1>` to 7) | `.md font` in `app.css`; `flat` in `notify.py` takes the tags out |
 | Graphs with sliders (```` ```graph ````) | `web/js/graph.js` (`read` parses, `graph` draws); Claude learns the format in `TOOL` in `server/window.py` |

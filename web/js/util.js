@@ -157,6 +157,8 @@ export function roomy(el) {
     for (const c of t.querySelectorAll('th, td')) { let n = c.textContent.trim().length; for (const x of c.querySelectorAll('.tex')) n -= x.textContent.length; c.classList.toggle('long', n > 24); }
   }
 }
+/** A table of figures on a page, in a box of its own that is pulled sideways where it is too wide. */
+export const figures = (...rows) => h('div.tablewrap', h('table.plain', rows));
 /** Renders Markdown into `el`. All HTML passes through DOMPurify. `fix` maps relative image links. `paths` is given for Claude's words:
  *  true links the file names in them, false is a chat on another computer. */
 export function md(el, text, { fix, live, cwd, paths } = {}) {

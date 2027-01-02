@@ -1,5 +1,5 @@
 // Usage, skills and settings.
-import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base, put, every } from './util.js';
+import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base, put, every, figures } from './util.js';
 import { S, on, saveSetting, emit, loadLimits } from './store.js';
 import { devicesPage } from './devices.js';
 import * as L from './layout.js';
@@ -41,7 +41,7 @@ L.register('usage', { icon: 'usage', open(tab, el) {
       for (const x = new Date(all[0].day.slice(0, 7) + '-01T00:00'); x <= today; x.setMonth(x.getMonth() + 1)) { const k = key(x).slice(0, 7); rows.push(by.get(k) || { day: k, output: 0, cost: 0 }); }
     } else for (let i = span - 1; i >= 0; i--) { const x = new Date(today); x.setDate(x.getDate() - i); const k = key(x); rows.push(all.find(r => r.day === k) || { day: k, output: 0, cost: 0 }); }
     const read = sum(all, 'cache_read'), fresh = sum(all, 'input') + sum(all, 'cache_write'), top = Math.max(...rows.map(r => r[by]), by === 'cost' ? .01 : 1), ask = d.kinds.find(k => k.kind === 'ask');
-    const table = (title, list, name) => h('section', h('h2', title), h('table.plain', h('tr', h('th'), h('th.num', 'Tokens out'), h('th.num', 'Cost')), list.map(r => h('tr', h('td', name(r)), h('td.num', num(r.output)), h('td.num', usd(r.cost))))));
+    const table = (title, list, name) => h('section', h('h2', title), figures(h('tr', h('th'), h('th.num', 'Tokens out'), h('th.num', 'Cost')), list.map(r => h('tr', h('td', name(r)), h('td.num', num(r.output)), h('td.num', usd(r.cost))))));
     put(b, h('div.row', h('h1', 'Usage'), h('span.grow'), h('div.seg', [7, 30, 90, 0].map(n => h('button', { class: n === days ? 'on' : '', onclick: () => { days = n; load(); } }, n ? n + ' days' : 'All time')))),
       plan, h('h2', 'Used in Parachute'), many() && h('div.seg', [[true, 'All accounts'], [false, mine()]].map(([k, n]) => h('button', { class: every === k ? 'on' : '', onclick: () => { every = k; load(); } }, n))), h('p.muted', 'At API list prices, which is not what a subscription bills.' + (ready().length > 1 ? ' ChatGPT and Gemini are counted in tokens only, under All accounts.' : '')),
       h('dl.kpis', [['Tokens out', num(sum(all, 'output'))], ['Cost at list price', usd(sum(all, 'cost'))], ['Input read from cache', read + fresh ? Math.round(100 * read / (read + fresh)) + '%' : '–'], ['Quick asks', ask ? `${ask.n} for ${usd(ask.cost)}` : '0']].map(([k, v]) => h('div', h('dt', k), h('dd', v)))),
@@ -54,9 +54,9 @@ L.register('usage', { icon: 'usage', open(tab, el) {
   function saved(d) {
     const price = l => l.reduce((s, r) => s + (storing(r.model, r.tokens) || 0), 0), by = Object.keys(CAUSES).map(k => [k, d.rebuilds.filter(r => r.cause === k)]).filter(x => x[1].length), again = d.rebuilds.filter(r => r.cause !== 'first'), turns = sum(d.efforts, 'n');
     return h('div.cols', h('section', h('h2', 'Cache rebuilds'), h('p.muted', by.length ? `${num(sum(again, 'tokens'))} tokens were stored again after a chat’s first message, about ${usd(price(again))} at list price. Reading them from the cache would have cost a small part of that.` : 'None recorded yet.'),
-        by.length ? h('table.plain', h('tr', h('th'), h('th.num', 'Times'), h('th.num', 'Tokens'), h('th.num', 'About')), by.map(([k, l]) => h('tr', h('td', CAUSES[k]), h('td.num', num(sum(l, 'n'))), h('td.num', num(sum(l, 'tokens'))), h('td.num', usd(price(l)))))) : null),
+        by.length ? figures(h('tr', h('th'), h('th.num', 'Times'), h('th.num', 'Tokens'), h('th.num', 'About')), by.map(([k, l]) => h('tr', h('td', CAUSES[k]), h('td.num', num(sum(l, 'n'))), h('td.num', num(sum(l, 'tokens'))), h('td.num', usd(price(l)))))) : null),
       h('section', h('h2', 'Model calls'), h('p.muted', turns ? `${(sum(d.efforts, 'calls') / turns).toFixed(1)} calls a turn, and ${(sum(d.efforts, 'agent_calls') / turns).toFixed(1)} by agents. Each call rereads its whole context.` : 'None recorded yet.'),
-        turns ? h('table.plain', h('tr', h('th', 'Effort'), h('th.num', 'Turns'), h('th.num', 'Calls a turn'), h('th.num', 'By agents')), d.efforts.map(r => h('tr', h('td', r.effort || 'automatic'), h('td.num', num(r.n)), h('td.num', (r.calls / r.n).toFixed(1)), h('td.num', (r.agent_calls / r.n).toFixed(1))))) : null));
+        turns ? figures(h('tr', h('th', 'Effort'), h('th.num', 'Turns'), h('th.num', 'Calls a turn'), h('th.num', 'By agents')), d.efforts.map(r => h('tr', h('td', r.effort || 'automatic'), h('td.num', num(r.n)), h('td.num', (r.calls / r.n).toFixed(1)), h('td.num', (r.agent_calls / r.n).toFixed(1))))) : null));
   }
   /** One provider's box: its mark and colour, then the limits of each of its accounts. A single account is named in the head. */
   const lane = ([p, list]) => { const sub = ([n, x]) => h('small.muted', [n, planName(x?.plan)].filter(Boolean).join(', ')), one = list.length === 1;

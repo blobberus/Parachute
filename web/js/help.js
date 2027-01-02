@@ -12,7 +12,7 @@ export function help() {
   const draw = () => {
     const w = find.value.toLowerCase(), group = (title, about, rows) => { const hit = rows.filter(r => (r[0] + ' ' + r[1]).toLowerCase().includes(w)); return hit.length ? h('section', h('h3', title), about && h('p.muted', about), hit.map(([k, l, run]) => h(run ? 'button.hrow' : 'div.hrow', run ? { onclick: () => { d.close(); guard(async () => run())(); } } : null, h('kbd', k), h('span', l)))) : null; };
     const all = [group('Anywhere', null, KEYS), group('Space, then', 'Or Alt with the same key, which also works while you type.', COMMANDS), group('In a chat', null, OTHER), group('Type in the message box', 'Your skills and Claude Code’s own commands work there too.', Object.entries(SLASH).map(([k, x]) => ['/' + k, x.hint]))];
-    put(list, all.some(Boolean) ? all : h('p.muted', 'No shortcut matches.'));
+    put(list, all.some(Boolean) ? h('div', all) : h('p.muted', 'No shortcut matches.'));
   };
   d.onkeydown = e => { if (e.ctrlKey && e.key.toLowerCase() === 'h') { e.preventDefault(); d.close(); } };
   d.onclick = e => { if (e.target === d) d.close(); }; d.onclose = () => { d.remove(); open = null; };

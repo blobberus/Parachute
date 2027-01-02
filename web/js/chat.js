@@ -1,5 +1,5 @@
 // A conversation, set like a terminal: prompt, prose, one quiet line per tool.
-import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, every, mobile, touch, put, via, remote, clearBox } from './util.js';
+import { $, h, api, q, icon, ib, md, menu, dialog, toast, guard, num, usd, size, base, join, isAbs, ago, change, diffView, every, mobile, touch, put, via, remote, clearBox, figures } from './util.js';
 import { S, on, emit, wsSend, unsent, load, seenChat } from './store.js';
 import { words } from './math.js';
 import * as L from './layout.js';
@@ -433,7 +433,7 @@ export async function handoff(sid, model) {
 async function contextView(sid) {
   const d = await api(`sessions/${sid}/context`), used = d.categories.filter(c => c.kind === 'used'), total = used.reduce((s, c) => s + c.tokens, 0);
   const max = d.maxTokens || d.rawMaxTokens || S.sessions.get(sid).window || 0;
-  const g = h('dialog', h('h2', 'What fills the context'), h('p.muted', `${num(total)}${max ? ' of ' + num(max) : ''} tokens`), h('table.plain', used.sort((a, b) => b.tokens - a.tokens).map(c => h('tr', h('td', c.name), h('td.bar', h('i', { style: { width: 100 * c.tokens / Math.max(1, used[0].tokens) + '%' } })), h('td.num', num(c.tokens))))), h('div.row.end', h('button', { onclick: () => g.close() }, 'Close')));
+  const g = h('dialog', h('h2', 'What fills the context'), h('p.muted', `${num(total)}${max ? ' of ' + num(max) : ''} tokens`), figures(used.sort((a, b) => b.tokens - a.tokens).map(c => h('tr', h('td', c.name), h('td.bar', h('i', { style: { width: 100 * c.tokens / Math.max(1, used[0].tokens) + '%' } })), h('td.num', num(c.tokens))))), h('div.row.end', h('button', { onclick: () => g.close() }, 'Close')));
   g.onclose = () => g.remove(); document.body.append(g); g.showModal();
 }
 export { contextView };
