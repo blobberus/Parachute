@@ -1045,6 +1045,8 @@ class Manager:
         p = o.get("provider") or (providers.of(o["model"]) if o.get("model") else here.get("provider") or g("provider"))
         if p not in providers.NAMES or p != "claude" and not self.providers.known.get(p, {}).get("ready"):
             p, here = "claude", {}
+        if p == "gemini" and projects.is_plain(cwd) and not o.get("provider") and not o.get("model"):       # the usual choice, but it cannot run there
+            p = "claude"
         login = o.get("login") or here.get("login") or ""
         if p == "claude" or all(x["id"] != login for x in self.providers.logins(p)):
             login = "" if p == "claude" else self.providers.usual(p, account)

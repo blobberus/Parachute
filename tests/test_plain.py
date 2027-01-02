@@ -1,4 +1,6 @@
 """Chats without a folder: they work, and nothing on the computer is in their reach."""
+import asyncio
+
 import pytest
 
 from server import codex, config, projects, sessions
@@ -77,3 +79,12 @@ def test_codex_is_told_no_without_asking_the_user(mode):
         assert said.pop() == {"id": 1, "result": {"decision": "decline"}}
     b.asked(2, "item/permissions/requestApproval", {"threadId": "t", "permissions": {"fileSystem": {"read": ["C:/"]}}})
     assert said.pop() == {"id": 2, "result": {"permissions": {}, "scope": "turn"}}
+
+
+def test_gemini_does_not_run_in_it(m, tmp_path):
+    m.providers.known = {"gemini": {"ready": True, "models": []}}
+    m.db.set("provider", "gemini")
+    assert m.create(tmp_path)["provider"] == "gemini" and m.create(PLAIN)["provider"] == "claude"
+    s = m.get(m.create(PLAIN, provider="gemini")["id"])
+    with pytest.raises(ValueError, match="without a folder"):
+        asyncio.run(m.providers.spawn(s, s.row))

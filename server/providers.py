@@ -191,6 +191,8 @@ class Providers:
         if v and (v["only"] or any(f["access"] == "read" for f in v["folders"])):
             raise ValueError(f"This project limits which folders may be used. Parachute can only make sure of that with Claude, so {NAMES[p]} does not run in it. "
                              "Lift the limit on the project page, or switch this chat to Claude.")
+        if projects.is_plain(cwd) and p == "gemini":
+            raise ValueError("Parachute cannot keep Gemini away from the files of this computer, so it does not run in a chat without a folder. Switch this chat to Claude or ChatGPT.")
         args, plain, env = projects.session_args(cwd, s.rules(row)), projects.is_plain(cwd), self.env(p, row["login"])
         here = s.lanes(row).get(lane(row)) or {}
         roots = [SKILL_PLUGIN / "skills", self.m.config_dir(row["account"]) / "skills", Path(cwd) / ".claude" / "skills"]
