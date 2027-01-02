@@ -21,7 +21,7 @@ const otherModel = (r, m) => api('sessions/' + r.id, { model: m.value, ...(m.sup
 /** Choices for one chat. Each: {label, hint, on, run} */
 export const models = r => !isClaude(r) ? modelsOf(providerOf(r)).map(m => ({ label: m.displayName, hint: m.description, on: m.value === r.model, run: () => otherModel(r, m) })) : (S.catalog.models.length ? S.catalog.models.map(m => [m.value, m.displayName, m.description]) : [['claude-opus-5-5', 'Opus 5.5'], ['opus', 'Opus, newest'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]).map(([v, label, hint]) => ({ label, hint, on: v === r.model, run: () => switchModel(r, v, handoff) }));
 export const efforts = r => (modelOf(r)?.supportedEffortLevels || (isClaude(r) ? EFFORTS : [])).map(x => ({ label: x, on: x === r.effort, run: () => set(r, 'effort', x) }));
-export const modes = r => MODES.map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set(r, 'mode', v) }));
+export const modes = r => MODES.filter(([v]) => !r.plain || !/Edits|plan/.test(v)).map(([v, label, hint]) => ({ label, hint, on: v === r.mode, run: () => set(r, 'mode', v) }));
 
 const REACH = [['off', 'Off', 'the chat does not have the tool'], ['ask', 'Ask first', 'you allow each video'], ['auto', 'Auto-approve', 'reads captions without asking']];
 /** Web reach in one chat. The setting rules over it, so with that off there is nothing to choose here. */

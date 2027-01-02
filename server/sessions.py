@@ -1051,10 +1051,13 @@ class Manager:
         if p == "claude" or all(x["id"] != login for x in self.providers.logins(p)):
             login = "" if p == "claude" else self.providers.usual(p, account)
         model, effort = self.providers.default(p, account)
+        mode = o.get("mode") or g("mode")
+        if projects.is_plain(cwd) and mode in ("plan", "acceptEdits"):       # nothing to plan or edit there, and no tool to end a plan with
+            mode = "manual"
         lanes = {} if p == "claude" else {f"{p}:{login}": {"on": 1}, "claude": {"new": 1}}
         self.db.run("insert or replace into sessions(id,title,cwd,account,model,effort,mode,lean,autocontinue,created,updated,started,provider,login,lanes,reach) "
                     "values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", sid, title, str(cwd), account,
-                    o.get("model") or here.get("model") or model, o.get("effort") or here.get("effort") or effort, o.get("mode") or g("mode"),
+                    o.get("model") or here.get("model") or model, o.get("effort") or here.get("effort") or effort, mode,
                     int(o.get("lean", g("lean"))), int(o.get("autocontinue", g("autocontinue"))), now, now, started, p, login, json.dumps(lanes),
                     o["reach"] if o.get("reach") in reach.MODES else "off" if "reach" in o else g("reach"))
         self.push_session(sid)
