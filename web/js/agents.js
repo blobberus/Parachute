@@ -9,10 +9,10 @@ const secs = s => s < 60 ? Math.max(0, Math.round(s)) + 's' : Math.floor(s / 60)
 const ns = (t, a) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); return e; };
 
 // What a link carries, as `kind` in server/agents.py names it: name, shape, what is in it. Shape and colour both differ, so either is enough.
-const KINDS = { plan: ['Task or plan', 'M1.5 1.5h9v9h-9z', 'what to do, and how'], build: ['Built work', 'M6 1a5 5 0 1 1 0 10a5 5 0 1 1 0-10z', 'work so far, to go on with'],
+export const KINDS = { plan: ['Task or plan', 'M1.5 1.5h9v9h-9z', 'what to do, and how'], build: ['Built work', 'M6 1a5 5 0 1 1 0 10a5 5 0 1 1 0-10z', 'work so far, to go on with'],
   final: ['Finished result', 'M6 1l5.4 9.8H.6z', 'finished work, or the report on it'], review: ['Review', 'M6 .4L11.6 6 6 11.6.4 6z', 'what a check of the work found'],
   note: ['Message', 'M6 2a4 4 0 1 1 0 8a4 4 0 1 1 0-8z', 'a question, an answer or other news'], fail: ['Failure', 'M2 2l8 8M10 2l-8 8', 'why it could not finish'] };
-const shape = k => { const s = ns('svg', { viewBox: '0 0 12 12', class: 'shape s-' + k, 'aria-hidden': 'true' }); s.append(ns('path', { d: KINDS[k][1] })); return s; };
+export const shape = k => { const s = ns('svg', { viewBox: '0 0 12 12', class: 'shape s-' + k, 'aria-hidden': 'true' }); s.append(ns('path', { d: KINDS[k][1] })); return s; };
 const FLY = 1400, calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const openAgents = sid => L.open({ kind: 'agents', key: sid, title: 'Agents' }, 'side');

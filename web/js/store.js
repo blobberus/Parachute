@@ -8,7 +8,7 @@ export const emit = (ch, m) => subs[ch]?.forEach(f => f(m));
 
 /** Chats belong to an account. All are known here, so one that needs an answer can say so; only these are listed. */
 export const mine = s => s?.account === S.settings.account;
-export const myChats = () => [...S.sessions.values()].filter(mine);
+export const myChats = () => [...S.sessions.values()].filter(s => mine(s) && !s.run);      // the agents of a run are shown there
 
 let ws, tries = 0, queue = [], want = [], told = '', heard = 0, timer;
 const sent = new Map();                                 // messages the server has not confirmed: they show as sending, and go again on a new link

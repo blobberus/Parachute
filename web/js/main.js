@@ -18,6 +18,7 @@ import './clean.js';
 import './keys.js';
 import { far, deviceSwitch, deviceMenu, useDevice, deviceName, arrive, refused } from './devices.js';
 import { openAgents } from './agents.js';
+import './runs.js';
 import { openProjects } from './projects.js';
 import { openGit } from './git.js';
 import { openPage, signIn } from './panels.js';
