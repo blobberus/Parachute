@@ -24,6 +24,8 @@ export async function newChat(o = {}) {
   const s = await api('sessions', { cwd, ...o }); S.sessions.set(s.id, s); folded.delete(s.cwd.toLowerCase()); keepFolds(); emit('rows'); closeSide();      // it must not start out of sight
   L.open({ kind: 'chat', key: s.id, title: s.title }, o.where || 'here'); return s;
 }
+/** An ordinary chat, which sees nothing of this computer. An older server does not know it yet. */
+export const plainChat = o => S.plain ? newChat({ ...o, cwd: S.plain }) : toast('Parachute was updated. Restart it to use this.');
 export const sideOpen = () => drawer() ? document.body.classList.contains('side-open') : !document.body.classList.contains('side-off');
 /** Shows or hides the sidebar, whether it stands beside the page or lies over it. */
 export function toggleSide(on = !sideOpen()) { document.body.classList.toggle(drawer() ? 'side-open' : 'side-off', drawer() ? on : !on); if (!drawer()) localStorage.setItem('side-off', on ? '' : '1'); emit('side'); }
@@ -86,7 +88,7 @@ export function chooseFolder(start, files = false) {
 
 export function newMenu(at) {
   const cwd = folder || S.home;
-  menu(at, [{ label: 'New chat', hint: 'n', run: () => newChat() }, { label: 'New chat in another folder', run: async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } } }, S.settings.accounts.length > 1 && { head: 'New chat as' }, ...(S.settings.accounts.length > 1 ? S.settings.accounts.map(a => ({ label: a.name, run: () => newChat({ account: a.id }) })) : []), null,
+  menu(at, [{ label: 'New chat', hint: 'n', run: () => newChat() }, { label: 'New chat without a folder', hint: 'sees no files', run: () => plainChat() }, { label: 'New chat in another folder', run: async () => { const c = await chooseFolder(); if (c) { setFolder(c); await newChat({ cwd: c }); } } }, S.settings.accounts.length > 1 && { head: 'New chat as' }, ...(S.settings.accounts.length > 1 ? S.settings.accounts.map(a => ({ label: a.name, run: () => newChat({ account: a.id }) })) : []), null,
     { label: 'Terminal', hint: 't', run: () => newTerm(cwd, 'here') }, { label: 'Claude Code in a terminal', run: () => newTerm(cwd, 'here', 'claude') }, { label: 'Git and GitHub', hint: 'g', run: () => openGit(cwd, 'here') }, { label: 'Web page', hint: 'w', run: () => newWeb() }, { label: 'New project', run: () => createProject() }, null, { label: 'Continue an earlier conversation', hint: 'from the terminal', run: past }].filter(x => x !== false));
 }
 export async function past() {
