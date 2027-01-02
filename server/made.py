@@ -31,8 +31,12 @@ def listing(events, cwd, since):
     """[{name, path, size, time, save}], newest first. `save` is a link to that one file, empty if it is too big."""
     cwd = files.norm(cwd)
     home, failed, found = cwd.resolve(), {e["id"] for e in events if e["t"] == "done" and e.get("error")}, {}
+    asked = set()                                                         # a long chat names the same files again and again
 
     def take(target, wrote):
+        if (target, wrote) in asked:
+            return
+        asked.add((target, wrote))
         try:
             p = files.norm(str(cwd / target))
             if str(p).startswith("\\\\") and not str(p).lower().startswith(cwd.anchor.lower()):
