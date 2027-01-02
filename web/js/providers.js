@@ -10,17 +10,17 @@ const all = () => S.providers || ONLY;
 export const ready = () => Object.keys(all()).filter(p => all()[p].ready);
 export const providerOf = r => r?.provider || 'claude';
 export const isClaude = r => providerOf(r) === 'claude';
-export const nameOf = p => all()[p]?.name || 'Claude';
+export const nameOf = p => p === 'local' ? 'Local' : all()[p]?.name || 'Claude';
 /** Who writes in this chat, for the words around it. */
 export const who = r => nameOf(providerOf(r));
-export const modelsOf = p => p === 'claude' ? S.catalog.models : all()[p]?.models || [];
+export const modelsOf = p => p === 'local' ? (S.local?.models || []).map(m => ({ value: m.id, displayName: m.name })) : p === 'claude' ? S.catalog.models : all()[p]?.models || [];
 export const logins = p => S.settings.logins?.[p] || [];
 /** Claude's accounts this window may show: on a device that has full control, also those it does not belong to. */
 export const accounts = () => S.visit?.length ? S.visit : S.settings.accounts;
 /** Where a chat's limits and usage are kept: its Claude account, or "chatgpt:login". */
 export const laneOf = r => isClaude(r) ? r?.account || S.settings.account : `${r.provider}:${r.login}`;
 /** The name of such a place: "Work", or "ChatGPT: Work". */
-export const laneName = k => { const [p, id] = k.split(':'); return id ? `${nameOf(p)}: ${logins(p).find(x => x.id === id)?.name || 'removed account'}` : S.settings.accounts.find(a => a.id === k)?.name || 'Removed account'; };
+export const laneName = k => { const [p, id] = k.split(':'); return p === 'local' ? 'Local' : id ? `${nameOf(p)}: ${logins(p).find(x => x.id === id)?.name || 'removed account'}` : S.settings.accounts.find(a => a.id === k)?.name || 'Removed account'; };
 /** Every such place: Claude's accounts, then those of the other providers. */
 export const lanes = () => [...S.settings.accounts.map(a => a.id), ...Object.keys(S.limits).filter(k => k.includes(':'))];
 /** The places besides `id` whose limits matter now: none, unless chats of two or more providers are at work at once. */
@@ -52,7 +52,7 @@ export const nextProvider = guard(async r => {
   if (!r) return toast('Open a chat first.');
   if (!S.providers) return toast('Restart Parachute to use other providers.');
   const list = ready().filter(p => fits(r, p)), now = r.then?.provider || providerOf(r);
-  if (list.length < 2) return toast(r.plain && ready().length > 1 ? 'Of those signed in, only Claude can answer in a chat without a folder.' : 'Only Claude is signed in. Add ChatGPT or Gemini under Settings, Accounts.');
+  if (!list.length || list.length < 2 && now !== 'local') return toast(r.plain && ready().length > 1 ? 'Of those signed in, only Claude can answer in a chat without a folder.' : 'Only Claude is signed in. Add ChatGPT or Gemini under Settings, Accounts.');
   const p = list[(list.indexOf(now) + 1) % list.length]; await change(r, { provider: p, ...usual(p) });
 });
 /** Ctrl+S in a chat of another provider: its next account. */

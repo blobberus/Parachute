@@ -1,0 +1,20 @@
+"""Local management and usage in the isolated browser server."""
+from test_run_panel import app, browser, page  # noqa: F401
+
+
+def test_empty_folder_and_usage(app, page):
+    g = page(app.chat())
+    data = app("GET", "/api/local-models")
+    assert data == {"models": [], "loaded": "", "engine": False, "desktop": True}
+    g.evaluate("async () => (await import('/js/panels.js')).openPage('settings', 'models')")
+    g.get_by_text("No GGUF models found.").wait_for()
+    assert g.get_by_role("button", name="Install engine").is_enabled()
+    assert g.get_by_role("button", name="Open folder").is_enabled()
+    data["models"] = [dict(id="local:abc", name="Sample", parameters="7B", tokens=321, reason="")]
+    g.route("**/api/local-models", lambda route: route.fulfill(json=data))
+    g.get_by_text("Refresh", exact=True).click()
+    g.get_by_text("Sample", exact=True).wait_for()
+    g.evaluate("async () => (await import('/js/panels.js')).openPage('usage')")
+    row = g.locator("tr", has_text="Sample")
+    row.wait_for()
+    assert row.locator("td").all_text_contents() == ["Sample", "7B", "321"]

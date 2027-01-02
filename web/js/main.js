@@ -38,7 +38,7 @@ function accountMenu(at) {
 }
 function accountSwitch() {
   const s = currentSession();
-  if (s && !isClaude(s)) {                                      // the chat is with another provider: its account, and Ctrl+S goes through those
+  if (s && !isClaude(s) && s.provider !== 'local') {                                      // the chat is with another provider: its account, and Ctrl+S goes through those
     const more = e => menu(e.currentTarget, [{ head: `${who(s)} account for this chat` }, ...loginItems(s), null, { label: 'Manage accounts', run: () => openPage('settings', 'accounts') }]), name = laneName(laneOf(s));
     return h('button.acct', { title: `This chat is with ${name}. Click for its other accounts, or press Ctrl+S for the next one.`, 'aria-label': `Account: ${name}. Switch`, 'aria-haspopup': 'menu', onclick: more, oncontextmenu: e => { e.preventDefault(); more(e); } }, icon('swap'), h('span', name));
   }
@@ -49,14 +49,14 @@ function accountSwitch() {
 let branch = {}, q0 = 0;
 async function getBranch() { const f = folder; if (!f) return; const g = await api('git/status?' + q({ cwd: f })).catch(() => ({})); if (f === folder) { branch = g; drawStatus(); } }
 function drawStatus() { cancelAnimationFrame(q0); q0 = requestAnimationFrame(() => {
-  const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = S.limits[laneOf(s)]?.limits?.[0];
+  const s = currentSession(), st = $('#status'), busy = s && s.status !== 'idle', win = s?.window || 0, used = win ? Math.min(1, s.context / win) : 0, lim = s?.provider !== 'local' && S.limits[laneOf(s)]?.limits?.[0];
   const out = (s?.totals.output || 0) + (busy ? s.live || 0 : 0), mode = !S.online ? 'OFFLINE' : S.device ? 'VIEW ONLY' : !s ? 'READY' : s.status === 'waiting' ? 'NEEDS YOU' : busy ? 'WORKING' : { manual: 'ASK FIRST', acceptEdits: 'EDITS OK', plan: 'PLAN', auto: 'AUTO' }[s.mode];
   put(st, ...[h('button.sidebtn', { 'aria-label': 'Show or hide the sidebar', title: 'Show or hide the sidebar (Ctrl+B)', onclick: () => toggleSide() }, icon(tablet.matches ? 'menu' : 'side')), h('span.mode', { class: !S.online ? 'bad' : s?.status === 'waiting' ? 'warn' : busy ? 'busy' : '' }, mode), folder && !S.device && h('button', { title: folder, onclick: e => menu(e.currentTarget, [...S.settings.recent_folders.map(f => ({ label: base(f), hint: f, run: () => setFolder(f) })), null, { label: 'Open another folder', run: async () => setFolder(await chooseFolder()) }]) }, base(folder)),
     accountSwitch(), deviceSwitch(),
     branch.repo && !S.device && h('button.branch', { title: 'Git and GitHub', onclick: () => openGit(folder) }, icon('git'), branch.branch, branch.files?.length ? ` +${branch.files.length}` : ''), h('span.grow'),
     h('button.keys', { title: 'Leader keys', onclick: leader }, 'Space keys'),
-    s && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : s.context ? `${num(s.context)} used` : 'context')),
-    s && !S.device && s.provider !== 'gemini' && h('button.compact', { title: COMPACT, disabled: !s.context || compacting(s), onclick: () => compact(currentSession()) }, '/COMPACT'),
+    s && s.provider !== 'local' && h('button', { title: `${num(s.context)} tokens of context used${win ? ' of ' + num(win) : ''}. Click for the breakdown.`, onclick: guard(() => contextView(s.id)) }, canopy(used), h('span.num', win ? `${num(win - s.context)} left` : s.context ? `${num(s.context)} used` : 'context')),
+    s && !S.device && !['local', 'gemini'].includes(s.provider) && h('button.compact', { title: COMPACT, disabled: !s.context || compacting(s), onclick: () => compact(currentSession()) }, '/COMPACT'),
     s?.agents && h('button', { title: 'Agents working. Click for the map.', onclick: () => openAgents(s.id) }, h('span.spin'), `${s.agents} agent${s.agents > 1 ? 's' : ''}`),
     s && h('button.num', { title: 'Tokens written in this chat', onclick: () => openPage('usage') }, `${num(out)} out`), s && (isClaude(s) || s.totals.cost > 0) && h('button.num', { title: isClaude(s) ? 'This chat at API list price' : 'What Claude wrote in this chat, at API list price', onclick: () => openPage('usage') }, usd(s.totals.cost)),
     lim && h('button.num', { title: `${lim.name} plan limit used. Click for usage.`, onclick: () => openPage('usage'), class: lim.used >= 75 ? 'low' : '' }, `${lim.name} ${Math.round(lim.used)}%`)].filter(Boolean));

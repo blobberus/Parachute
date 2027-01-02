@@ -5,6 +5,7 @@ import { words } from './math.js';
 import * as L from './layout.js';
 import { attach, fromBlob, markup, pickFile, typeOf } from './pictures.js';
 import { start as dictate } from './voice.js';
+import { drawLoad, localReason, modelMenu, refreshLocal } from './local.js';
 import { slash, clearing, models, efforts, modes, reaches, COMMANDS as SLASH } from './slash.js';
 import { openAgents } from './agents.js';
 import { NAMES as RUNS, known } from './runs.js';
@@ -64,7 +65,8 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     !touch.matches && !row().plain && { label: 'Attach a file by its path', hint: 'no copy', run: guard(async () => { const p = await chooseFile(row().cwd); if (p) addPath({ name: base(p), path: p }); }) }, !row().plain && { label: 'Mention a file', hint: '@', run: () => { input.value += (/(^|\s)$/.test(input.value) ? '' : ' ') + '@'; input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.oninput(); } }]));
   const micB = ib('mic', 'Dictate (hold Ctrl+Space, or tap it for hands-free)', () => dictate(input, input._voice())), refbox = h('div.refs'), fbox = h('div.refs');
   const down = h('button.down', { hidden: true, 'aria-label': 'Jump to latest', onclick: () => { stick = true; jump(bottom); } }, '↓ latest');
-  const box = h('div.composer', perms, offer, h('div.rundocks'), queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, micB, sendB), chips);
+  const blocked = h('span.modelblock', { hidden: true, role: 'status' });
+  const box = h('div.composer', perms, offer, h('div.rundocks'), queued, sug, refbox, fbox, thumbs, h('div.inwrap', plusB, input, blocked, micB, sendB), chips);
   const scroller = h('div.scroll', older, list), note = h('div.viewonly'), pinned = h('button.pinned', { hidden: true, title: 'Your message. Click to go to it', onclick: () => { const to = above; stick = false; jump(() => to?.scrollIntoView({ block: 'start' })); } }, h('span.prompt', '❯'), h('span')); el.append(scroller, pinned, down, away ? note : box);
   let tools = new Map(), stick = true, first = 0, live = null, images = [], refs = [], paths = [], hist = -1, dead = false; const makes = maker(sid, away), runs = away ? null : chatRuns({ sid, row, list, scroller, more: () => more(), hold: () => { stick = false; down.hidden = false; }, card: (p, a) => permCard(p, a) });
   if (runs) box.querySelector('.rundocks').replaceWith(runs.dock);
@@ -187,7 +189,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
     x.send(file);
   }
   /** Pictures Claude can see go in as pictures, HEIC from an iPhone made into one; anything else, too big, or unreadable here goes as a file. */
-  const takeFile = guard(async f => { if (/^image\/(png|jpe?g|gif|webp|hei[cf]|avif)$/.test(typeOf(f)) && f.size < 30e6) { const p = await fromBlob(f).catch(() => null); if (p) return addPic(p); } upload(f); });
+  const takeFile = guard(async f => { if (row().provider === 'local') return toast('Local models accept text only.'); if (/^image\/(png|jpe?g|gif|webp|hei[cf]|avif)$/.test(typeOf(f)) && f.size < 30e6) { const p = await fromBlob(f).catch(() => null); if (p) return addPic(p); } upload(f); });
   /** Claude cannot open a HEIC file, which is what an iPhone's photo library gives here, so those go in as pictures. */
   const pickAny = async () => { for (const f of await pickFile({ accept: '' })) /hei[cf]$/.test(typeOf(f)) ? await takeFile(f) : upload(f); };
   function addRef(r) { refs.push(r); drawRefs(); if (!touch.matches) input.focus(); }
@@ -250,41 +252,66 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
       h('div.row.end', h('button', { onclick: () => { declined.add(key); draw(); input.focus(); } }, 'Continue in full'), h('button.primary', { onclick: guard(async () => { const draft = input.value; await fromSummary(row(), { draft }); if (draft) ctx.done(); }) }, 'Start from the summary'))); bottom();
   }
   const cacheMenu = (e, c) => menu(e.currentTarget, [{ head: c.tip }, row().summary_at > 0 && { label: 'New chat from the summary', hint: 'this one stays as it is', run: () => fromSummary(row()) }, { label: 'Compact now', hint: 'summarise to free context', run: () => compact(row()) }, { label: 'What fills the context', run: () => contextView(sid) }].filter(Boolean));
+  let checked;
+  const checkLocal = () => refreshLocal().catch(() => { if (!dead) { checked = null; blocked.textContent = 'Cannot check local memory. Reconnect to try again.'; } });
   function draw() {
     drawQueue(); drawOffer(); const r = row(), cache = cacheOf(r); clock = cache?.text || ''; const busy = r.status && r.status !== 'idle', ai = who(r), mine = isClaude(r), model = modelsOf(providerOf(r)).find(m => m.value === r.model), levels = efforts(r);
-    if (input.dataset.ai !== ai) { input.dataset.ai = ai; input.placeholder = `Message ${ai}` + (touch.matches ? '' : '   / skills   @ files'); input.setAttribute('aria-label', 'Message ' + ai); }
-    const halt = busy && !input.value.trim() && !images.length && !refs.length && !paths.length; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
+    const local = r.provider === 'local', reason = localReason(r);
+    if (local && checked !== r.model) { checked = r.model; checkLocal(); }
+    if (!local) checked = null;
+    if (reason) sug.hidden = true;
+    const unblocked = input.readOnly && !reason;
+    input.readOnly = !!reason;
+    input.setAttribute('aria-description', reason);
+    blocked.hidden = !reason; blocked.textContent = reason;
+    if (unblocked) grow();
+    plusB.hidden = local || !!reason; micB.hidden = !!reason;
+    drawLoad(input, r);
+    if (input.dataset.ai !== ai) { input.dataset.ai = ai; input.placeholder = local ? 'Message a local model' : `Message ${ai}` + (touch.matches ? '' : '   / skills   @ files'); input.setAttribute('aria-label', 'Message ' + ai); }
+    const halt = busy && (reason || !input.value.trim() && !images.length && !refs.length && !paths.length); sendB.disabled = !!reason && !halt; put(sendB, icon(halt ? 'stop' : 'up')); sendB.setAttribute('aria-label', halt ? 'Stop' : 'Send'); el.classList.toggle('busy', !!busy);
     put(chips,
       S.providers && h('button.chip.ai', { data: { provider: sid }, title: `Who answers (/provider). Ctrl+M goes to the next one.${r.then ? ' The change is made when this reply ends.' : ''}${r.fallback ? ` At a usage limit it goes on with ${wayName(r.fallback, r)}.` : ''}`, 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, providerItems(row())) }, ai, r.then && h('span', ` → ${r.then.provider ? nameOf(r.then.provider) : 'other account'}`)),
-      h('button.chip', { title: 'Model (/model). Changing it mid-chat re-reads the whole context once.', onclick: e => menu(e.currentTarget, models(r)) }, model?.displayName.replace(' (recommended)', '') || r.model || 'model'),
+      h('button.chip.pickmodel', { title: 'Model (/model). Ctrl+Shift+M switches between local and subscription models.', 'aria-haspopup': 'menu', onclick: () => modelMenu(chips, r, models) }, model?.displayName.replace(' (recommended)', '') || (local ? 'Choose local model' : r.model || 'model')),
       h('button.chip', { title: 'Effort (/effort): how long it thinks', hidden: !levels.length, onclick: e => menu(e.currentTarget, levels) }, r.effort ? r.effort + ' effort' : 'auto effort'),
       cache && h('button.chip.cache', { class: cache.warm ? '' : 'cold', title: cache.tip, 'aria-haspopup': 'menu', onclick: e => cacheMenu(e, cache) }, cache.text),
-      mobile.matches && r.context > 0 && r.provider !== 'gemini' && h('button.chip', { title: COMPACT, disabled: compacting(r), onclick: () => compact(r) }, '/COMPACT'),
-      h('button.chip.auto', { class: r.autocontinue ? 'on' : '', 'aria-pressed': String(!!r.autocontinue), title: r.autocontinue ? 'On: when a usage limit stops this chat, it continues by itself once the limit resets. Parachute has to be running then.' : 'When a usage limit stops this chat, continue by itself once the limit resets.', onclick: guard(() => api('sessions/' + sid, { autocontinue: !r.autocontinue }, 'PATCH')) }, r.autocontinue && r.limit_until * 1000 > Date.now() ? 'continues ' + new Date(r.limit_until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : (r.autocontinue ? '✓ ' : '') + 'autocontinue'),
-      h('button.chip', { title: 'What it may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
+      mobile.matches && r.context > 0 && !local && r.provider !== 'gemini' && h('button.chip', { title: COMPACT, disabled: compacting(r), onclick: () => compact(r) }, '/COMPACT'),
+      !local && h('button.chip.auto', { class: r.autocontinue ? 'on' : '', 'aria-pressed': String(!!r.autocontinue), title: r.autocontinue ? 'On: when a usage limit stops this chat, it continues by itself once the limit resets. Parachute has to be running then.' : 'When a usage limit stops this chat, continue by itself once the limit resets.', onclick: guard(() => api('sessions/' + sid, { autocontinue: !r.autocontinue }, 'PATCH')) }, r.autocontinue && r.limit_until * 1000 > Date.now() ? 'continues ' + new Date(r.limit_until * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : (r.autocontinue ? '✓ ' : '') + 'autocontinue'),
+      !local && h('button.chip', { title: 'What it may do without asking (/mode)', onclick: e => menu(e.currentTarget, modes(r)) }, { manual: 'ask first', acceptEdits: 'accept edits', plan: 'plan', auto: 'auto' }[r.mode] || r.mode),
       mine && !r.plain && h('button.chip', { title: 'Tools loaded at the start of the chat (/tools)', onclick: e => menu(e.currentTarget, SLASH.tools.items(r)) }, r.lean ? 'lean tools' : 'all tools'),
-      (S.settings.reach || 'off') !== 'off' && h('button.chip', { title: 'Web reach (/reach): reading YouTube captions in this chat', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, reaches(r)) }, { ask: 'reach asks', auto: 'reach auto' }[r.reach] || 'reach off'),
-      !r.plain && h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
-      !mine ? h('button.chip', { title: `The ${ai} account this chat uses (Ctrl+S for the next)`, onclick: e => menu(e.currentTarget, [...loginItems(r), null, { label: 'Manage accounts', run: () => emit('openaccounts') }]) }, laneName(laneOf(r)).split(': ')[1]) : S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
+      !local && (S.settings.reach || 'off') !== 'off' && h('button.chip', { title: 'Web reach (/reach): reading YouTube captions in this chat', 'aria-haspopup': 'menu', onclick: e => menu(e.currentTarget, reaches(r)) }, { ask: 'reach asks', auto: 'reach auto' }[r.reach] || 'reach off'),
+      !local && !r.plain && h('button.chip', { title: 'Subagents (/agents)', onclick: () => openAgents(sid) }, r.agents ? `${r.agents} agent${r.agents > 1 ? 's' : ''} working` : 'agents'),
+      !mine && !local ? h('button.chip', { title: `The ${ai} account this chat uses (Ctrl+S for the next)`, onclick: e => menu(e.currentTarget, [...loginItems(r), null, { label: 'Manage accounts', run: () => emit('openaccounts') }]) }, laneName(laneOf(r)).split(': ')[1]) : S.settings.accounts.length > 1 && h('button.chip', { title: 'The account this chat belongs to. Click to move it.', onclick: e => menu(e.currentTarget, S.settings.accounts.map(a => ({ label: a.name, on: a.id === r.account, run: () => switchAccount(sid, a) }))) }, S.settings.accounts.find(a => a.id === r.account)?.name || 'account'),
       ib('more', 'More', e => menu(e.currentTarget, [{ label: 'Find in this chat', hint: touch.matches ? '' : 'Ctrl+F', run: () => finding.open() }, { label: 'Files from this chat', hint: 'open or download', run: () => chatFiles(sid) },
-        r.provider !== 'gemini' && { label: 'Compact now', hint: 'summarise to free context', run: () => compact(r) }, { label: 'What fills the context', run: () => contextView(sid) },
+        !local && r.provider !== 'gemini' && { label: 'Compact now', hint: 'summarise to free context', run: () => compact(r) }, { label: 'What fills the context', run: () => contextView(sid) },
         { label: 'Make a parallel chat', hint: 'same history, carries on separately', run: () => parallel(sid) }, { label: 'Hand off to a fresh chat', hint: 'write a handoff, then start clean', run: () => handoff(sid) },
         mine && !r.plain && { label: 'Continue in a terminal', run: async () => { const t = await api('terms', { kind: 'claude', cwd: r.cwd, account: r.account, resume: r.started ? sid : '' }); L.open({ kind: 'term', key: t.id, title: 'Claude Code' }, 'side'); } }, null,
         { label: 'Rename', run: async () => { const x = await dialog({ title: 'Rename chat', fields: [{ name: 't', label: 'Name', value: r.title }], ok: 'Rename' }); if (x) await api('sessions/' + sid, { title: x.t }, 'PATCH'); } }].filter(x => x !== false))));
   }
   /** `now`: do not wait for the turn to end (Ctrl+Enter). */
   async function submit(now = false) {
+    if (localReason(row())) {
+      if (row().status && row().status !== 'idle') wsSend({ do: 'interrupt', sid });
+      return;
+    }
+    const local = row().provider === 'local';
+    if (local && (images.length || paths.length)) return toast('Local models accept text only. Remove attachments first.');
     if (paths.some(f => !f.path)) return toast('Wait for the file to finish uploading.');
     if (images.reduce((n, i) => n + i.data.length, 0) > 36e6) return toast('These pictures are too big to send together. Remove some.', true);   // the socket takes 40 MB
     if (!images.length && !refs.length && !paths.length) { const own = slash(input.value.trimEnd(), ctx); if (own?.none) return toast(own.none); if (own?.items.length && (own.items.length === 1 || Object.hasOwn(SLASH, input.value.trim().slice(1)))) return guard(own.items.find(i => i.label === input.value.trim())?.run || own.items[0].run)(); }
     const text = [input.value.trim(), paths.map(f => 'Attached file: ' + f.path).join('\n')].filter(Boolean).join('\n\n'), busy = row().status && row().status !== 'idle';
     if (!text && !images.length && !refs.length) { if (row().queue?.length && (now || !busy)) pushOut(); else if (busy && !now) wsSend({ do: 'interrupt', sid }); return; }
-    wsSend({ do: 'send', sid, text, now, images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; paths = []; put(thumbs); put(refbox); put(fbox); clearBox(input); hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
+    if (local) {
+      const model = row().model, draft = input.value;
+      try { await refreshLocal(); } catch { return toast('Cannot check memory. Try again when connected.', true); }
+      if (dead || localReason(row()) || model !== row().model || draft !== input.value) return;
+    }
+    wsSend({ do: 'send', sid, text, now, ...(local && { local_model: row().model }), images: images.map(({ type, data }) => ({ type, data })), refs }); images = []; refs = []; paths = []; put(thumbs); put(refbox); put(fbox); clearBox(input); hist = -1; localStorage.removeItem('draft-' + sid); grow(); stick = true; sug.hidden = true; draw();
   }
   sendB.onclick = () => submit();
   input.value = localStorage.getItem('draft-' + sid) || '';
   input.oninput = () => { grow(); suggest(); draw(); input.value ? localStorage.setItem('draft-' + sid, input.value) : localStorage.removeItem('draft-' + sid); };
   input.onkeydown = e => {
+    if (input.readOnly && e.key !== 'Escape') return;
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); sug.hidden = true; submit(true); return; }
     if (!sug.hidden) {
       const o = [...sug.querySelectorAll('button')], i = o.findIndex(x => x.classList.contains('on'));
@@ -366,7 +393,7 @@ const kind = away => ({ icon: 'chat', status: t => (away ? far.rows : S.sessions
   }
   const offs = [on('session', m => { if (m.sid === sid) { if (swapped(m.ev)) { stick = true; return guard(reload)(); } list.querySelector(m.ev.t === 'user' ? '.hint' : '.hint:not(.recover)')?.remove(); msgs.push(m.ev); add(m.ev); } }), on('leave', o => { if (el.getClientRects().length && msgs.length) o[sid] = msgs.slice(-400); }), on('live', m => { if (m.sid === sid) stream(m); }), on('perm', m => { if (m.sid === sid) { news.push(m.perm); permCard(m.perm); } }),
     on('perm_done', m => { answered.add(m.rid); [...perms.children].find(c => c.dataset.rid === m.rid)?.remove(); }), on('status', m => { if (m.sid === sid) { if (m.status === 'idle') dropLive(); wait(); draw(); } }), on('rows', () => { if (S.sessions.has(sid)) L.retitle(tab.id, row().title); wait(); draw(); }),
-    on('catalog', draw), on('settings', draw), on('context', m => { if (m.sid === sid) tick(); }), every(20000, tick), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
+    on('local_progress', () => drawLoad(input, row())), on('local', draw), every(15000, () => { if (row().provider === 'local' && !el.hidden && !document.hidden) checkLocal(); }), on('catalog', draw), on('settings', draw), on('context', m => { if (m.sid === sid) tick(); }), every(20000, tick), on('resync', () => reload().catch(() => {})), on('gone', m => { if (m.sid === sid) L.close(tab.id); }),
     on('quote', m => { if (lastChat() !== tab.id) return; L.show(tab.id); if (m.ref) addRef(m.ref); else addText(m.text); }),
     on('slash', t => { if (lastChat() === tab.id) { L.show(tab.id); ctx.set(t); } }), on('mention', p => { if (lastChat() === tab.id) { L.show(tab.id); addText('@' + p + ' '); } }), on('picture', src => { if (lastChat() === tab.id) { L.show(tab.id); guard(mark)(src); } })];
   reload(seenChat(sid)).catch(e => { put(list, h('p.msg.notice.err', e.message)); }); setTimeout(grow);
@@ -404,7 +431,7 @@ const arrived = async (a, r) => {
 /** The next account that is signed in (Ctrl+S). With none, it offers to sign in to the next one. */
 let turning = false;
 export const nextAccount = guard(async () => {
-  const cur = currentSession(); if (cur && !isClaude(cur)) return nextLogin(cur);
+  const cur = currentSession(); if (cur && !isClaude(cur) && cur.provider !== 'local') return nextLogin(cur);
   const all = accounts(), i = all.findIndex(x => x.id === S.settings.account), rest = [...all.slice(i + 1), ...all.slice(0, i)];
   if (!rest.length) return remote ? toast('The other computer ties this one to a single account. To change it, open Settings, Devices there and choose “Move to” in the menu beside this computer.') : emit('addaccount');
   if (turning) return; turning = true;

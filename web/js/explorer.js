@@ -106,7 +106,12 @@ const use = h('button.usebox', { title: 'Usage (Space u)', onclick: () => { clos
 let useQ = 0;
 /** Plan limits, always on screen: in full for the account in view, in a line for others only while several providers are at work. */
 function drawUse() { cancelAnimationFrame(useQ); useQ = requestAnimationFrame(() => {
-  const id = laneOf(currentSession()), x = S.limits[id], t = todayOf(id);
+  const chat = currentSession();
+  if ((chat?.provider || S.settings.provider) === 'local') {
+    const model = S.local?.models.find(m => m.id === (chat?.model || S.settings.models?.local?.model));
+    return put(use, h('b', model?.name || 'Local model'), h('small.muted', [model?.parameters, model ? model.tokens.toLocaleString() + ' output tokens' : 'Check Settings'].filter(Boolean).join(' / ')));
+  }
+  const id = laneOf(chat), x = S.limits[id], t = todayOf(id);
   put(use, h('b', laneName(id)), x?.plan && h('small.muted', planName(x.plan)), ...(x?.limits || []).map(meter), h('small.muted', !x ? 'Checking plan limits' : t ? `Today ${num(t.output)} tokens out${id.includes(':') ? '' : ', ' + usd(t.cost)}` : ''),
     ...alongside(id).map(k => h('small.uother', { class: (S.limits[k].limits || []).some(l => l.used >= 90) ? 'full' : '' }, h('span', laneName(k)), h('span.muted', left(k) || 'no limits known'))));
 }); }
@@ -125,7 +130,7 @@ export function mount() {
   $('#side').addEventListener('keydown', e => { if (e.key === 'Escape' && picking()) { e.preventDefault(); e.stopPropagation(); stopPicking(); } });
   on('active', t => { drawChats(); if (t?.kind === 'chat') setFolder(S.sessions.get(t.key)?.cwd); });
   on('session', m => { if (m.ev.t === 'done' || m.ev.t === 'result') { clearTimeout(tm); tm = setTimeout(() => { late = true; catchUp(); }, 600); } }); on('newmenu', newMenu); on('newin', dir => newChat({ where: dir === 'row' ? 'right' : 'down' }));
-  for (const c of ['limits', 'active', 'settings', 'account', 'rows', 'status']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
+  for (const c of ['local', 'limits', 'active', 'settings', 'account', 'rows', 'status']) on(c, drawUse); on('session', m => { if (m.ev.t === 'result') askUse(); });
   every(600000, askUse);
   // The file list is read again only while someone can see it.
   const catchUp = () => { if (late && !document.hidden && sideOpen()) { late = false; drawTree(); } };

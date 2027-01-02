@@ -84,6 +84,7 @@ export function apply(text) {
   };
   for (const k of ['frame', 'side', 'raised', 'user', 'edge', 'muted']) if (HEX.test(t['parachute_' + k] || '')) v[k] = t['parachute_' + k];
   ['red', 'green', 'yellow', 'blue', 'pink', 'teal'].forEach((n, i) => { v[n] = readable(t['color' + (i + 1)], bg, fg); });
+  v['model-ring'] = contrast('#28d995', v.raised) > contrast('#1654cb', v.raised) ? '#28d995' : '#1654cb';
   for (const [k, c] of Object.entries(v)) r.setProperty('--' + k, c);
   t.v = v; pattern();
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';

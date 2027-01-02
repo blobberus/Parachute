@@ -1,6 +1,7 @@
 // Usage, skills and settings.
 import { $, h, api, q, ib, icon, menu, dialog, toast, guard, num, usd, ago, base, put, every, figures } from './util.js';
 import { S, on, saveSetting, emit, loadLimits } from './store.js';
+import { refreshLocal } from './local.js';
 import { devicesPage } from './devices.js';
 import * as L from './layout.js';
 import { storing } from './cache.js';
@@ -47,7 +48,7 @@ L.register('usage', { icon: 'usage', open(tab, el) {
       h('dl.kpis', [['Tokens out', num(sum(all, 'output'))], ['Cost at list price', usd(sum(all, 'cost'))], ['Input read from cache', read + fresh ? Math.round(100 * read / (read + fresh)) + '%' : '–'], ['Quick asks', ask ? `${ask.n} for ${usd(ask.cost)}` : '0']].map(([k, v]) => h('div', h('dt', k), h('dd', v)))),
       h('div.row', h('div.seg', [['output', 'Tokens out'], ['cost', 'Cost']].map(([k, n]) => h('button', { class: by === k ? 'on' : '', onclick: () => { by = k; load(); } }, n))), h('span.grow'), h('small.muted', `highest ${unit} ` + (by === 'cost' ? usd(top) : num(top)))),
       h('div.bars', { role: 'img', 'aria-label': `${by} per ${unit}` }, rows.map(r => h('i', { title: `${r.day}: ${num(r.output)} tokens out, ${usd(r.cost)}`, style: { height: 100 * r[by] / top + '%' } }))), h('div.row', h('small.muted', rows[0].day), h('span.grow'), h('small.muted', monthly ? 'this month' : 'today')),
-      h('div.cols', table('Models', d.models, r => r.model.replace('claude-', '')), table('Chats', d.sessions, r => r.title), d.accounts.length > 1 ? table('Accounts', d.accounts, r => { const p = r.account.includes(':') ? r.account.split(':')[0] : 'claude'; return h('span.lname', { class: 'p-' + p }, icon(p), laneName(r.account)); }) : null),
+      h('div.cols', table('Models', d.models, r => r.model.startsWith('local:') ? S.local?.models.find(m => m.id === r.model)?.name || 'Local model' : r.model.replace('claude-', '')), table('Chats', d.sessions, r => r.title), d.accounts.length > 1 ? table('Accounts', d.accounts, r => { const p = r.account.includes(':') ? r.account.split(':')[0] : 'claude'; return h('span.lname', { class: 'p-' + p }, icon(p), laneName(r.account)); }) : null),
       d.rebuilds && saved(d));
   });
   /** What was stored in the cache again, and how many model calls a turn took. Counted from the update that added them. */
@@ -62,10 +63,13 @@ L.register('usage', { icon: 'usage', open(tab, el) {
   const lane = ([p, list]) => { const sub = ([n, x]) => h('small.muted', [n, planName(x?.plan)].filter(Boolean).join(', ')), one = list.length === 1;
     return h('section.lane', { class: 'p-' + p }, h('div.lhead', icon(p), h('h3', nameOf(p)), one && (p !== 'claude' || S.settings.accounts.length > 1) ? sub(list[0]) : null),
       list.map(([n, x]) => h('div.lacc', one ? null : h('h4', n, ' ', x?.plan ? h('small.muted', planName(x.plan)) : null), !x ? h('p.muted', h('span.spin'), ' Checking') : x.limits.length ? x.limits.map(meter) : h('p.muted', x.error || 'This account reports no plan limits.')))); };
-  const plan = h('section'), limits = () => put(plan, h('div.row', h('h2', 'Plan limits'), h('span.grow'), h('button', { onclick: guard(async e => { e.target.disabled = true; e.target.textContent = 'Checking'; try { await loadLimits(true); } finally { limits(); } }) }, 'Refresh')),
+  const plan = h('section'), limits = () => put(plan,
+    !!S.local?.models.length && h('section', h('h2', 'Local models'), h('p.muted', 'All time for this account'),
+      figures(h('tr', h('th', 'Model'), h('th.num', 'Parameters'), h('th.num', 'Output tokens')),
+        S.local.models.map(m => h('tr', h('td', m.name), h('td.num', m.parameters || 'Unknown'), h('td.num', m.tokens.toLocaleString()))))), h('div.row', h('h2', 'Plan limits'), h('span.grow'), h('button', { onclick: guard(async e => { e.target.disabled = true; e.target.textContent = 'Checking'; try { await loadLimits(true); } finally { limits(); } }) }, 'Refresh')),
     ...['claude', ...new Set(Object.keys(S.limits).filter(k => k.includes(':')).map(k => k.split(':')[0]))].map(p => p === 'claude' ? [p, S.settings.accounts.map(a => [a.name, S.limits[a.id]])] : [p, Object.keys(S.limits).filter(k => k.startsWith(p + ':')).map(k => [laneName(k).slice(nameOf(p).length + 2), S.limits[k]])]).filter(x => x[1].length).map(lane),
     h('p.muted', 'Counts everything on the account, also what is used outside of Parachute. Checking costs no tokens.'));
-  const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), off2 = on('limits', limits), off3 = on('account', () => { limits(); load(); }); limits(); load(); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); off3(); } };
+  const off = on('session', m => { if (m.ev.t === 'result' && !el.hidden) load(); }), offLocal = on('local', limits), off2 = on('limits', limits), off3 = on('account', () => { limits(); load(); }); limits(); load(); refreshLocal().catch(() => {}); loadLimits().catch(() => {}); return { show: load, close() { off(); off2(); off3(); offLocal(); } };
 } });
 
 // ---- skills --------------------------------------------------------------------
@@ -134,14 +138,17 @@ L.register('settings', { icon: 'gear', open(tab, el) {
   const select = (k, o) => h('select', { 'aria-label': k, onchange: e => saveSetting(k, e.target.value) }, o.map(([v, n]) => h('option', { value: v, selected: S.settings[k] === v }, n)));
   /** What each of the other providers starts with. Ctrl+M in a chat goes through these. */
   const starts = p => { const ms = modelsOf(p), mine = S.settings.models[p] || {}, now = ms.find(m => m.value === usual(p).model), save = guard(o => saveSetting('models', { ...S.settings.models, [p]: { ...mine, ...o } })), pickOne = (label, opts, v, run) => h('select', { 'aria-label': label, onchange: e => run(e.target.value) }, opts.map(([k, n]) => h('option', { value: k, selected: k === v }, n)));
-    return field(nameOf(p), null, h('div.row.wrap', ms.length ? pickOne(nameOf(p) + ' model', ms.map(m => [m.value, m.displayName]), now?.value, v => save({ model: v, effort: ms.find(m => m.value === v)?.supportedEffortLevels?.includes(mine.effort) ? mine.effort : '' })) : h('span.muted', 'Its own default'), now?.supportedEffortLevels?.length ? pickOne(nameOf(p) + ' effort', [['', 'Automatic effort'], ...now.supportedEffortLevels.map(x => [x, x + ' effort'])], mine.effort || '', v => save({ effort: v })) : null)); };
+    return field(nameOf(p), null, h('div.row.wrap', ms.length ? pickOne(nameOf(p) + ' model', ms.map(m => [m.value, m.displayName]), now?.value, v => save({ model: v, effort: ms.find(m => m.value === v)?.supportedEffortLevels?.includes(mine.effort) ? mine.effort : '' })) : h('span.muted', p === 'local' ? 'No local models found' : 'Its own default'), now?.supportedEffortLevels?.length ? pickOne(nameOf(p) + ' effort', [['', 'Automatic effort'], ...now.supportedEffortLevels.map(x => [x, x + ' effort'])], mine.effort || '', v => save({ effort: v })) : null)); };
   /** Where Claude Code compacts the default model by itself, as it says when asked. An older server cannot ask it. */
   const compacts = {}, usualCompact = () => {
     const k = `${S.settings.account} ${S.settings.model}`; if (!(k in compacts)) { compacts[k] = null; api('compact-at').then(r => { compacts[k] = r.at; if (tabn === 'chats') draw(); }).catch(() => {}); }
     return compacts[k] == null ? 'Default' : `Default (${compacts[k] ? num(compacts[k]) : 'off'})`;
   };
-  const others = () => S.providers ? ready().filter(p => p !== 'claude') : [];
-  const chats = () => [...(others().length ? [field('New chats are with', 'You can change it in any chat, with Ctrl+M or under the message box. A project can have its own choice.', seg('provider', ready().map(p => [p, nameOf(p)]))), h('h2', 'Default models'), h('p.muted', 'Each provider starts with these. Ctrl+M in a chat goes through them.')] : []),
+  const others = () => [...ready().filter(p => p !== 'claude'), ...(S.local?.models.length || S.settings.provider === 'local' ? ['local'] : [])];
+  const chats = () => [...(others().length ? [field('New chats are with', 'You can change it in any chat, with Ctrl+M or under the message box. A project can have its own choice.', h('div.seg', ['claude', ...others()].map(p => h('button', { class: S.settings.provider === p ? 'on' : '', onclick: guard(async () => {
+      if (p === 'local' && !S.local?.models.some(m => m.id === S.settings.models.local?.model)) await saveSetting('models', { ...S.settings.models, local: usual('local') });
+      await saveSetting('provider', p);
+    }) }, nameOf(p))))), h('h2', 'Default models'), h('p.muted', 'Ctrl+M cycles subscriptions. Ctrl+Shift+M switches between local and subscription models.')] : []),
     field(others().length ? 'Claude' : 'Default model', others().length ? null : 'Used for new chats. You can still change it in any chat.', h('div.row.wrap', select('model', models()), select('effort', [['', 'Automatic effort'], ...(S.catalog.models.find(m => m.value === S.settings.model)?.supportedEffortLevels || EFFORTS).map(x => [x, x + ' effort'])]))), ...others().map(starts), others().length && h('h2', 'All chats'), field('Permissions', 'What may be done before asking you.', select('mode', [['manual', 'Ask first'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan first'], ['auto', 'Auto']])),
     field('Lean tools', 'Starts each chat about 10,000 tokens lighter by leaving out scheduling, worktrees and monitors.', h('label.switch', h('input', { type: 'checkbox', checked: S.settings.lean, 'aria-label': 'Lean tools', onchange: e => saveSetting('lean', e.target.checked) }))),
     'reach' in S.settings && field('Web reach', 'Lets chats read the captions of YouTube videos, without a sign-in. Off: no chat can. Otherwise this is what new chats start with, and each chat has its own switch (/reach). YouTube sometimes refuses. The first use downloads yt-dlp, 3 MB.', seg('reach', [['off', 'Off'], ['ask', 'Ask first'], ['auto', 'Auto-approve']])),
@@ -171,9 +178,28 @@ L.register('settings', { icon: 'gear', open(tab, el) {
           a.id !== 'main' && { label: 'Remove', bad: true, run: async () => { if (await dialog({ title: `Remove ${a.name}?`, text: `Its sign-in goes to the Recycle Bin. Chats that use it go on with ${list[0].name}.`, ok: 'Remove', bad: true })) { await api(`logins/${p}/${a.id}`, undefined, 'DELETE'); check(true); } } }].filter(Boolean)))); }),
       h('div.row', info.single ? null : h('button', { disabled: !have, onclick: guard(async () => { await addLogin(p); state = null; draw(); }) }, 'Add an account'), h('button', { onclick: () => { state = null; draw(); check(true); } }, 'Check again')));
   }
-  const pages = { chats: ['Chats', chats], look: ['Look', look], accounts: ['Accounts', accounts], devices: ['Devices', () => { if (dev) dev.show(); else dev = devicesPage(devBox); return [devBox]; }], updates: ['Updates', () => updates(() => tabn === 'updates' && draw())] };
+  let installing = false;
+  const localModels = () => {
+    const d = S.local;
+    if (!d) return [h('p.muted', 'Checking local models...'), h('button', { onclick: guard(refreshLocal) }, 'Retry')];
+    const install = guard(async () => {
+      installing = true; draw();
+      try { await api('local-models/install', {}); await refreshLocal(); }
+      finally { installing = false; draw(); }
+    });
+    return [h('h2', 'Local models'),
+      field('CPU engine', d.engine ? 'llama.cpp is installed on this computer.' : 'Download llama.cpp for Windows x64 from GitHub (27 MB). Models are separate.',
+        !d.engine && d.desktop && h('button.primary', { disabled: installing, onclick: install }, installing ? 'Installing...' : 'Install engine')),
+      field('Model folder', d.desktop ? 'Place GGUF files or folders here, then refresh the list.' : 'Add GGUF files on the host computer.',
+        h('div.row.wrap', d.desktop && h('button', { onclick: guard(() => api('local-models/folder', {})) }, 'Open folder'), h('button', { onclick: guard(refreshLocal) }, 'Refresh'))),
+      !d.models.length && h('p.muted', 'No GGUF models found.'),
+      ...d.models.map(m => field(m.name, m.reason || (m.id === d.loaded ? 'Loaded' : 'Loads on first message'), h('span.num', m.parameters || 'Unknown size'))),
+      h('p.muted', 'Use Ctrl+Shift+M in a chat to switch between local and subscription models. Local chats support text only. Local turns are excluded from automatic handoffs to subscription providers.')];
+  };
+  const pages = { chats: ['Chats', chats], models: ['Local models', localModels], look: ['Look', look], accounts: ['Accounts', accounts], devices: ['Devices', () => { if (dev) dev.show(); else dev = devicesPage(devBox); return [devBox]; }], updates: ['Updates', () => updates(() => tabn === 'updates' && draw())] };
   function draw() { if (b.querySelector('.themeedit') && tabn === 'look') return; const y = b.scrollTop; put(b, h('h1', 'Settings'), S.settings.accounts.length > 1 && ['look', 'chats'].includes(tabn) ? h('p.muted', `These are for ${S.settings.accounts.find(a => a.id === S.settings.account)?.name}. Each account keeps its own look and chat defaults.${tabn === "chats" ? " Closing idle chats, notifications and running in the background are shared." : ""}`) : null, h('div.seg.big', Object.entries(pages).map(([k, [n]]) => h('button', { class: k === tabn ? 'on' : '', onclick: () => { tabn = k; b.querySelector('.themeedit')?.remove(); draw(); b.scrollTop = 0; } }, n))), ...pages[tabn][1]().filter(Boolean)); b.scrollTop = y; }
-  const offs = [on('settings', () => tabn !== 'devices' && draw()), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { if (tabn === t && t === 'devices') return; tabn = t; draw(); })]; draw(); return { show: () => tabn === 'devices' && dev?.show(), close: () => { dev?.close(); offs.forEach(f => f()); refresh(); } };          // a theme under the pointer was only a preview
+  refreshLocal().catch(() => {});
+  const offs = [on('local', () => ['chats', 'models'].includes(tabn) && draw()), on('settings', () => tabn !== 'devices' && draw()), on('themes', () => { b.querySelector('.themeedit')?.remove(); draw(); }), on('catalog', draw), on('settab', t => { if (tabn === t && t === 'devices') return; tabn = t; draw(); })]; draw(); return { show: () => tabn === 'devices' && dev?.show(), close: () => { dev?.close(); offs.forEach(f => f()); refresh(); } };          // a theme under the pointer was only a preview
 } });
 const signInTab = r => { S.terms.push({ id: r.term, title: 'Sign in' }); L.open({ kind: 'term', key: r.term, title: 'Sign in' }, 'side'); toast('Finish signing in in the terminal and your browser'); };
 export const signIn = guard(async (id = 'main') => signInTab(await api('accounts/' + id, { login: true }, 'PATCH')));

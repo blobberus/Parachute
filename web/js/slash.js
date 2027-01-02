@@ -8,6 +8,7 @@ import { openAgents } from './agents.js';
 import { resumeOrNew, startRun } from './runs.js';
 import { parse, pick } from './theme.js';
 import { useAccount, contextView, parallel, handoff } from './chat.js';
+import { localChoices, refreshLocal } from './local.js';
 import { switchModel } from './cache.js';
 import { isClaude, who, laneOf, modelsOf, providerOf, providerItems, loginItems, accounts, alongside, laneName, left } from './providers.js';
 
@@ -32,7 +33,7 @@ export const reaches = r => (S.settings.reach || 'off') === 'off' ? [{ label: 'T
 const FOLDER = { when: r => !r.plain, none: 'A chat without a folder has only the web and what you attach.' };
 export const COMMANDS = {
   provider: { hint: 'who answers: Claude, ChatGPT or Gemini (Ctrl+M)', items: r => providerItems(r).filter(Boolean) },
-  model: { hint: 'switch this chat’s model', items: models },
+  model: { hint: 'switch this chat’s model', before: refreshLocal, items: r => [...(r.provider === 'local' ? [] : models(r)), ...localChoices(r)] },
   effort: { hint: 'how long it thinks', items: efforts },
   usage: { hint: 'plan limits and cost', head: r => { const x = S.limits[laneOf(r)], t = todayOf(laneOf(r)); return h('div.sughead', ...(x?.limits || []).map(meter), ...alongside(laneOf(r)).filter(left).map(k => h('small.muted', `${laneName(k)}: ${left(k)}`)), h('small.muted', `This chat ${num(r.totals?.output || 0)} tokens out${t ? `, today ${num(t.output)}` : ''}`)); }, before: () => loadLimits(true),
     items: r => [{ label: 'Open the usage page', run: () => openPage('usage') }, { label: 'What fills this chat’s context', run: () => contextView(r.id) }] },

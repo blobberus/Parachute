@@ -8,6 +8,7 @@ import { newChat, elsewhere, chooseFolder, setFolder, folder, toggleSide } from 
 import { openPage } from './panels.js';
 import { newTerm } from './term.js';
 import { nextAccount, currentSession } from './chat.js';
+import { toggleLocal } from './local.js';
 import { nextProvider } from './providers.js';
 import { help } from './help.js';
 import { nextDevice } from './devices.js';
@@ -37,13 +38,13 @@ const DO = {
   n: () => newChat(), 'shift+n': elsewhere, t: newTab, 'shift+t': () => L.reopen(), w: closeTab, 'shift+w': () => closePane(),
   tab: () => L.cycle(1), 'shift+tab': () => L.cycle(-1), pagedown: () => L.cycle(1), pageup: () => L.cycle(-1),
   p: () => palette(), 'shift+f': () => palette('>'), o: async () => setFolder(await chooseFolder()), b: () => onHighlight('ask') || toggleSide(),
-  ',': () => openPage('settings'), h: help, d: nextDevice, s: turn, m: () => nextProvider(currentSession()), '\\': () => L.splitActive('row'), '`': () => newTerm(folder || S.home),
+  ',': () => openPage('settings'), h: help, d: nextDevice, s: turn, m: () => nextProvider(currentSession()), 'shift+m': () => toggleLocal(currentSession()), '\\': () => L.splitActive('row'), '`': () => newTerm(folder || S.home),
 };
 for (let i = 1; i < 10; i++) DO[i] = () => L.nth(i);
 const IF = { f: seek, e: highlighted, s: e => !e.target.closest?.('.v-code') };                                       // else the key keeps what it does there
 const SHELL = new Set(['d', 's', 'm', 'p', 'o', 'b', 'e', '\\', 'pagedown', 'pageup']);          // a terminal needs these itself
 KEYS.push(['Ctrl+H', 'All shortcuts', help], ['Ctrl+K', 'Search everything', () => palette()], ['Ctrl+N', 'New chat', DO.n], ['Ctrl+Shift+N', 'New chat in another folder', elsewhere], ['Ctrl+T', 'Empty tab', newTab], ['Ctrl+W', 'Close tab', closeTab], ['Ctrl+Shift+W', 'Close the whole window (pane)', () => closePane()], ['Ctrl+Shift+T', 'Reopen what was closed', DO['shift+t']],
-  ['Ctrl+Tab', 'Next tab', DO.tab], ['Ctrl+Shift+Tab', 'Previous tab', DO['shift+tab']], ['Ctrl+1 to 9', 'Go to a tab'], ['Ctrl+P', 'Find a file', DO.p], ['Ctrl+F', 'Find in this chat', findHere], ['Ctrl+Shift+F', 'Search text in files', DO['shift+f']], ['Ctrl+O', 'Open a folder', DO.o], ['Ctrl+B', 'Show or hide the sidebar', () => toggleSide()], ['Ctrl+B on a highlight', 'Branch: ask about it'], ['Ctrl+Shift+B on a highlight', 'Branch into a chat beside this one'], ['Ctrl+E on a highlight', 'Explain it'], ['Ctrl+D', 'Next device', nextDevice], ['Ctrl+M', 'Next provider for this chat: Claude, ChatGPT, Gemini', DO.m], ['Ctrl+S', 'Next account, of the provider the chat is with. In the file editor: save. On a picture or document: download', turn], ['Ctrl+`', 'Terminal', DO['`']], ['Ctrl+,', 'Settings', DO[',']], ['Ctrl+\\', 'Split', DO['\\']]);
+  ['Ctrl+Tab', 'Next tab', DO.tab], ['Ctrl+Shift+Tab', 'Previous tab', DO['shift+tab']], ['Ctrl+1 to 9', 'Go to a tab'], ['Ctrl+P', 'Find a file', DO.p], ['Ctrl+F', 'Find in this chat', findHere], ['Ctrl+Shift+F', 'Search text in files', DO['shift+f']], ['Ctrl+O', 'Open a folder', DO.o], ['Ctrl+B', 'Show or hide the sidebar', () => toggleSide()], ['Ctrl+B on a highlight', 'Branch: ask about it'], ['Ctrl+Shift+B on a highlight', 'Branch into a chat beside this one'], ['Ctrl+E on a highlight', 'Explain it'], ['Ctrl+D', 'Next device', nextDevice], ['Ctrl+M', 'Next provider for this chat: Claude, ChatGPT, Gemini', DO.m], ['Ctrl+Shift+M', 'Switch between local and subscription models', DO['shift+m']], ['Ctrl+S', 'Next account, of the provider the chat is with. In the file editor: save. On a picture or document: download', turn], ['Ctrl+`', 'Terminal', DO['`']], ['Ctrl+,', 'Settings', DO[',']], ['Ctrl+\\', 'Split', DO['\\']]);
 
 const run = k => { if (!document.querySelector('dialog[open]')) guard(async () => DO[k]())(); };
 addEventListener('keydown', e => {
